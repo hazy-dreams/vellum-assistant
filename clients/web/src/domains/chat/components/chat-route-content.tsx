@@ -159,7 +159,6 @@ import { useAssistantLifecycleStore } from "@/assistant/lifecycle-store";
 import type { UseDiskPressureMonitorResult } from "@/assistant/use-disk-pressure-monitor";
 import type { UseResourcePressureMonitorResult } from "@/assistant/use-resource-pressure-monitor";
 import { useAppNudges } from "@/domains/chat/hooks/use-app-nudges";
-import { useGhostTextSuggestion } from "@/domains/chat/hooks/use-ghost-text-suggestion";
 import {
   handleConfirmationSubmit,
   handleAllowAndCreateRule,
@@ -716,21 +715,6 @@ export function ChatMainPanel({
     liveAssistantMessageId,
     activeConversationId,
   );
-
-  const lastCompleteAssistantMsgId = useMemo<string | null>(() => {
-    const last = messages[messages.length - 1];
-    return last &&
-      last.role === "assistant" &&
-      last.id !== liveAssistantMessageId
-      ? (last.id ?? null)
-      : null;
-  }, [messages, liveAssistantMessageId]);
-
-  const suggestion = useGhostTextSuggestion({
-    assistantId,
-    conversationId: activeConversationId,
-    lastCompleteAssistantMsgId,
-  });
 
   // -------------------------------------------------------------------------
   // Transcript data (sanitise + build items)
@@ -1439,7 +1423,6 @@ export function ChatMainPanel({
         }
         onCancelEdit={isEditing ? handleCancelEdit : undefined}
         textareaMaxHeightPx={isEmptyConversation ? 320 : undefined}
-        suggestion={suggestion}
         hasBillingBanner={composerBillingBanner !== null}
         statusControlsSlot={<ProgressStack placement="composer" />}
         contextWindowIndicatorSlot={
