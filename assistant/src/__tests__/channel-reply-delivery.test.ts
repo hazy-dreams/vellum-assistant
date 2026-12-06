@@ -16,6 +16,7 @@ type MockMessageRow = {
   role: string;
   content: string;
   metadata?: string | null;
+  finalized?: number;
 };
 const conversationMessages: MockMessageRow[] = [];
 const attachmentsByMessageId = new Map<
@@ -75,7 +76,7 @@ const editCalls: { callbackUrl: string; target: Record<string, unknown> }[] =
 mock.module("../messaging/providers/index.js", () => ({
   getTransportForCallback: (url: string) =>
     url.endsWith("/deliver/imessage")
-      ? { segmentReply: splitIntoTexts }
+      ? { segmentReply: splitIntoTexts, sendsEachMessageAsWritten: true }
       : undefined,
   editChannelMessage: async (
     callbackUrl: string,
@@ -208,6 +209,13 @@ mock.module("../persistence/delivery-crud.js", () => ({
   },
 }));
 
+const savedSegmentCounts: Array<[string, number]> = [];
+mock.module("../persistence/delivery-channels.js", () => ({
+  updateDeliveredSegmentCount: (eventId: string, count: number) => {
+    savedSegmentCounts.push([eventId, count]);
+  },
+}));
+
 mock.module("../persistence/attachments-store.js", () => ({
   getAttachmentMetadataForMessage: (messageId: string) =>
     attachmentsByMessageId.get(messageId) ?? [],
@@ -263,9 +271,12 @@ mock.module("../daemon/handlers/shared.js", () => ({
 const {
   deliverRenderedReplyViaCallback,
   deliverReplyViaCallback,
+  deliverWrittenTurnMessage,
   findAssistantReplyMessageIdForTurn,
   resolveTurnReplyMessageId,
 } = await import("../runtime/channel-reply-delivery.js");
+const { createTurnProgressDelivery } =
+  await import("../runtime/channel-turn-progress.js");
 
 describe("channel-reply-delivery", () => {
   beforeEach(() => {
@@ -2167,4 +2178,144 @@ it("resumes a persisted iMessage reply at the next paragraph with its stable key
     ["second paragraph", "reply:reply-1:1"],
   ]);
   expect(delivered).toEqual([1, 2]);
+});
+
+/**
+ * iMessage shows each message on its own and has no live stream, so a turn
+ * that writes "on it" before its tool work sends that message as soon as it
+ * is written, and the reply after it, rather than only the reply at the end.
+ */
+describe("a turn on a channel that sends each message as written", () => {
+  const IMESSAGE = "http://gateway.test/deliver/imessage";
+  beforeEach(() => {
+    deliveryCalls.length = 0;
+    conversationMessages.length = 0;
+    savedSegmentCounts.length = 0;
+    renderedHistoryContentQueue.length = 0;
+    renderedHistoryContentByContent.clear();
+  });
+
+  const stub = (text: string): RenderedHistoryStub => ({
+    text,
+    textSegments: [text],
+    toolCalls: [],
+    toolCallsBeforeText: false,
+    contentOrder: ["text:0"],
+    surfaces: [],
+    thinkingSegments: [],
+  });
+
+  const seedTurn = (ackFinalized = 1): void => {
+    renderedHistoryContentByContent.set("ack", stub("on it"));
+    renderedHistoryContentByContent.set("result", stub("all done"));
+    conversationMessages.push(
+      { id: "user-target", role: "user", content: "fix it?", finalized: 1 },
+      {
+        id: "assistant-ack",
+        role: "assistant",
+        content: "ack",
+        finalized: ackFinalized,
+      },
+      {
+        id: "assistant-result",
+        role: "assistant",
+        content: "result",
+        finalized: 1,
+      },
+    );
+  };
+  const sent = () =>
+    deliveryCalls.map(({ payload }) => [payload.text, payload.idempotencyKey]);
+
+  it("delivers every message of an ordinary turn, keyed by its place in the turn", async () => {
+    seedTurn();
+    await deliverReplyViaCallback("conv-1", "chat-1", IMESSAGE, undefined, {
+      messageId: "assistant-result",
+      sinceMessageId: "user-target",
+    });
+    expect(sent()).toEqual([
+      ["on it", "reply:user-target:0"],
+      ["all done", "reply:user-target:1"],
+    ]);
+  });
+
+  it("sends a finished message mid-turn, and the turn's delivery resumes after it", async () => {
+    seedTurn();
+    let delivered = 0;
+    await deliverWrittenTurnMessage("conv-1", "chat-1", IMESSAGE, undefined, {
+      messageId: "assistant-ack",
+      sinceMessageId: "user-target",
+      onSegmentDelivered: (count) => {
+        delivered = count;
+      },
+    });
+    expect(sent()).toEqual([["on it", "reply:user-target:0"]]);
+    await deliverReplyViaCallback("conv-1", "chat-1", IMESSAGE, undefined, {
+      messageId: "assistant-result",
+      sinceMessageId: "user-target",
+      startFromSegment: delivered,
+    });
+    expect(sent()).toEqual([
+      ["on it", "reply:user-target:0"],
+      ["all done", "reply:user-target:1"],
+    ]);
+  });
+
+  it("leaves a message still being written to the turn's delivery", async () => {
+    seedTurn(0);
+    await deliverWrittenTurnMessage("conv-1", "chat-1", IMESSAGE, undefined, {
+      messageId: "assistant-ack",
+      sinceMessageId: "user-target",
+    });
+    expect(deliveryCalls).toEqual([]);
+  });
+
+  it("sends once a message's tool starts, once per message, and records progress", async () => {
+    seedTurn();
+    const progress = createTurnProgressDelivery({
+      eventId: "event-1",
+      conversationId: "conv-1",
+      externalChatId: "chat-1",
+      replyCallbackUrl: IMESSAGE,
+    })!;
+    const toolStarted = {
+      type: "tool_use_start",
+      toolName: "bash",
+      input: {},
+      conversationId: "conv-1",
+      toolUseId: "tool-1",
+      messageId: "assistant-ack",
+    } as const;
+    // Nothing goes out before the turn's own user row is known.
+    progress.observeEvent(toolStarted);
+    expect(await progress.settle()).toBe(0);
+    progress.startTurn("user-target");
+    progress.observeEvent(toolStarted);
+    progress.observeEvent({ ...toolStarted, toolUseId: "tool-2" });
+    expect(await progress.settle()).toBe(1);
+    expect(sent()).toEqual([["on it", "reply:user-target:0"]]);
+    expect(savedSegmentCounts).toEqual([["event-1", 1]]);
+  });
+
+  it("leaves other channels sending only the turn's reply", async () => {
+    seedTurn();
+    await deliverReplyViaCallback(
+      "conv-1",
+      "chat-1",
+      "https://callback.example.com/reply",
+      undefined,
+      { messageId: "assistant-result", sinceMessageId: "user-target" },
+    );
+    expect(deliveryCalls.map(({ payload }) => payload.text)).toEqual([
+      "all done",
+    ]);
+    expect(
+      createTurnProgressDelivery({
+        eventId: "event-1",
+        conversationId: "conv-1",
+        externalChatId: "chat-1",
+        replyCallbackUrl: "https://callback.example.com/reply",
+      }),
+    ).toBeUndefined();
+  });
 });

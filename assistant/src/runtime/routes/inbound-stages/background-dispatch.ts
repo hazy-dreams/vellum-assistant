@@ -50,6 +50,7 @@ import {
   getChannelApprovalPrompt,
 } from "../../channel-approvals.js";
 import { createChannelReplySession } from "../../channel-reply-session.js";
+import { createTurnProgressDelivery } from "../../channel-turn-progress.js";
 import { deliverChannelReply } from "../../gateway-client.js";
 import type {
   ApprovalCopyGenerator,
@@ -261,6 +262,13 @@ export function processChannelMessageInBackground(
         // the redelivery path can reuse to edit the reply in place.
         onStreamOpen: (streamTs) => storeStreamedReplyTs(eventId, streamTs),
       });
+      const turnProgress = createTurnProgressDelivery({
+        eventId,
+        conversationId,
+        externalChatId,
+        replyCallbackUrl,
+        assistantId,
+      });
       const observeAgentEvent = (msg: AssistantEvent): void => {
         if (
           msg.type === "message_complete" &&
@@ -271,6 +279,7 @@ export function processChannelMessageInBackground(
         }
         replySession?.observeEvent(msg);
         channelActivity?.observeEvent(msg);
+        turnProgress?.observeEvent(msg);
       };
 
       let userMessageId: string | undefined;
@@ -300,6 +309,9 @@ export function processChannelMessageInBackground(
           ...(clientMessageId ? { clientMessageId } : {}),
           ...(skipUserMessageIndexing ? { skipUserMessageIndexing } : {}),
           onEvent: observeAgentEvent,
+          ...(turnProgress
+            ? { onUserMessagePersisted: turnProgress.startTurn }
+            : {}),
           sourceChannel,
           sourceInterface,
         });
@@ -322,6 +334,7 @@ export function processChannelMessageInBackground(
         // recorded via `onStreamOpen`, so the retry sweep can reconcile
         // against that message rather than posting a duplicate.
         await replySession?.finish();
+        await turnProgress?.settle();
         if (isConversationBusyError(err)) {
           if (onTurnLostToBusy) {
             // The sweep's processing lane cannot rebuild this turn (see the
@@ -408,6 +421,7 @@ export function processChannelMessageInBackground(
         markDeliveryDelivered(eventId);
       } else if (replyCallbackUrl) {
         try {
+          const deliveredDuringTurn = await turnProgress?.settle();
           await finalizeEventDelivery({
             eventId,
             conversationId,
@@ -420,6 +434,7 @@ export function processChannelMessageInBackground(
             ...(recoveredStreamMessageTs
               ? { priorStreamMessageTs: recoveredStreamMessageTs }
               : {}),
+            ...(deliveredDuringTurn ? { deliveredDuringTurn } : {}),
           });
         } catch (err) {
           log.error(

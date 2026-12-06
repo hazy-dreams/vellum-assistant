@@ -13,6 +13,7 @@ import { splitIntoTexts } from "./paragraphs.js";
 export const imessageTransport: ChannelTransport = {
   channel: "imessage",
   segmentReply: splitIntoTexts,
+  sendsEachMessageAsWritten: true,
 
   // Linq holds the indicator for about 90 seconds, but each sent bubble clears
   // it, so it is re-asserted often enough to come back soon after one.
