@@ -10,7 +10,6 @@ import {
   type RelaySubscriptionStore,
 } from "./relay.js";
 
-const LINE = "+12025551234";
 const SECRET = `whsec_${Buffer.from("relay-test-signing-key-32-bytes!").toString("base64")}`;
 const NOW_MS = Date.parse("2026-11-12T06:00:00.000Z");
 const log = pino({ level: "silent" });
@@ -66,7 +65,7 @@ function fakeClient(options?: { updateStatus?: number }) {
     }) => {
       created++;
       calls.push(
-        `create ${input.targetUrl} ${input.events.join(",")} ${input.phoneNumbers?.join(",")}`,
+        `create ${input.targetUrl} ${input.events.join(",")}${input.phoneNumbers ? ` ${input.phoneNumbers.join(",")}` : ""}`,
       );
       return {
         id: `sub-${created}`,
@@ -144,7 +143,6 @@ function harness(options?: {
   const listener = new LinqRelayListener({
     client,
     token: "linq_test_token",
-    line: LINE,
     store,
     log,
     onEvent: (envelope) => events.push(envelope),
@@ -165,7 +163,7 @@ function harness(options?: {
 }
 
 describe("LinqRelayListener", () => {
-  it("connects, subscribes this line through the relay and reports live", async () => {
+  it("connects, subscribes the account without a phone filter and reports live", async () => {
     const h = harness();
     await h.listener.start();
 
@@ -174,7 +172,7 @@ describe("LinqRelayListener", () => {
     );
     expect(JSON.parse(h.sockets[0]!.sent[0]!)).toEqual({ action: "init" });
     expect(h.calls).toEqual([
-      `create https://webhook.test/relay/conn-1?format=signed&version=2026-02-03 message.received ${LINE}`,
+      `create https://webhook.test/relay/conn-1?format=signed&version=2026-02-03 message.received`,
     ]);
     expect(h.store.id).toBe("sub-1");
     expect(h.lifecycle).toEqual(["connected"]);
@@ -284,7 +282,6 @@ it("cleans up a subscription created while stopping, without marking the relay c
   const listener = new LinqRelayListener({
     client,
     token: "fixture-token",
-    line: LINE,
     store,
     log,
     createSocket: () => (socket = new FakeSocket("wss://relay.test", "conn-1")),

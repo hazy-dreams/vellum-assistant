@@ -158,7 +158,6 @@ export class IMessageChannel {
     this.relay = new LinqRelayListener({
       client: this.client,
       token: this.options.token,
-      line: verifiedLine,
       store: state,
       log,
       onEvent: (envelope) => {

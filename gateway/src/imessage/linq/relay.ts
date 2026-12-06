@@ -85,8 +85,6 @@ export interface RelaySubscriptionStore {
 export interface LinqRelayListenerOptions {
   readonly client: LinqClient;
   readonly token: string;
-  /** Our Linq number, so the subscription carries only this line's events. */
-  readonly line: string;
   readonly store: RelaySubscriptionStore;
   readonly log: Logger;
   /** A verified, parsed webhook envelope. */
@@ -314,8 +312,9 @@ export class LinqRelayListener {
     }
     const created = await this.options.client.createWebhookSubscription({
       targetUrl,
+      // Account-wide: a phone-number filter left the relay connected but
+      // silent. Ingress already admits only the pinned chat.
       events: RELAY_EVENTS,
-      phoneNumbers: [this.options.line],
     });
     if (!created.signing_secret) {
       await this.options.client.deleteWebhookSubscription(created.id);
@@ -367,6 +366,10 @@ export class LinqRelayListener {
       this.options.log.warn("Verified Linq delivery was not JSON");
       return;
     }
+    this.options.log.info(
+      { eventType: (envelope as { event_type?: unknown }).event_type },
+      "Linq relay delivered an event",
+    );
     this.options.onEvent(envelope);
   }
 
