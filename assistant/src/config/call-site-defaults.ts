@@ -103,12 +103,6 @@ export const CALL_SITE_DEFAULTS: Record<LLMCallSite, CallSiteDefaultConfig> = {
     effort: "low",
     thinking: { enabled: false },
   },
-  replySuggestion: {
-    profile: "cost-optimized",
-    effort: "low",
-    thinking: { enabled: false },
-    disableCache: true,
-  },
   guardianQuestionCopy: {
     profile: "cost-optimized",
     effort: "low",

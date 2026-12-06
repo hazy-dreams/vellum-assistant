@@ -35661,57 +35661,6 @@ paths:
                 required:
                   - subagents
                 additionalProperties: false
-  /v1/suggestion:
-    get:
-      operationId: suggestion_get
-      summary: Get reply suggestion
-      description: Return an LLM-generated follow-up suggestion for the most recent assistant message.
-      tags:
-        - messages
-      parameters:
-        - name: conversationId
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Conversation ID to fetch a suggestion for. Either this or conversationKey is required.
-        - name: conversationKey
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Legacy conversation key. Either this or conversationId is required.
-        - name: messageId
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Optional. Latest assistant message ID the client has seen — used to detect staleness.
-      responses:
-        "200":
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  suggestion:
-                    anyOf:
-                      - type: string
-                      - type: "null"
-                  messageId:
-                    anyOf:
-                      - type: string
-                      - type: "null"
-                  source:
-                    type: string
-                  stale:
-                    type: boolean
-                required:
-                  - suggestion
-                  - messageId
-                  - source
-                additionalProperties: false
   /v1/surface-actions:
     post:
       operationId: surfaceactions_post
