@@ -217,3 +217,59 @@ test("rejects wrong-chat, unknown-service, or failed acknowledgements", async ()
   }
   expect(fetchSpy).toHaveBeenCalledTimes(cases.length);
 });
+
+test("retries a transient Linq failure within seconds, reusing the key", async () => {
+  const waits: number[] = [];
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+    run: () => void,
+    ms?: number,
+  ) => {
+    waits.push(ms ?? 0);
+    run();
+    return 0;
+  }) as unknown as typeof setTimeout);
+  try {
+    fetchSpy
+      .mockImplementationOnce(
+        fakeFetch(async () => new Response("busy", { status: 503 })),
+      )
+      .mockImplementationOnce(
+        fakeFetch(async () => {
+          throw new Error("socket hang up");
+        }),
+      )
+      .mockImplementationOnce(
+        fakeFetch(async () =>
+          Response.json({
+            chat_id: chatId,
+            message: { id: "message-1", service: "iMessage" },
+          }),
+        ),
+      );
+    expect(await deliverDirect(callback, payload)).toMatchObject({
+      ts: "message-1",
+    });
+  } finally {
+    timers.mockRestore();
+  }
+  expect(fetchSpy).toHaveBeenCalledTimes(3);
+  const keys = fetchSpy.mock.calls.map(
+    ([, init]) => JSON.parse(String(init?.body)).message.idempotency_key,
+  );
+  expect(new Set(keys)).toEqual(new Set([payload.idempotencyKey]));
+  expect(waits).toHaveLength(2);
+  expect(waits[0]).toBeGreaterThanOrEqual(1_000);
+  expect(waits[0]).toBeLessThan(2_000);
+  expect(waits[1]).toBeGreaterThanOrEqual(2_000);
+  expect(waits[1]).toBeLessThan(4_000);
+});
+
+test("does not repeat a send Linq refused outright", async () => {
+  fetchSpy.mockImplementationOnce(
+    fakeFetch(async () => new Response("bad", { status: 400 })),
+  );
+  await expect(deliverDirect(callback, payload)).rejects.toThrow(
+    "Linq refused the iMessage send",
+  );
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
