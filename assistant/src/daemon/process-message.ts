@@ -83,6 +83,8 @@ type ProcessMessageOptions = ConversationCreateOptions & {
   author?: TrustContext;
   /** Per-turn observer for live agent-loop events. Does not replace SSE broadcast. */
   onEvent?: (msg: AssistantEvent) => void;
+  /** Called with the persisted user row's id before the agent loop runs. */
+  onUserMessagePersisted?: (messageId: string) => void;
   /** IDs of user-uploaded attachments to resolve and include in the turn. */
   attachmentIds?: string[];
   /** Originating channel (e.g. "slack", "telegram"). Defaults to "vellum". */
@@ -777,6 +779,7 @@ export async function processMessage(
     };
   }
 
+  options?.onUserMessagePersisted?.(messageId);
   const restoreToolScope = applyTurnToolAllowlist(conversation, options);
   try {
     await conversation.runAgentLoop(resolvedContent, messageId, {
@@ -852,6 +855,7 @@ export async function processMessageInBackground(
     return { messageId };
   }
 
+  options?.onUserMessagePersisted?.(messageId);
   const restoreToolScope = applyTurnToolAllowlist(conversation, options);
   conversation
     .runAgentLoop(content, messageId, {

@@ -33,6 +33,8 @@ export async function finalizeEventDelivery(params: {
    * than posting a duplicate reply.
    */
   priorStreamMessageTs?: string;
+  /** Segments a channel that sends each message as written already sent. */
+  deliveredDuringTurn?: number;
 }): Promise<void> {
   const {
     eventId,
@@ -44,6 +46,7 @@ export async function finalizeEventDelivery(params: {
     userMessageId,
     replySession,
     priorStreamMessageTs,
+    deliveredDuringTurn = 0,
   } = params;
 
   const reconciliation = await replySession?.finish();
@@ -56,7 +59,7 @@ export async function finalizeEventDelivery(params: {
   const startFromSegment =
     reconciliation?.mode === "streamed"
       ? reconciliation.deliveredSegmentCount
-      : 0;
+      : deliveredDuringTurn;
   const streamMessageTs =
     reconciliation?.mode === "streamed"
       ? reconciliation.messageTs

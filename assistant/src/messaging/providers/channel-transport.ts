@@ -170,6 +170,13 @@ export interface ChannelTransport {
   /** Split a finished text before the reply loop records delivery progress. */
   segmentReply?(text: string): readonly string[];
 
+  /**
+   * Whether every message a turn writes is sent the moment it is written,
+   * rather than only the turn's final reply once the turn ends. Declared by
+   * a channel that shows each message on its own and has no live stream.
+   */
+  readonly sendsEachMessageAsWritten?: boolean;
+
   /** Deliver a rendered reply (text / approval / attachments). */
   deliver(
     ctx: CallbackContext,

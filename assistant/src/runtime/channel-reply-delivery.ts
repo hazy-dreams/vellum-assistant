@@ -465,8 +465,9 @@ export function findAssistantReplyMessageIdForTurn(
 }
 
 /**
- * The messages a gated turn already spoke before the row being delivered, in
- * the order it spoke them.
+ * The messages a turn already spoke before the row being delivered, in the
+ * order it spoke them: every one on a channel that sends each message as it
+ * is written, otherwise only a gated turn's.
  *
  * A `send_user_message` turn can address the user more than once: a progress
  * message before the tool work, the result after. Each lands on its own row
@@ -475,14 +476,15 @@ export function findAssistantReplyMessageIdForTurn(
  * persisting (a Telegram draft), would deliver the last message and silently
  * drop everything the tool already reported as `Delivered.`
  *
- * Bounded to the turn `userMessageId` opened, and gated on the rows' own
- * visibility marker: an ordinary turn has no private rows, so this is empty
- * and its delivery is unchanged.
+ * Bounded to the turn `userMessageId` opened. Elsewhere it is gated on the
+ * rows' own visibility marker: an ordinary turn has no private rows, so this
+ * is empty and its delivery is unchanged.
  */
-function earlierGatedSegmentsForTurn(
+function earlierSegmentsForTurn(
   conversationId: string,
   userMessageId: string,
   replyMessageId: string,
+  everyMessage: boolean,
 ): string[] {
   let msgs: PersistedMessage[];
   try {
@@ -504,7 +506,10 @@ function earlierGatedSegmentsForTurn(
     if (msg.id === replyMessageId) {
       break;
     }
-    if (msg.role !== "assistant" || !isPrivateAssistantText(msg.metadata)) {
+    if (
+      msg.role !== "assistant" ||
+      !(everyMessage || isPrivateAssistantText(msg.metadata))
+    ) {
       continue;
     }
     const { rendered } = readPersistedAssistantReply(msg);
@@ -532,10 +537,12 @@ async function deliverPersistedAssistantMessageViaCallback(
   // live stream receives every message the model sent rather than only the
   // last one. Empty on every non-gated turn.
   const earlier = options?.sinceMessageId
-    ? earlierGatedSegmentsForTurn(
+    ? earlierSegmentsForTurn(
         conversationId,
         options.sinceMessageId,
         msg.id,
+        getTransportForCallback(callbackUrl)?.sendsEachMessageAsWritten ===
+          true,
       )
     : [];
   const textSegments =
@@ -564,7 +571,9 @@ async function deliverPersistedAssistantMessageViaCallback(
     chatId: externalChatId,
     textSegments,
     fallbackText,
-    replyId: msg.id,
+    // Scoped to the turn when its boundary is known: a turn delivered one
+    // message at a time numbers its segments the same way on every pass.
+    replyId: options?.sinceMessageId ?? msg.id,
     attachments: replyAttachments,
     assistantId,
     startFromSegment: options?.startFromSegment,
@@ -574,6 +583,37 @@ async function deliverPersistedAssistantMessageViaCallback(
     onMessageTs: composedOnMessageTs,
   });
   return true;
+}
+
+/**
+ * Deliver a finished message of a turn that is still running, along with
+ * anything the turn wrote before it that has not gone out. A row still being
+ * written, or one with nothing to say, is left to the turn's own delivery.
+ */
+export async function deliverWrittenTurnMessage(
+  conversationId: string,
+  externalChatId: string,
+  callbackUrl: string,
+  assistantId: string | undefined,
+  options: DeliverReplyOptions & { messageId: string; sinceMessageId: string },
+): Promise<void> {
+  const msg = getMessageById(options.messageId, conversationId);
+  if (!msg || msg.role !== "assistant" || msg.finalized !== 1) {
+    return;
+  }
+  const preRead = readPersistedAssistantReply(msg);
+  if (!hasRealDeliverableReply(preRead.rendered, preRead.replyAttachments)) {
+    return;
+  }
+  await deliverPersistedAssistantMessageViaCallback(
+    conversationId,
+    msg,
+    externalChatId,
+    callbackUrl,
+    assistantId,
+    options,
+    preRead,
+  );
 }
 
 export async function deliverReplyViaCallback(
