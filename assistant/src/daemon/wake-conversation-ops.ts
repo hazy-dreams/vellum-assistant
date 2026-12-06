@@ -215,10 +215,13 @@ export function broadcastWakeSurface(
  * metadata, persists via the canonical `addMessage` path, syncs the row to
  * the disk view, and backfills the message id onto this turn's LLM request
  * logs so wake-produced messages match the user-turn persistence path.
+ * `extraMetadata` is written with the row (a channel envelope, when the wake
+ * sends the row to a chat).
  */
 export async function persistWakeTailMessage(
   conversation: Conversation,
   message: Message,
+  extraMetadata?: Record<string, unknown>,
 ): Promise<string> {
   const turnChannelCtx = conversation.getTurnChannelContext();
   const turnInterfaceCtx = conversation.getTurnInterfaceContext();
@@ -230,6 +233,7 @@ export async function persistWakeTailMessage(
     userMessageInterface: turnInterfaceCtx?.userMessageInterface ?? "web",
     assistantMessageInterface:
       turnInterfaceCtx?.assistantMessageInterface ?? "web",
+    ...extraMetadata,
   };
   const persisted = await addMessage(
     conversation.conversationId,

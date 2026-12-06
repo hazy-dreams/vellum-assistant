@@ -1486,7 +1486,13 @@ export async function wakeAgentForOpportunity(
           return;
         }
         try {
-          const persistedId = await persistWakeTailMessage(conversation, msg);
+          const persistedId = await persistWakeTailMessage(
+            conversation,
+            msg,
+            msg.role === "assistant"
+              ? wakeDelivery?.assistantRowMetadata
+              : undefined,
+          );
           if (msg.role === "assistant") {
             lastPersistedAssistantMessageId = persistedId;
             wakeDelivery?.send(persistedId);
@@ -1967,7 +1973,6 @@ export async function wakeAgentForOpportunity(
       // assistant message that came after the last checkpoint.
       goLive(updatedHistory);
       await flushPendingTail(updatedHistory);
-      await wakeDelivery?.settle();
 
       if (
         !wakeAbortController.signal.aborted &&
@@ -1981,6 +1986,10 @@ export async function wakeAgentForOpportunity(
       }
       return { invoked: true, producedToolCalls, ...exitReasonField() };
     } finally {
+      // Every exit, a throw after a checkpoint flush included, waits for the
+      // sends it queued: the processing claim is released only after this, so
+      // the next turn's reply cannot reach the chat first.
+      await wakeDelivery?.settle();
       if (
         opts.backgroundToolCompletion &&
         wakeTriggerMessageId &&

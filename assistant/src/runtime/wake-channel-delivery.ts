@@ -1,3 +1,5 @@
+import type { ChannelId } from "../channels/types.js";
+import type { ProviderMessageMetadata } from "../messaging/provider-message-metadata.js";
 import type { DirectDeliveryChannel } from "../messaging/providers/callback-routing.js";
 import { directDeliveryContext } from "../messaging/providers/callback-routing.js";
 import { getTransportForChannel } from "../messaging/providers/index.js";
@@ -15,6 +17,12 @@ const log = getLogger("wake-channel-delivery");
  * sends nothing.
  */
 export type WakeChannelDelivery = {
+  /**
+   * Metadata for each assistant row the wake writes: the provider envelope
+   * naming the chat, the same one a turn's reply row is reserved with, so
+   * the send can record the id the chat gives the message.
+   */
+  assistantRowMetadata: Record<string, unknown>;
   /** Queue a persisted assistant row; rows go out in the order queued. */
   send: (messageId: string) => void;
   /** Wait for queued sends to finish. */
@@ -45,9 +53,15 @@ export function createWakeChannelDelivery(
     binding.sourceChannel as DirectDeliveryChannel,
     { chatId: binding.externalChatId },
   );
+  const envelope: ProviderMessageMetadata = {
+    source: binding.sourceChannel as ChannelId,
+    conversationExternalId: binding.externalChatId,
+    eventKind: "message",
+  };
   let sending: Promise<void> = Promise.resolve();
 
   return {
+    assistantRowMetadata: { providerMeta: JSON.stringify(envelope) },
     send(messageId) {
       sending = sending
         .then(() =>
