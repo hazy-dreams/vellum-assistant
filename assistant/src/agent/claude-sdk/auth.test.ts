@@ -159,6 +159,8 @@ describe("Claude Agent auth preflight", () => {
   test("passes the same narrow environment to preflight and the SDK caller", async () => {
     const env = {
       HOME: "/home/user",
+      USER: "user",
+      LOGNAME: "user",
       PATH: "/usr/bin",
       CLAUDE_CONFIG_DIR: "/home/user/claude-profile",
       CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096",
@@ -179,6 +181,8 @@ describe("Claude Agent auth preflight", () => {
     }
     expect(result.env).toEqual({
       HOME: env.HOME,
+      USER: env.USER,
+      LOGNAME: env.LOGNAME,
       PATH: env.PATH,
       CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
       CLAUDE_CODE_MAX_OUTPUT_TOKENS: env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
