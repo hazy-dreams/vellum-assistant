@@ -4848,6 +4848,7 @@ paths:
                       - platform
                       - a2a
                       - discord
+                      - imessage
                       - plugin
                       - vellum-shared
                   assistantId:
@@ -5279,6 +5280,7 @@ paths:
                             - platform
                             - a2a
                             - discord
+                            - imessage
                             - plugin
                             - vellum-shared
                         ready:
@@ -5404,6 +5406,7 @@ paths:
                     - platform
                     - a2a
                     - discord
+                    - imessage
                     - plugin
                     - vellum-shared
                 includeRemote:
@@ -5436,6 +5439,7 @@ paths:
                             - platform
                             - a2a
                             - discord
+                            - imessage
                             - plugin
                             - vellum-shared
                         ready:
@@ -5570,6 +5574,7 @@ paths:
                     - platform
                     - a2a
                     - discord
+                    - imessage
                     - plugin
                     - vellum-shared
                   description: Channel to send on
@@ -5621,6 +5626,7 @@ paths:
                       - platform
                       - a2a
                       - discord
+                      - imessage
                       - plugin
                       - vellum-shared
                   chatId:
@@ -8209,6 +8215,7 @@ paths:
               - platform
               - a2a
               - discord
+              - imessage
               - plugin
               - vellum-shared
           description:
@@ -8374,6 +8381,7 @@ paths:
                                 - platform
                                 - a2a
                                 - discord
+                                - imessage
                                 - plugin
                                 - vellum-shared
                             - type: "null"
@@ -8745,6 +8753,7 @@ paths:
                               - platform
                               - a2a
                               - discord
+                              - imessage
                               - plugin
                               - vellum-shared
                           - type: "null"
@@ -9960,6 +9969,7 @@ paths:
                               - platform
                               - a2a
                               - discord
+                              - imessage
                               - plugin
                               - vellum-shared
                           - type: "null"
@@ -25466,6 +25476,7 @@ paths:
                     - platform
                     - a2a
                     - discord
+                    - imessage
                     - plugin
                     - vellum-shared
                     - scheduler
