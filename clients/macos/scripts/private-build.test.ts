@@ -55,6 +55,37 @@ describe("private build inputs", () => {
     }
     expect(resolvePrivateCliEntry(import.meta.path)).toBe(import.meta.path);
   });
+  test("a bundled build runs the CLI shipped in the app's resources", async () => {
+    const { resolvePrivateCliEntry } = await import("./private-build-config");
+    const { BUNDLED_CLI, privateCliEntryAt } =
+      await import("../src/main/private-candidate");
+    expect(resolvePrivateCliEntry(BUNDLED_CLI)).toBe(BUNDLED_CLI);
+    expect(privateCliEntryAt(BUNDLED_CLI, "/App/Contents/Resources")).toBe(
+      "/App/Contents/Resources/cli/vellum.js",
+    );
+    expect(privateCliEntryAt("/runtime/cli/src/index.ts", "/R")).toBe(
+      "/runtime/cli/src/index.ts",
+    );
+  });
+  test("only a bundled build packs the CLI into the app", () => {
+    const configPath = require.resolve("../electron-builder.config.cjs");
+    const load = (entry: string) => {
+      const prior = process.env.VELLUM_PRIVATE_CLI_ENTRY;
+      process.env.VELLUM_PRIVATE_CLI_ENTRY = entry;
+      delete require.cache[configPath];
+      try {
+        return require(configPath).extraResources.filter(
+          (r: { to: string }) => r.to === "cli",
+        );
+      } finally {
+        if (prior === undefined) delete process.env.VELLUM_PRIVATE_CLI_ENTRY;
+        else process.env.VELLUM_PRIVATE_CLI_ENTRY = prior;
+        delete require.cache[configPath];
+      }
+    };
+    expect(load("bundled")).toEqual([{ from: "resources/cli", to: "cli" }]);
+    expect(load("/runtime/cli/src/index.ts")).toEqual([]);
+  });
   test("pack rejects launch flags before building", async () => {
     const child = Bun.spawn(
       ["bash", path.join(root, "scripts/pack.sh"), "--open"],
