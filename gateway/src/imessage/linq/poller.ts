@@ -48,9 +48,15 @@ export class LinqPoller {
   private readonly options: LinqPollerOptions;
   private running: Promise<void> | null = null;
   private again = false;
+  private newestMs = 0;
 
   constructor(options: LinqPollerOptions) {
     this.options = options;
+  }
+
+  /** When the chat's newest message, from either side, was created. */
+  get newestMessageMs(): number {
+    return this.newestMs;
   }
 
   /**
@@ -126,6 +132,9 @@ export class LinqPoller {
             "Skipped an unreadable Linq message",
           );
           continue;
+        }
+        if (inbound.chatId === chatId) {
+          this.newestMs = Math.max(this.newestMs, timeOf(inbound));
         }
         if (timeOf(inbound) < sinceMs) {
           reachedOld = true;

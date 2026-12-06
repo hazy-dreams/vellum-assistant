@@ -32,6 +32,8 @@ export class LinqApiError extends Error {
     readonly operation: string,
     /** Linq's error body, truncated. Never contains the token. */
     readonly detail: string,
+    /** The `Retry-After` header of a rate-limited response. */
+    readonly retryAfter: string | null = null,
   ) {
     super(`Linq ${operation} failed with ${status}`);
     this.name = "LinqApiError";
@@ -190,7 +192,12 @@ export class LinqClient {
     });
     if (!response.ok) {
       const detail = (await response.text().catch(() => "")).slice(0, 300);
-      throw new LinqApiError(response.status, operation, detail);
+      throw new LinqApiError(
+        response.status,
+        operation,
+        detail,
+        response.headers.get("retry-after"),
+      );
     }
     if (response.status === 204) return undefined;
     const text = await response.text();
