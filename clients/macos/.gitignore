@@ -10,6 +10,7 @@ resources/web-dist
 native/hotkey-helper/.build/
 native/mac-helper/.build/
 resources/cli-lockfile
+resources/cli
 resources/.vellum-mac-helper.source-hash
 resources/.vellum-mac-helper*.Info.plist
 resources/.vellum-mac-helper.bundle-name

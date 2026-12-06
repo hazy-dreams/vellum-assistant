@@ -68,6 +68,10 @@ module.exports = {
     // Native notifier addon, per architecture, built by build-notifier.sh.
     { from: "resources/notifier", to: "bin/notifier" },
     { from: "resources/web-dist", to: "web-dist" },
+    // The repo CLI, for a build that ships it (see private-candidate.ts).
+    ...(process.env.VELLUM_PRIVATE_CLI_ENTRY === "bundled"
+      ? [{ from: "resources/cli", to: "cli" }]
+      : []),
     { from: "build/icon.icns", to: "icon.icns" },
   ],
   afterPack: "./scripts/afterPack.js",
