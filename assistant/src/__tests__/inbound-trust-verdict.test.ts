@@ -23,6 +23,7 @@ import type { TrustVerdict } from "@vellumai/gateway-client";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { getBindingByChannelChat } from "../persistence/external-conversation-store.js";
 import { messages } from "../persistence/schema/index.js";
 import {
   handleChannelInbound,
@@ -146,6 +147,58 @@ describe("inbound trust verdict → TrustContext", () => {
     expect(captured.ctx?.guardianExternalUserId).toBe("user-1");
     expect(captured.ctx?.guardianChatId).toBe("guardian-chat-1");
     expect(captured.ctx?.guardianPrincipalId).toBe("vellum-principal-1");
+  });
+
+  test("two iMessage texts reuse the same persisted conversation", async () => {
+    const chatId = "550e8400-e29b-41d4-a716-446655440000";
+    const sender = "+12025550142";
+    const verdict = memberVerdict("guardian", {
+      type: "imessage",
+      canonicalSenderId: sender,
+      address: sender,
+      externalChatId: chatId,
+      guardianExternalUserId: sender,
+      guardianDeliveryChatId: chatId,
+      guardianPrincipalId: "principal-1",
+    });
+    const captured: { ctx?: TrustContext } = {};
+    setAdapterProcessMessage(captureTrustContextProcessor(captured));
+    const ids: string[] = [];
+    for (const [externalMessageId, content] of [
+      ["message-one", "hello"],
+      ["message-two", "a follow-up"],
+    ]) {
+      const res = await handleChannelInbound(
+        makeInboundRequest(
+          {
+            chatType: "imessage",
+            conversationType: "dm",
+            messageId: externalMessageId,
+            trustVerdict: verdict,
+            admissionPolicy: "guardian_only",
+          },
+          {
+            sourceChannel: "imessage",
+            interface: "imessage",
+            conversationExternalId: chatId,
+            externalMessageId,
+            actorExternalId: sender,
+            content,
+            replyCallbackUrl: `http://gateway.test/deliver/imessage?chatId=${chatId}`,
+          },
+        ),
+      );
+      if (res.status !== 200) throw new Error(await res.text());
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ accepted: true });
+      const binding = getBindingByChannelChat("imessage", chatId);
+      expect(binding).not.toBeNull();
+      ids.push(binding!.conversationId);
+      await Bun.sleep(100);
+    }
+    expect(new Set(ids).size).toBe(1);
+    expect(captured.ctx?.trustClass).toBe("guardian");
   });
 
   test("trusted_contact admitted under a trusted_contacts floor", async () => {

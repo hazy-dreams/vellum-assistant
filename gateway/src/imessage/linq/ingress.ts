@@ -1,0 +1,171 @@
+/**
+ * The one door every Linq message walks through into the assistant.
+ *
+ * The relay and the poller both end here, so a message is gated, deduped
+ * and handed over the same way whichever path found it first. The dedup
+ * claim is the gateway's durable inbound store, keyed on Linq's message id:
+ * the second path to arrive is answered as already handled.
+ *
+ * Only explicit iMessages from the pinned sender and active guardian binding
+ * enter the shared admission pipeline.
+ */
+
+import type { Logger } from "pino";
+
+import type { GatewayConfig } from "../../config.js";
+import type { ConversationTaskQueue } from "../../channels/conversation-queue.js";
+import {
+  commitInboundEvent,
+  releaseInboundEvent,
+  reserveInboundEvent,
+} from "../../db/inbound-dedup-store.js";
+import {
+  handleInbound,
+  type InboundResult,
+} from "../../handlers/handle-inbound.js";
+import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
+import type { InboundOutcome } from "./poller.js";
+import {
+  canonicalHandle,
+  normalizeLinqInbound,
+  type LinqInbound,
+} from "./normalize.js";
+
+export interface LinqIngressOptions {
+  readonly config: GatewayConfig;
+  readonly log: Logger;
+  readonly chatId: string;
+  readonly guardianHandle: string;
+  readonly queue: ConversationTaskQueue;
+  readonly notifyRecordActivity: () => void;
+  readonly isStopped?: () => boolean;
+  readonly admissionFloorMs?: number;
+  /** Injectable for tests; defaults to the real gateway pipeline. */
+  readonly deliver?: typeof handleInbound;
+}
+
+/**
+ * Whether the pipeline reached a decision about the message.
+ *
+ * `handleInbound` reports a failed runtime forward as a quiet
+ * `{ forwarded: false, rejected: false }` rather than a throw. Every other
+ * unforwarded result is a decision (refused, or consumed by a verification or
+ * invite intercept) and sending the message again would change nothing.
+ */
+export function reachedAnOutcome(result: InboundResult): boolean {
+  return (
+    result.forwarded ||
+    result.rejected ||
+    result.verificationIntercepted === true ||
+    result.inviteIntercepted === true
+  );
+}
+
+export function createLinqIngress(
+  options: LinqIngressOptions,
+): (inbound: LinqInbound) => Promise<InboundOutcome> {
+  const { config, log, queue } = options;
+  const deliver = options.deliver ?? handleInbound;
+  const guardianHandle = canonicalHandle(options.guardianHandle);
+  const callback = new URL("/deliver/imessage", config.gatewayInternalBaseUrl);
+  callback.searchParams.set("chatId", options.chatId);
+
+  return (inbound) => {
+    if (options.admissionFloorMs !== undefined) {
+      const sent = Date.parse(inbound.sentAt ?? "");
+      if (!Number.isFinite(sent) || sent < options.admissionFloorMs) {
+        return Promise.resolve("handled");
+      }
+    }
+    if (inbound.parts.some((part) => part.type !== "text")) {
+      return Promise.resolve("handled");
+    }
+    const result = normalizeLinqInbound(inbound);
+    if (result.dropped) {
+      if (result.reason !== "from_me") {
+        log.info(
+          { reason: result.reason, messageId: inbound.messageId },
+          "Linq message dropped before the gate",
+        );
+      }
+      return Promise.resolve("handled");
+    }
+    const event = result.event;
+    if (!event.message.content.trim()) {
+      return Promise.resolve("handled");
+    }
+    if (
+      !guardianHandle ||
+      event.source.chatType !== "imessage" ||
+      event.actor.actorExternalId !== guardianHandle ||
+      event.message.conversationExternalId !== options.chatId
+    ) {
+      return Promise.resolve("handled");
+    }
+    const key = {
+      sourceChannel: "imessage",
+      externalChatId: event.message.conversationExternalId,
+      externalMessageId: event.message.externalMessageId,
+    };
+
+    // Per chat, in arrival order: two texts sent a second apart must reach
+    // the conversation in the order they were typed.
+    return queue.enqueue(
+      key.externalChatId,
+      async (): Promise<InboundOutcome> => {
+        if (options.isStopped?.()) {
+          return "retry";
+        }
+        if (!reserveInboundEvent(key)) {
+          return "handled";
+        }
+
+        let failed = false;
+        let failure: unknown;
+        try {
+          const trust = await resolveTrustVerdict({
+            channelType: "imessage",
+            actorExternalId: guardianHandle,
+          });
+          if (options.isStopped?.()) {
+            releaseInboundEvent(key);
+            return "retry";
+          }
+          if (
+            trust.trustClass !== "guardian" ||
+            trust.resolutionFailed ||
+            trust.status !== "active" ||
+            !trust.guardianPrincipalId ||
+            trust.guardianDeliveryChatId !== options.chatId ||
+            trust.guardianExternalUserId?.toLowerCase() !== guardianHandle
+          ) {
+            commitInboundEvent(key);
+            return "handled";
+          }
+          options.notifyRecordActivity();
+          const result = await deliver(config, event, {
+            replyCallbackUrl: callback.href,
+          });
+          failed = !reachedAnOutcome(result);
+        } catch (err) {
+          // A circuit-open runtime arrives as a throw; anything else is a bug
+          // that should still not cost the message.
+          failed = true;
+          failure = err;
+        }
+        if (failed) {
+          // Never reached the assistant. Release the claim so the next poll
+          // pass, which this outcome also holds the watermark for, retries it.
+          releaseInboundEvent(key);
+          log.error(
+            { err: failure, messageId: key.externalMessageId },
+            "Linq message could not be handed to the assistant; will retry",
+          );
+          return "retry";
+        }
+        commitInboundEvent(key);
+        return "handled";
+      },
+    );
+  };
+}

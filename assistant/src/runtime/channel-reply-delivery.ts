@@ -4,7 +4,10 @@ import { stripVellumLinks } from "../daemon/assistant-attachments.js";
 import type { RenderedHistoryContent } from "../daemon/handlers/shared.js";
 import { renderHistoryContent } from "../daemon/handlers/shared.js";
 import { DEFAULT_LOCALE } from "../i18n/index.js";
-import { editChannelMessage } from "../messaging/providers/index.js";
+import {
+  editChannelMessage,
+  getTransportForCallback,
+} from "../messaging/providers/index.js";
 import { getAttachmentMetadataForMessage } from "../persistence/attachments-store.js";
 import {
   getMessageById,
@@ -33,6 +36,8 @@ type DeliverRenderedReplyParams = {
   chatId: string;
   textSegments: string[];
   fallbackText?: string;
+  /** Stable across delivery attempts for one stored assistant reply. */
+  replyId?: string;
   attachments?: RuntimeAttachmentMetadata[];
   assistantId?: string;
   interSegmentDelayMs?: number;
@@ -142,6 +147,7 @@ export async function deliverRenderedReplyViaCallback(
     chatId,
     textSegments,
     fallbackText,
+    replyId,
     attachments,
     assistantId,
     interSegmentDelayMs = INTER_SEGMENT_DELAY_MS,
@@ -152,10 +158,12 @@ export async function deliverRenderedReplyViaCallback(
     onMessageTs,
   } = params;
 
-  const deliverableSegments = toDeliverableTextSegments(
-    textSegments,
-    fallbackText,
-  );
+  const transport = getTransportForCallback(callbackUrl);
+  const segmentReply = transport?.segmentReply;
+  const segments = toDeliverableTextSegments(textSegments, fallbackText);
+  const deliverableSegments = segmentReply
+    ? segments.flatMap((text) => segmentReply(text))
+    : segments;
   const replyAttachments =
     attachments && attachments.length > 0 ? attachments : undefined;
 
@@ -251,6 +259,9 @@ export async function deliverRenderedReplyViaCallback(
       result = await deliverChannelReply(callbackUrl, {
         chatId,
         text: segmentText,
+        ...(segmentReply && replyId
+          ? { idempotencyKey: `reply:${replyId}:${i}` }
+          : {}),
         renderRichly: true,
         attachments: segmentAttachments,
         assistantId,
@@ -553,6 +564,7 @@ async function deliverPersistedAssistantMessageViaCallback(
     chatId: externalChatId,
     textSegments,
     fallbackText,
+    replyId: msg.id,
     attachments: replyAttachments,
     assistantId,
     startFromSegment: options?.startFromSegment,

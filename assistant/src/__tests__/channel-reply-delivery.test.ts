@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 
+import { splitIntoTexts } from "../messaging/providers/imessage/paragraphs.js";
 import { REACTION_MESSAGE_KIND } from "../persistence/conversation-types.js";
 import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import type { RuntimeAttachmentMetadata } from "../runtime/http-types.js";
@@ -72,6 +73,10 @@ const editCalls: { callbackUrl: string; target: Record<string, unknown> }[] =
   [];
 
 mock.module("../messaging/providers/index.js", () => ({
+  getTransportForCallback: (url: string) =>
+    url.endsWith("/deliver/imessage")
+      ? { segmentReply: splitIntoTexts }
+      : undefined,
   editChannelMessage: async (
     callbackUrl: string,
     target: Record<string, unknown>,
@@ -2128,4 +2133,38 @@ describe("resuming after a stream that delivered every segment", () => {
       expect(deliveryCalls.map((c) => c.payload.text)).toEqual(["Second."]);
     });
   });
+});
+
+it("resumes a persisted iMessage reply at the next paragraph with its stable key", async () => {
+  deliveryCalls.length = 0;
+  const delivered: number[] = [];
+  const params = {
+    callbackUrl: "http://gateway.test/deliver/imessage",
+    chatId: "chat-1",
+    replyId: "reply-1",
+    textSegments: ["first paragraph\n\nsecond paragraph"],
+    interSegmentDelayMs: 0,
+    onSegmentDelivered: (count: number) => {
+      delivered.push(count);
+    },
+  };
+  deliveryFailAtIndex = 1;
+  try {
+    await expect(deliverRenderedReplyViaCallback(params)).rejects.toThrow(
+      "Simulated delivery failure",
+    );
+  } finally {
+    deliveryFailAtIndex = -1;
+  }
+  await deliverRenderedReplyViaCallback({
+    ...params,
+    startFromSegment: delivered[0],
+  });
+  expect(
+    deliveryCalls.map(({ payload }) => [payload.text, payload.idempotencyKey]),
+  ).toEqual([
+    ["first paragraph", "reply:reply-1:0"],
+    ["second paragraph", "reply:reply-1:1"],
+  ]);
+  expect(delivered).toEqual([1, 2]);
 });

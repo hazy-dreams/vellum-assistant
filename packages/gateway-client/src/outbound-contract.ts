@@ -261,6 +261,7 @@ export type StreamOp = z.infer<typeof StreamOpSchema>;
 
 export const ChannelReplyPayloadSchema = z.object({
   chatId: z.string(),
+  idempotencyKey: z.string().max(255).optional(),
   text: z.string().optional(),
   assistantId: z.string().optional(),
   attachments: z.array(AttachmentMetadataSchema).optional(),
