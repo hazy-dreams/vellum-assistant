@@ -33,6 +33,7 @@ import { cleanupPidFile, cleanupPidFileIfOwner } from "./daemon-control.js";
 import { isStartupComplete } from "./daemon-readiness.js";
 import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
 import { stopEventLoopWatchdog } from "./event-loop-watchdog.js";
+import { stopIdleCompaction } from "./idle-compaction.js";
 import { stopOrphanReaper } from "./orphan-reaper.js";
 import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
 
@@ -129,6 +130,7 @@ async function shutdown(): Promise<void> {
   getSubagentManager().disposeAll();
   disposeAcpSessionManager();
   stopConversationEvictor();
+  stopIdleCompaction();
   stopConfigWatcher();
   stopCliIpcServer();
   stopConversations();

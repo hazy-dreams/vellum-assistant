@@ -85,6 +85,7 @@ import { startDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecy
 import { startEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { initializePlugins } from "./external-plugins-bootstrap.js";
 import { backfillSlackInjectionTemplates } from "./handlers/config-slack-channel.js";
+import { startIdleCompaction } from "./idle-compaction.js";
 import { installAssistantCommand } from "./install-assistant-command.js";
 import {
   type InterruptedResumeTarget,
@@ -727,6 +728,7 @@ export async function runDaemon(): Promise<void> {
   // Start the idle/LRU/memory-pressure sweep over the in-memory conversation
   // pool.
   startConversationEvictor();
+  startIdleCompaction();
 
   // Watch workspace files (config, prompts, skills, sounds, avatar) and react
   // to changes: evict conversations so the next turn rebuilds against the new
