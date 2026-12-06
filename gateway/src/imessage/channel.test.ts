@@ -3,6 +3,7 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   spyOn,
   test,
@@ -21,6 +22,7 @@ import { contacts, contactChannels } from "../db/schema.js";
 import { IMessageChannel } from "./channel.js";
 import { LinqClient } from "./linq/client.js";
 import { LinqRelayListener } from "./linq/relay.js";
+import { LinqStateFile } from "./linq/state.js";
 
 const LINE = "+12025550155";
 const GUARDIAN = "+12025550142";
@@ -109,7 +111,10 @@ const validChat = {
   ],
 };
 
-function fixture(fault?: { path: "line" | "chat"; response: Response }) {
+function fixture(
+  fault?: { path: "line" | "chat"; response: Response },
+  messages: () => Response = () => Response.json({ messages: [] }),
+) {
   const reads: string[] = [];
   let failed = false;
   channel = new IMessageChannel({
@@ -142,8 +147,7 @@ function fixture(fault?: { path: "line" | "chat"; response: Response }) {
           }
           return Response.json(validChat);
         }
-        if (path.endsWith(`/chats/${CHAT}/messages`))
-          return Response.json({ messages: [] });
+        if (path.endsWith(`/chats/${CHAT}/messages`)) return messages();
         throw new Error(`Unexpected fixture request: ${path}`);
       },
     }),
@@ -241,4 +245,56 @@ test("never links an unattested, revoked, denied, missing or already differently
     expect(startRelay).not.toHaveBeenCalled();
     await h.channel.stop();
   }
+});
+
+describe("catch-up cadence", () => {
+  const ourReply = (minutesAgo: number) => ({
+    id: `reply-${minutesAgo}`,
+    chat_id: CHAT,
+    is_from_me: true,
+    service: "iMessage",
+    from: LINE,
+    parts: [{ type: "text", value: "hi" }],
+    created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  });
+
+  async function scheduledAfterFirstPass(messages: () => Response) {
+    LinqStateFile.at(
+      testSecurityDir,
+      LINE,
+      CHAT,
+      GUARDIAN,
+      Date.now(),
+    ).saveWatermark(new Date(Date.now() - 60_000).toISOString());
+    const h = fixture(undefined, messages);
+    timer.mockClear();
+    await h.channel.start();
+    await settle();
+    return timer.mock.calls.map(([, delay]) => delay);
+  }
+
+  test("polls every two seconds while either side wrote in the last ten minutes", async () => {
+    const delays = await scheduledAfterFirstPass(() =>
+      Response.json({ messages: [ourReply(9)] }),
+    );
+    expect(delays).toContain(2_000);
+    expect(delays).not.toContain(15_000);
+  });
+
+  test("polls every fifteen seconds once the chat is quiet", async () => {
+    const delays = await scheduledAfterFirstPass(() =>
+      Response.json({ messages: [ourReply(11)] }),
+    );
+    expect(delays).toContain(15_000);
+    expect(delays).not.toContain(2_000);
+  });
+
+  test("waits as long as Linq asks after a rate limit", async () => {
+    const delays = await scheduledAfterFirstPass(
+      () =>
+        new Response(null, { status: 429, headers: { "retry-after": "40" } }),
+    );
+    expect(delays).toContain(40_000);
+    expect(delays).not.toContain(2_000);
+  });
 });

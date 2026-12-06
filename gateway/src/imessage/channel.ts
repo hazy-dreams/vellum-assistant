@@ -9,15 +9,18 @@
  *                       ├─► ingress: normalize → dedup claim → gate → assistant
  *   poller (catch-up) ──┘
  *
- * The poller runs on every relay connect, every five minutes while the relay
- * is healthy, and every twenty seconds while it is not, so a dead relay
- * degrades the channel to slow rather than deaf.
+ * The relay can stay connected without delivering anything, so the poller
+ * does not trust it: it runs on every relay connect, every two seconds while
+ * the chat is active (either side wrote in the last ten minutes) and every
+ * fifteen seconds otherwise. A rate limit pushes the next pass back by
+ * whatever Linq asks for.
  */
 
 import type { Logger } from "pino";
 
 import type { GatewayConfig } from "../config.js";
 import { createConversationTaskQueue } from "../channels/conversation-queue.js";
+import { computeRetryDelayMs } from "../util/retryable-fetch.js";
 import { LinqApiError, LinqClient } from "./linq/client.js";
 import { createLinqIngress } from "./linq/ingress.js";
 import { canonicalHandle, fromWebhookEnvelope } from "./linq/normalize.js";
@@ -26,8 +29,11 @@ import { LinqRelayListener } from "./linq/relay.js";
 import { LinqStateFile } from "./linq/state.js";
 import { linkVerifiedOwnerChat } from "./owner-chat.js";
 
-const POLL_WHILE_RELAY_HEALTHY_MS = 5 * 60_000;
-const POLL_WHILE_RELAY_DOWN_MS = 20_000;
+const POLL_ACTIVE_MS = 2_000;
+const POLL_IDLE_MS = 15_000;
+/** How long after the chat's newest message polling stays fast. */
+const ACTIVE_WINDOW_MS = 10 * 60_000;
+const STARTUP_RETRY_MS = 20_000;
 /** A message the relay could not hand over gets a quick second chance. */
 const POLL_AFTER_RETRY_MS = 5_000;
 
@@ -108,7 +114,7 @@ export class IMessageChannel {
         void this.startWhenVerified(startedAt).catch((error) => {
           log.error({ err: error }, "Failed to start iMessage channel");
         });
-      }, POLL_WHILE_RELAY_DOWN_MS);
+      }, STARTUP_RETRY_MS);
       return;
     }
     if (this.isStopped()) return;
@@ -170,7 +176,6 @@ export class IMessageChannel {
         });
       },
       onConnected: () => this.schedulePoll(0),
-      onDisconnected: () => this.schedulePoll(POLL_WHILE_RELAY_DOWN_MS),
       onAuthFailure: () => void this.stop(),
     });
 
@@ -254,6 +259,7 @@ export class IMessageChannel {
   private async runPoll(): Promise<void> {
     const poller = this.poller;
     if (!poller || this.isStopped()) return;
+    let rateLimitedForMs: number | undefined;
     try {
       await poller.poll();
     } catch (err) {
@@ -264,15 +270,16 @@ export class IMessageChannel {
         await this.stop();
         return;
       }
+      if (err instanceof LinqApiError && err.status === 429) {
+        rateLimitedForMs = computeRetryDelayMs(1, POLL_IDLE_MS, err.retryAfter);
+      }
       this.options.log.warn({ err }, "Linq catch-up poll failed");
     }
-    if (!this.pollTimer) {
-      this.schedulePoll(
-        this.relay?.connected
-          ? POLL_WHILE_RELAY_HEALTHY_MS
-          : POLL_WHILE_RELAY_DOWN_MS,
-      );
-    }
+    if (this.pollTimer) return;
+    const active = Date.now() - poller.newestMessageMs < ACTIVE_WINDOW_MS;
+    this.schedulePoll(
+      rateLimitedForMs ?? (active ? POLL_ACTIVE_MS : POLL_IDLE_MS),
+    );
   }
 }
 

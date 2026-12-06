@@ -79,6 +79,17 @@ function poller(
 }
 
 describe("LinqPoller", () => {
+  it("remembers when either side last wrote, even before the watermark", async () => {
+    const store = memoryStore(at(1));
+    const { instance } = poller(
+      fakeClient([message("ours", 30, true), message("theirs", 45)]),
+      store,
+    );
+    expect(instance.newestMessageMs).toBe(0);
+    await instance.poll();
+    expect(instance.newestMessageMs).toBe(Date.parse(at(30)));
+  });
+
   it("starts from now on a fresh line instead of replaying history", async () => {
     const store = memoryStore();
     const client = fakeClient([message("old", 1)]);
