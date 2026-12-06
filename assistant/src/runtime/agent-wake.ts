@@ -137,6 +137,7 @@ import {
   runWakeSingleFlight,
   trackAgentWake,
 } from "./agent-wake-queue.js";
+import { createWakeChannelDelivery } from "./wake-channel-delivery.js";
 
 export { hasPendingAgentWake } from "./agent-wake-queue.js";
 
@@ -1465,6 +1466,7 @@ export async function wakeAgentForOpportunity(
     // row lands. The persist guard mirrors the original post-run loop —
     // a single message persistence failure logs and continues so we
     // don't strand the rest of the tail.
+    const wakeDelivery = createWakeChannelDelivery(conversationId);
     const flushPendingTail = async (
       currentHistory: Message[],
     ): Promise<void> => {
@@ -1487,6 +1489,7 @@ export async function wakeAgentForOpportunity(
           const persistedId = await persistWakeTailMessage(conversation, msg);
           if (msg.role === "assistant") {
             lastPersistedAssistantMessageId = persistedId;
+            wakeDelivery?.send(persistedId);
           }
         } catch (err) {
           log.warn(
@@ -1964,6 +1967,7 @@ export async function wakeAgentForOpportunity(
       // assistant message that came after the last checkpoint.
       goLive(updatedHistory);
       await flushPendingTail(updatedHistory);
+      await wakeDelivery?.settle();
 
       if (
         !wakeAbortController.signal.aborted &&
