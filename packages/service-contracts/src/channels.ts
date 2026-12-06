@@ -31,6 +31,27 @@
  * the union.
  */
 
+import { z } from "zod";
+
+const linqAddress = {
+  line: z
+    .string()
+    .regex(/^\+[1-9]\d{6,14}$/)
+    .optional(),
+  chatId: z.string().uuid(),
+  guardianHandle: z.union([z.string().regex(/^\+[1-9]\d{6,14}$/), z.email()]),
+};
+export const EnabledIMessageConfigSchema = z.object({
+  enabled: z.literal(true),
+  ...linqAddress,
+});
+export const IMessageConfigSchema = z.union([
+  EnabledIMessageConfigSchema,
+  EnabledIMessageConfigSchema.partial().extend({
+    enabled: z.literal(false).optional(),
+  }),
+]);
+
 export const CHANNEL_IDS = [
   "telegram",
   "phone",

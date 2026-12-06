@@ -6,10 +6,8 @@
  * claim is the gateway's durable inbound store, keyed on Linq's message id:
  * the second path to arrive is answered as already handled.
  *
- * Trust follows transport. An iMessage sender is an Apple identity and keeps
- * whatever trust the contact graph gives it. A message that fell back to SMS
- * or RCS carries a sender id anyone can forge, so it reaches the gate marked
- * unauthenticated and is treated as a stranger, guardian number or not.
+ * Only explicit iMessages from the pinned sender and active guardian binding
+ * enter the shared admission pipeline.
  */
 
 import type { Logger } from "pino";
@@ -25,15 +23,23 @@ import {
   handleInbound,
   type InboundResult,
 } from "../../handlers/handle-inbound.js";
-import { upsertContactChannel } from "../../verification/contact-helpers.js";
+import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
 import type { InboundOutcome } from "./poller.js";
-import { normalizeLinqInbound, type LinqInbound } from "./normalize.js";
+import {
+  canonicalHandle,
+  normalizeLinqInbound,
+  type LinqInbound,
+} from "./normalize.js";
 
 export interface LinqIngressOptions {
   readonly config: GatewayConfig;
   readonly log: Logger;
+  readonly chatId: string;
+  readonly guardianHandle: string;
   readonly queue: ConversationTaskQueue;
   readonly notifyRecordActivity: () => void;
+  readonly isStopped?: () => boolean;
+  readonly admissionFloorMs?: number;
   /** Injectable for tests; defaults to the real gateway pipeline. */
   readonly deliver?: typeof handleInbound;
 }
@@ -60,8 +66,20 @@ export function createLinqIngress(
 ): (inbound: LinqInbound) => Promise<InboundOutcome> {
   const { config, log, queue } = options;
   const deliver = options.deliver ?? handleInbound;
+  const guardianHandle = canonicalHandle(options.guardianHandle);
+  const callback = new URL("/deliver/imessage", config.gatewayInternalBaseUrl);
+  callback.searchParams.set("chatId", options.chatId);
 
   return (inbound) => {
+    if (options.admissionFloorMs !== undefined) {
+      const sent = Date.parse(inbound.sentAt ?? "");
+      if (!Number.isFinite(sent) || sent < options.admissionFloorMs) {
+        return Promise.resolve("handled");
+      }
+    }
+    if (inbound.parts.some((part) => part.type !== "text")) {
+      return Promise.resolve("handled");
+    }
     const result = normalizeLinqInbound(inbound);
     if (result.dropped) {
       if (result.reason !== "from_me") {
@@ -73,6 +91,17 @@ export function createLinqIngress(
       return Promise.resolve("handled");
     }
     const event = result.event;
+    if (!event.message.content.trim()) {
+      return Promise.resolve("handled");
+    }
+    if (
+      !guardianHandle ||
+      event.source.chatType !== "imessage" ||
+      event.actor.actorExternalId !== guardianHandle ||
+      event.message.conversationExternalId !== options.chatId
+    ) {
+      return Promise.resolve("handled");
+    }
     const key = {
       sourceChannel: "imessage",
       externalChatId: event.message.conversationExternalId,
@@ -84,29 +113,47 @@ export function createLinqIngress(
     return queue.enqueue(
       key.externalChatId,
       async (): Promise<InboundOutcome> => {
-        if (!reserveInboundEvent(key)) return "handled";
-        options.notifyRecordActivity();
-        void upsertContactChannel({
-          sourceChannel: "imessage",
-          externalUserId: event.actor.actorExternalId,
-          externalChatId: event.message.conversationExternalId,
-        }).catch(() => {});
+        if (options.isStopped?.()) {
+          return "retry";
+        }
+        if (!reserveInboundEvent(key)) {
+          return "handled";
+        }
 
+        let failed = false;
         let failure: unknown;
         try {
-          const result = await deliver(config, event, {
-            replyCallbackUrl: `${config.gatewayInternalBaseUrl}/deliver/imessage`,
-            ...(event.source.chatType === "imessage"
-              ? {}
-              : { senderAuthenticated: false }),
+          const trust = await resolveTrustVerdict({
+            channelType: "imessage",
+            actorExternalId: guardianHandle,
           });
-          if (!reachedAnOutcome(result)) failure = "runtime forward failed";
+          if (options.isStopped?.()) {
+            releaseInboundEvent(key);
+            return "retry";
+          }
+          if (
+            trust.trustClass !== "guardian" ||
+            trust.resolutionFailed ||
+            trust.status !== "active" ||
+            !trust.guardianPrincipalId ||
+            trust.guardianDeliveryChatId !== options.chatId ||
+            trust.guardianExternalUserId?.toLowerCase() !== guardianHandle
+          ) {
+            commitInboundEvent(key);
+            return "handled";
+          }
+          options.notifyRecordActivity();
+          const result = await deliver(config, event, {
+            replyCallbackUrl: callback.href,
+          });
+          failed = !reachedAnOutcome(result);
         } catch (err) {
           // A circuit-open runtime arrives as a throw; anything else is a bug
           // that should still not cost the message.
+          failed = true;
           failure = err;
         }
-        if (failure !== undefined) {
+        if (failed) {
           // Never reached the assistant. Release the claim so the next poll
           // pass, which this outcome also holds the watermark for, retries it.
           releaseInboundEvent(key);

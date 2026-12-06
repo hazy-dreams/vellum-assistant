@@ -12,6 +12,8 @@
  * decides how hard to lean on it.
  */
 
+import { z } from "zod";
+
 import { fetchImpl, type FetchInit } from "../../fetch.js";
 
 const LINQ_API_BASE_URL = "https://api.linqapp.com/api/partner";
@@ -47,11 +49,17 @@ export interface LinqPhoneNumber {
   readonly line_status?: string | null;
 }
 
-export interface LinqChatSummary {
-  readonly id: string;
-  readonly is_group?: boolean | null;
-  readonly updated_at?: string | null;
-}
+const chatDetailsSchema = z.object({
+  id: z.string(),
+  is_group: z.boolean(),
+  handles: z.array(
+    z.object({
+      handle: z.string(),
+      is_me: z.boolean().nullish(),
+      status: z.string().nullish(),
+    }),
+  ),
+});
 
 export interface LinqPage<T> {
   readonly items: readonly T[];
@@ -92,19 +100,13 @@ export class LinqClient {
     return arrayField<LinqPhoneNumber>(body, "phone_numbers");
   }
 
-  /** One page of chats on `line`, most recently active first. */
-  async listChats(
-    line: string,
-    options?: { cursor?: string; limit?: number },
-  ): Promise<LinqPage<LinqChatSummary>> {
-    const query = new URLSearchParams({ from: line });
-    query.set("limit", String(options?.limit ?? 50));
-    if (options?.cursor) query.set("cursor", options.cursor);
-    const body = await this.request("GET", `/v3/chats?${query}`, "listChats");
-    return {
-      items: arrayField<LinqChatSummary>(body, "chats"),
-      nextCursor: cursorField(body),
-    };
+  async getChat(chatId: string) {
+    const body = await this.request(
+      "GET",
+      `/v3/chats/${encodeURIComponent(chatId)}`,
+      "getChat",
+    );
+    return chatDetailsSchema.safeParse(body);
   }
 
   /**
@@ -177,6 +179,7 @@ export class LinqClient {
   ): Promise<unknown> {
     const response = await this.fetch(`${this.baseUrl}${path}`, {
       method,
+      redirect: "error",
       headers: {
         authorization: `Bearer ${this.token}`,
         accept: "application/json",

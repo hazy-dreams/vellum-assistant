@@ -19,6 +19,8 @@ import { validateEdgeToken, mintServiceToken } from "./auth/token-exchange.js";
 import { findGuardianForChannelActor } from "./auth/guardian-bootstrap.js";
 import { AuthFallbackReporter } from "./auth-fallback-reporter.js";
 import { loopbackFallbackCountTracker } from "./http/middleware/auth.js";
+import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
+import { readConfigFileOrEmpty } from "./config-file-utils.js";
 import { ConfigFileCache } from "./config-file-cache.js";
 import { ConfigFileWatcher } from "./config-file-watcher.js";
 import { FeatureFlagWatcher } from "./feature-flag-watcher.js";
@@ -2845,33 +2847,54 @@ async function main() {
   }
 
   // ── iMessage home channel (Linq) lifecycle ──
-  // Credential-gated like Discord: a stored `linq:api_token` is what starts
-  // the relay listener and catch-up poller, a rotated one restarts them, and a
-  // removed one stops them. `imessage.line` pins a line on a multi-line
-  // account. Replies leave through the assistant's transport, not from here.
   let imessageChannel: IMessageChannel | null = null;
+  let imessageReconciliation = Promise.resolve();
+  let imessageGeneration = 0;
 
-  async function startIMessageChannel(): Promise<void> {
-    if (imessageChannel) {
-      await imessageChannel.stop();
+  function startIMessageChannel(): Promise<void> {
+    const generation = ++imessageGeneration;
+    function isCurrent() {
+      return !draining && generation === imessageGeneration;
+    }
+    const run = imessageReconciliation.then(async () => {
+      if (!isCurrent()) {
+        return;
+      }
+      await imessageChannel?.stop();
       imessageChannel = null;
-    }
-    const token = await credentialCache.get(credentialKey("linq", "api_token"));
-    if (!token) {
-      return;
-    }
-    const line = configFileCache.getString("imessage", "line");
-    imessageChannel = new IMessageChannel({
-      config,
-      log,
-      token,
-      stateDir: getGatewaySecurityDir(),
-      notifyRecordActivity,
-      ...(line ? { line } : {}),
+      if (!isCurrent()) {
+        return;
+      }
+      const configured = EnabledIMessageConfigSchema.safeParse(
+        readConfigFileOrEmpty().imessage,
+      );
+      if (!configured.success) {
+        return;
+      }
+      const token = await credentialCache.get(
+        credentialKey("linq", "api_token"),
+      );
+      if (!token || !isCurrent()) {
+        return;
+      }
+      const { line, chatId, guardianHandle } = configured.data;
+      imessageChannel = new IMessageChannel({
+        config,
+        log,
+        token,
+        stateDir: getGatewaySecurityDir(),
+        chatId,
+        guardianHandle,
+        notifyRecordActivity,
+        ...(line ? { line } : {}),
+        isCurrent,
+      });
+      imessageChannel.start().catch((err) => {
+        log.error({ err }, "Failed to start iMessage channel");
+      });
     });
-    imessageChannel.start().catch((err) => {
-      log.error({ err }, "Failed to start iMessage channel");
-    });
+    imessageReconciliation = run.catch(() => {});
+    return run;
   }
 
   // Lazily bound below, once `remoteFeatureFlagSync` is constructed, so the
@@ -3088,6 +3111,12 @@ async function main() {
       maybeStartVelayTunnelForTwilio("twilio config changed");
     }
 
+    if (event.changedKeys.has("imessage")) {
+      startIMessageChannel().catch((err) => {
+        log.error({ err }, "Failed to reconcile iMessage after config change");
+      });
+    }
+
     if (event.changedKeys.has("slack")) {
       startSlackSocket().catch((err) => {
         log.error(
@@ -3261,10 +3290,12 @@ async function main() {
       discordGatewayClient.stop();
       discordGatewayClient = null;
     }
-    if (imessageChannel) {
-      shutdownTasks.push(imessageChannel.stop());
-      imessageChannel = null;
-    }
+    shutdownTasks.push(
+      imessageReconciliation.then(async () => {
+        await imessageChannel?.stop();
+        imessageChannel = null;
+      }),
+    );
     setTimeout(() => {
       log.info("Drain window elapsed, stopping server");
       void Promise.allSettled(shutdownTasks).then(() => {

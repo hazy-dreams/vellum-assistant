@@ -101,7 +101,7 @@ export function fromPolledMessage(raw: unknown): LinqInbound | undefined {
     isGroup: false,
     isFromMe: message.is_from_me,
     handle,
-    service: message.service ?? message.from_handle?.service ?? undefined,
+    service: message.service ?? undefined,
     parts: message.parts ?? [],
     sentAt: message.sent_at ?? message.created_at,
     raw: message,
@@ -126,11 +126,11 @@ export function fromWebhookEnvelope(
   return {
     messageId: message.id,
     chatId: message.chat.id,
-    isGroup: message.chat.is_group === true,
+    isGroup: message.chat.is_group !== false,
     isFromMe:
       message.direction === "outbound" || message.sender_handle.is_me === true,
     handle: message.sender_handle.handle,
-    service: message.service ?? message.sender_handle.service ?? undefined,
+    service: message.service ?? undefined,
     parts: message.parts ?? [],
     sentAt: message.sent_at ?? undefined,
     raw: envelope.data,

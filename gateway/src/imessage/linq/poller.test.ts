@@ -1,13 +1,18 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pino from "pino";
 
-import type { LinqChatSummary, LinqClient, LinqPage } from "./client.js";
+import type { LinqClient, LinqPage } from "./client.js";
 import type { LinqInbound } from "./normalize.js";
 import {
   LinqPoller,
   type InboundOutcome,
   type PollWatermarkStore,
 } from "./poller.js";
+
+import { LinqStateFile } from "./state.js";
 
 const LINE = "+12025551234";
 const RAMON = "+12025559876";
@@ -30,21 +35,13 @@ function message(id: string, minutesAgo: number, fromMe = false) {
   };
 }
 
-function fakeClient(
-  chats: LinqChatSummary[],
-  messages: Record<string, unknown[]>,
-) {
-  const client = {
-    listChats: async (): Promise<LinqPage<LinqChatSummary>> => ({
-      items: chats,
-      nextCursor: undefined,
-    }),
-    listMessages: async (chatId: string): Promise<LinqPage<unknown>> => ({
-      items: messages[chatId] ?? [],
-      nextCursor: undefined,
-    }),
-  };
-  return client as unknown as LinqClient;
+function fakeClient(messages: unknown[] = []) {
+  return {
+    listMessages: async (chatId: string): Promise<LinqPage<unknown>> => {
+      expect(chatId).toBe("chat-1");
+      return { items: messages, nextCursor: undefined };
+    },
+  } as unknown as LinqClient;
 }
 
 function memoryStore(
@@ -68,7 +65,8 @@ function poller(
   const seen: string[] = [];
   const instance = new LinqPoller({
     client,
-    line: LINE,
+    chatId: "chat-1",
+    verifyChat: async () => true,
     store,
     log,
     now: () => NOW,
@@ -83,9 +81,10 @@ function poller(
 describe("LinqPoller", () => {
   it("starts from now on a fresh line instead of replaying history", async () => {
     const store = memoryStore();
-    const client = fakeClient([{ id: "chat-1", updated_at: at(1) }], {
-      "chat-1": [message("old", 1)],
-    });
+    const client = fakeClient([message("old", 1)]);
+    client.listMessages = async () => {
+      throw new Error("Fresh poller must not read history");
+    };
     const { instance, seen } = poller(client, store);
     await instance.poll();
 
@@ -93,18 +92,72 @@ describe("LinqPoller", () => {
     expect(store.value).toBe(new Date(NOW).toISOString());
   });
 
+  it("bounds overlap on disk across restarts and only reads a verified pinned chat", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "linq-state-test-"));
+    try {
+      const guardian = "+12025550142";
+      const initial = LinqStateFile.at(dir, LINE, "chat-1", guardian, NOW);
+      const state = LinqStateFile.at(
+        dir,
+        LINE,
+        "chat-1",
+        guardian,
+        NOW + 60_000,
+      );
+      expect(state.admissionFloorMs).toBe(initial.admissionFloorMs);
+      let verified = false;
+      const seen: string[] = [];
+      const reads: string[] = [];
+      const client = fakeClient();
+      client.listMessages = async (id) => {
+        reads.push(id);
+        return {
+          items: [
+            message("new", -0.5),
+            { ...message("wrong-chat", -0.25), chat_id: "chat-2" },
+            message("before-enable", 0.5),
+          ],
+          nextCursor: undefined,
+        };
+      };
+      const poll = new LinqPoller({
+        client,
+        chatId: "chat-1",
+        store: state,
+        log,
+        admissionFloorMs: state.admissionFloorMs,
+        verifyChat: async () => verified,
+        now: () => NOW + 60_000,
+        onInbound: async (msg) => {
+          seen.push(msg.messageId);
+          return "handled";
+        },
+      });
+      await poll.poll();
+      expect(reads).toEqual([]);
+      verified = true;
+      await poll.poll();
+      expect(reads).toEqual(["chat-1"]);
+      expect(seen).toEqual(["new"]);
+      expect(
+        LinqStateFile.at(dir, LINE, "chat-2", guardian, NOW + 60_000)
+          .admissionFloorMs,
+      ).toBe(NOW + 60_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("hands over inbound messages since the watermark, oldest first", async () => {
     const store = memoryStore(at(30));
-    const client = fakeClient([{ id: "chat-1", updated_at: at(1) }], {
+    const client = fakeClient([
       // Newest first, the way Linq pages them.
-      "chat-1": [
-        message("third", 1),
-        message("mine", 2, true),
-        message("second", 5),
-        message("first", 20),
-        message("before", 60),
-      ],
-    });
+      message("third", 1),
+      message("mine", 2, true),
+      message("second", 5),
+      message("first", 20),
+      message("before", 60),
+    ]);
     const { instance, seen } = poller(client, store);
     await instance.poll();
 
@@ -112,30 +165,13 @@ describe("LinqPoller", () => {
     expect(store.value).toBe(at(1));
   });
 
-  it("skips group chats and chats idle since the watermark", async () => {
-    const store = memoryStore(at(30));
-    const client = fakeClient(
-      [
-        { id: "group", is_group: true, updated_at: at(1) },
-        { id: "chat-1", updated_at: at(2) },
-        { id: "idle", updated_at: at(90) },
-      ],
-      {
-        group: [message("group-msg", 1)],
-        "chat-1": [message("dm", 2)],
-        idle: [message("idle-msg", 90)],
-      },
-    );
-    const { instance, seen } = poller(client, store);
-    await instance.poll();
-    expect(seen).toEqual(["dm"]);
-  });
-
   it("holds the watermark at a message that could not be handed over", async () => {
     const store = memoryStore(at(30));
-    const client = fakeClient([{ id: "chat-1", updated_at: at(1) }], {
-      "chat-1": [message("c", 1), message("b", 5), message("a", 20)],
-    });
+    const client = fakeClient([
+      message("c", 1),
+      message("b", 5),
+      message("a", 20),
+    ]);
     const { instance, seen } = poller(client, store, (inbound) =>
       inbound.messageId === "b" ? "retry" : "handled",
     );
@@ -150,12 +186,11 @@ describe("LinqPoller", () => {
     const store = memoryStore(at(30));
     let listings = 0;
     const client = {
-      listChats: async () => {
+      listMessages: async () => {
         listings++;
         await new Promise((resolve) => setTimeout(resolve, 5));
         return { items: [], nextCursor: undefined };
       },
-      listMessages: async () => ({ items: [], nextCursor: undefined }),
     } as unknown as LinqClient;
     const { instance } = poller(client, store);
 

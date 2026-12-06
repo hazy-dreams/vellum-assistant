@@ -1,9 +1,8 @@
 /**
  * The iMessage home channel's inbound half, as one lifecycle.
  *
- * Exists while a `linq:api_token` credential does, exactly like the Discord
- * gateway client: storing the token starts it, rotating the token restarts
- * it, removing the token stops it. Nothing here sends; replies leave through
+ * Requires explicit configuration and a `linq:api_token` credential.
+ * Nothing here sends; replies leave through
  * the assistant's iMessage transport via `/deliver/imessage`.
  *
  *   relay (real time) ──┐
@@ -21,10 +20,11 @@ import type { GatewayConfig } from "../config.js";
 import { createConversationTaskQueue } from "../channels/conversation-queue.js";
 import { LinqApiError, LinqClient } from "./linq/client.js";
 import { createLinqIngress } from "./linq/ingress.js";
-import { fromWebhookEnvelope } from "./linq/normalize.js";
+import { canonicalHandle, fromWebhookEnvelope } from "./linq/normalize.js";
 import { LinqPoller } from "./linq/poller.js";
 import { LinqRelayListener } from "./linq/relay.js";
 import { LinqStateFile } from "./linq/state.js";
+import { linkVerifiedOwnerChat } from "./owner-chat.js";
 
 const POLL_WHILE_RELAY_HEALTHY_MS = 5 * 60_000;
 const POLL_WHILE_RELAY_DOWN_MS = 20_000;
@@ -35,12 +35,15 @@ export interface IMessageChannelOptions {
   readonly config: GatewayConfig;
   readonly log: Logger;
   readonly token: string;
+  readonly chatId: string;
+  readonly guardianHandle: string;
   /** Directory for the non-secret state file. */
   readonly stateDir: string;
   readonly notifyRecordActivity: () => void;
   /** Pin the line when an account has several. Defaults to the only one. */
   readonly line?: string;
   readonly client?: LinqClient;
+  readonly isCurrent?: () => boolean;
 }
 
 export class IMessageChannel {
@@ -49,7 +52,12 @@ export class IMessageChannel {
   private relay: LinqRelayListener | null = null;
   private poller: LinqPoller | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private startupRetry: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+
+  private isStopped(): boolean {
+    return this.stopped || this.options.isCurrent?.() === false;
+  }
 
   constructor(options: IMessageChannelOptions) {
     this.options = options;
@@ -57,33 +65,100 @@ export class IMessageChannel {
   }
 
   async start(): Promise<void> {
-    const { log } = this.options;
-    const line = await this.resolveLine();
-    if (!line || this.stopped) return;
+    await this.startWhenVerified(Date.now());
+  }
 
-    const state = LinqStateFile.at(this.options.stateDir, line);
+  private async startWhenVerified(startedAt: number): Promise<void> {
+    const { log, chatId } = this.options;
+    const guardianHandle = canonicalHandle(this.options.guardianHandle);
+    if (!guardianHandle || this.isStopped()) return;
+
+    let line: string | undefined;
+    try {
+      line = await this.resolveLine();
+      if (!line || this.isStopped()) return;
+      if (
+        line === guardianHandle ||
+        !(await this.verifyChat(line, guardianHandle))
+      ) {
+        if (!this.isStopped()) {
+          log.warn(
+            "iMessage pinned chat is not a verified one-to-one chat; staying off",
+          );
+        }
+        return;
+      }
+    } catch (err) {
+      if (this.isStopped()) return;
+      if (
+        err instanceof LinqApiError &&
+        err.status !== 408 &&
+        err.status !== 429 &&
+        err.status < 500
+      ) {
+        log.warn(
+          { err },
+          "Linq refused iMessage startup verification; staying off",
+        );
+        return;
+      }
+      log.warn({ err }, "Linq startup verification unavailable; retrying");
+      this.startupRetry = setTimeout(() => {
+        this.startupRetry = null;
+        void this.startWhenVerified(startedAt).catch((error) => {
+          log.error({ err: error }, "Failed to start iMessage channel");
+        });
+      }, POLL_WHILE_RELAY_DOWN_MS);
+      return;
+    }
+    if (this.isStopped()) return;
+    if (!linkVerifiedOwnerChat(guardianHandle, chatId)) {
+      log.warn(
+        "iMessage chat has no matching verified owner binding; staying off",
+      );
+      return;
+    }
+    const verifiedLine = line;
+    const state = LinqStateFile.at(
+      this.options.stateDir,
+      verifiedLine,
+      chatId,
+      guardianHandle,
+      startedAt,
+    );
     const ingress = createLinqIngress({
       config: this.options.config,
       log,
+      chatId: this.options.chatId,
+      guardianHandle: this.options.guardianHandle,
       queue: createConversationTaskQueue(),
       notifyRecordActivity: this.options.notifyRecordActivity,
+      isStopped: () => this.isStopped(),
+      admissionFloorMs: state.admissionFloorMs,
     });
 
     this.poller = new LinqPoller({
       client: this.client,
-      line,
       store: state,
       log,
-      onInbound: ingress,
+      chatId: this.options.chatId,
+      admissionFloorMs: state.admissionFloorMs,
+      verifyChat: () => this.verifyChat(verifiedLine, guardianHandle),
+      isStopped: () => this.isStopped(),
+      onInbound: (msg) =>
+        this.isStopped() ? Promise.resolve("retry") : ingress(msg),
     });
 
     this.relay = new LinqRelayListener({
       client: this.client,
       token: this.options.token,
-      line,
+      line: verifiedLine,
       store: state,
       log,
       onEvent: (envelope) => {
+        if (this.isStopped()) {
+          return;
+        }
         const inbound = fromWebhookEnvelope(envelope);
         if (inbound === "ignored") return;
         if (!inbound) {
@@ -99,7 +174,11 @@ export class IMessageChannel {
       onAuthFailure: () => void this.stop(),
     });
 
-    log.info({ line: maskLine(line) }, "iMessage channel starting on Linq");
+    log.info(
+      { line: maskLine(verifiedLine) },
+      "iMessage channel starting on Linq",
+    );
+    this.schedulePoll(0);
     await this.relay.start();
     // The relay's onConnected polls; if it did not connect, start the loop.
     if (!this.pollTimer) this.schedulePoll(0);
@@ -107,6 +186,8 @@ export class IMessageChannel {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    if (this.startupRetry) clearTimeout(this.startupRetry);
+    this.startupRetry = null;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null;
     const relay = this.relay;
@@ -115,21 +196,34 @@ export class IMessageChannel {
     await relay?.stop();
   }
 
+  private async verifyChat(
+    line: string,
+    guardianHandle: string,
+  ): Promise<boolean> {
+    if (this.isStopped()) return false;
+    const { chatId } = this.options;
+    const chat = await this.client.getChat(chatId);
+    return (
+      !this.isStopped() &&
+      chat.success &&
+      chat.data.id === chatId &&
+      !chat.data.is_group &&
+      chat.data.handles.length === 2 &&
+      [line, guardianHandle].every((handle) =>
+        chat.data.handles.some(
+          (entry) =>
+            canonicalHandle(entry.handle) === handle &&
+            entry.is_me === (handle === line) &&
+            (entry.status == null || entry.status === "active"),
+        ),
+      )
+    );
+  }
+
   /** Our line: the pinned one, or the account's only one. */
   private async resolveLine(): Promise<string | undefined> {
     const { log } = this.options;
-    let numbers;
-    try {
-      numbers = await this.client.listPhoneNumbers();
-    } catch (err) {
-      log.error(
-        { err },
-        err instanceof LinqApiError && err.isAuthFailure
-          ? "Linq refused the API token; iMessage channel not started"
-          : "Could not read Linq lines; iMessage channel not started",
-      );
-      return undefined;
-    }
+    const numbers = await this.client.listPhoneNumbers();
     const pinned = this.options.line;
     if (pinned) {
       if (numbers.some((n) => n.phone_number === pinned)) return pinned;
@@ -149,7 +243,7 @@ export class IMessageChannel {
 
   /** (Re)arm the poll timer to fire in `delayMs`, then keep the cadence. */
   private schedulePoll(delayMs: number): void {
-    if (this.stopped) return;
+    if (this.isStopped()) return;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = setTimeout(() => {
       this.pollTimer = null;
@@ -159,7 +253,7 @@ export class IMessageChannel {
 
   private async runPoll(): Promise<void> {
     const poller = this.poller;
-    if (!poller || this.stopped) return;
+    if (!poller || this.isStopped()) return;
     try {
       await poller.poll();
     } catch (err) {

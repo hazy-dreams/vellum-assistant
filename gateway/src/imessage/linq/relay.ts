@@ -113,6 +113,8 @@ export class LinqRelayListener {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private pending: Promise<void> | undefined;
+  private stopping: Promise<void> | undefined;
 
   constructor(options: LinqRelayListenerOptions) {
     this.options = options;
@@ -125,8 +127,14 @@ export class LinqRelayListener {
   }
 
   /** Clear any orphaned subscription, then connect. */
-  async start(): Promise<void> {
-    this.stopped = false;
+  start(): Promise<void> {
+    return this.run(() => this.startConnection());
+  }
+
+  private async startConnection(): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
     const orphan = this.options.store.loadSubscriptionId();
     if (orphan) {
       try {
@@ -148,12 +156,22 @@ export class LinqRelayListener {
   }
 
   /** Disconnect and delete the subscription. Safe to call more than once. */
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
     this.stopped = true;
     this.clearTimers();
+    return (this.stopping ??= this.finishStop());
+  }
+
+  private run(operation: () => Promise<void>): Promise<void> {
+    this.pending = Promise.resolve().then(operation);
+    return this.pending;
+  }
+
+  private async finishStop(): Promise<void> {
     const socket = this.socket;
     this.socket = null;
     socket?.close(1000, "stopping");
+    await this.pending?.catch(() => {});
     const id = this.subscriptionId;
     this.subscriptionId = null;
     this.signingSecret = null;
@@ -202,6 +220,10 @@ export class LinqRelayListener {
       return this.scheduleReconnect();
     }
 
+    if (this.stopped) {
+      socket.close(1000, "stopping");
+      return;
+    }
     this.socket = socket;
     socket.addEventListener("message", (event) => this.onMessage(event.data));
     socket.addEventListener("close", (event) =>
@@ -368,7 +390,7 @@ export class LinqRelayListener {
     const delay = this.backoff.nextDelayMs();
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      void this.connect();
+      void this.run(() => this.connect());
     }, delay);
   }
 

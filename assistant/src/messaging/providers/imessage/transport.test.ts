@@ -1,0 +1,206 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+
+const gatewayIpc = await import("../../../ipc/gateway-client.js");
+let ipc: ReturnType<typeof spyOn<typeof gatewayIpc, "ipcCall">>;
+const guardian = {
+  channelType: "imessage",
+  address: "+12025550142",
+  contactId: "guardian-1",
+  principalId: "principal-1",
+  externalChatId: "550e8400-e29b-41d4-a716-446655440000",
+  status: "active",
+};
+
+const token = "mock-linq-token";
+const secureKeys = await import("../../../security/secure-keys.js");
+let getToken: ReturnType<typeof spyOn<typeof secureKeys, "getSecureKeyAsync">>;
+
+const { deliverDirect } = await import("../index.js");
+const chatId = "550e8400-e29b-41d4-a716-446655440000";
+const callback = `http://gateway.test/deliver/imessage?chatId=${chatId}`;
+const payload = {
+  chatId,
+  text: "hello there",
+  idempotencyKey: "reply:row-1:0",
+};
+function fakeFetch(fn: () => Promise<Response>): typeof fetch {
+  return Object.assign(fn, { preconnect: () => {} });
+}
+
+let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
+
+function configure(enabled: boolean) {
+  writeFileSync(
+    join(process.env.VELLUM_WORKSPACE_DIR!, "config.json"),
+    JSON.stringify({
+      imessage: { enabled, chatId, guardianHandle: guardian.address },
+    }),
+  );
+}
+
+beforeEach(() => {
+  configure(true);
+  ipc = spyOn(gatewayIpc, "ipcCall").mockResolvedValue({
+    guardians: [guardian],
+  });
+  getToken = spyOn(secureKeys, "getSecureKeyAsync").mockImplementation(
+    async (key) => (key === "credential/linq/api_token" ? token : undefined),
+  );
+  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    fakeFetch(async () => {
+      throw new Error("Unexpected network call in transport test");
+    }),
+  );
+});
+afterEach(() => {
+  fetchSpy.mockRestore();
+  getToken.mockRestore();
+  ipc.mockRestore();
+});
+
+test("dispatches one pinned iMessage bubble and returns the acknowledgement", async () => {
+  fetchSpy.mockImplementationOnce(
+    fakeFetch(async () =>
+      Response.json({
+        chat_id: chatId,
+        message: {
+          id: "message-1",
+          service: "iMessage",
+          delivery_status: "queued",
+        },
+      }),
+    ),
+  );
+  expect(await deliverDirect(callback, payload)).toEqual({
+    ok: true,
+    ts: "message-1",
+    messageIds: ["message-1"],
+  });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  const [url, init] = fetchSpy.mock.calls[0]!;
+  expect(url).toBe(
+    `https://api.linqapp.com/api/partner/v3/chats/${chatId}/messages`,
+  );
+  expect(init?.method).toBe("POST");
+  expect(init?.redirect).toBe("error");
+  expect(new Headers(init?.headers).get("Authorization")).toBe(
+    `Bearer ${token}`,
+  );
+  expect(JSON.parse(String(init?.body))).toEqual({
+    message: {
+      preferred_service: "iMessage",
+      idempotency_key: payload.idempotencyKey,
+      parts: [{ type: "text", value: payload.text }],
+    },
+  });
+});
+
+test("fails locally for a mismatched pin, no key, or a disabled channel", async () => {
+  await expect(
+    deliverDirect("/deliver/imessage?chatId=wrong", payload),
+  ).rejects.toThrow("does not match");
+  await expect(
+    deliverDirect(callback, { ...payload, idempotencyKey: undefined }),
+  ).rejects.toThrow("persisted text");
+  configure(false);
+  await expect(deliverDirect(callback, payload)).rejects.toThrow(
+    "does not match",
+  );
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+test("looks up the current guardian before every persisted send, including retries", async () => {
+  fetchSpy.mockImplementationOnce(
+    fakeFetch(async () =>
+      Response.json({
+        chat_id: chatId,
+        message: { id: "m1", service: "iMessage" },
+      }),
+    ),
+  );
+  await expect(deliverDirect(callback, payload)).resolves.toMatchObject({
+    ok: true,
+  });
+  ipc.mockResolvedValue({ guardians: [] });
+  await expect(deliverDirect(callback, payload)).rejects.toThrow(
+    "no active guardian",
+  );
+  expect(ipc.mock.calls.map(([method, params]) => [method, params])).toEqual([
+    ["resolve_guardian_delivery", { channelTypes: ["imessage"] }],
+    ["resolve_guardian_delivery", { channelTypes: ["imessage"] }],
+  ]);
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
+test("does not submit without a matching authoritative guardian binding", async () => {
+  for (const invalid of [
+    { ...guardian, status: "revoked" },
+    { ...guardian, address: "+12025550100" },
+    { ...guardian, externalChatId: "another-chat" },
+    { ...guardian, principalId: null },
+  ]) {
+    ipc.mockResolvedValue({ guardians: [invalid] });
+    await expect(deliverDirect(callback, payload)).rejects.toThrow(
+      "no active guardian",
+    );
+  }
+  ipc.mockRejectedValue(new Error("gateway unavailable"));
+  await expect(deliverDirect(callback, payload)).rejects.toThrow(
+    "guardian lookup unavailable",
+  );
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+test("records acknowledged SMS and RCS fallback without surfacing a retryable error", async () => {
+  for (const service of ["SMS", "RCS"]) {
+    fetchSpy.mockImplementationOnce(
+      fakeFetch(async () =>
+        Response.json({
+          chat_id: chatId,
+          message: { id: "message-1", service, delivery_status: "queued" },
+        }),
+      ),
+    );
+    expect(await deliverDirect(callback, payload)).toEqual({
+      ok: true,
+      ts: "message-1",
+      messageIds: ["message-1"],
+    });
+  }
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+});
+
+test("rejects wrong-chat, unknown-service, or failed acknowledgements", async () => {
+  const cases = [
+    [
+      { chat_id: "another-chat", message: { id: "message-1" } },
+      "did not acknowledge the target chat",
+    ],
+    [
+      { chat_id: chatId, message: { id: "message-1", service: "unknown" } },
+      "acknowledged an unknown protocol",
+    ],
+    [
+      { chat_id: chatId, message: { id: "message-1" } },
+      "acknowledged an unknown protocol",
+    ],
+    [
+      {
+        chat_id: chatId,
+        message: {
+          id: "message-1",
+          service: "SMS",
+          delivery_status: "failed",
+        },
+      },
+      "reported a failed send",
+    ],
+  ] as const;
+  for (const [body, reason] of cases) {
+    fetchSpy.mockImplementationOnce(fakeFetch(async () => Response.json(body)));
+    await expect(deliverDirect(callback, payload)).rejects.toThrow(reason);
+  }
+  expect(fetchSpy).toHaveBeenCalledTimes(cases.length);
+});

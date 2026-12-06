@@ -208,6 +208,7 @@ export const INTERFACE_IDS = [
   "chrome-extension",
   "a2a",
   "discord",
+  "imessage",
   // Turns injected by workspace custom routes (webhook receivers, cron jobs,
   // device/service callbacks). Non-interactive — permission prompts route
   // through the guardian system, not an interactive client — and non-host-proxy.

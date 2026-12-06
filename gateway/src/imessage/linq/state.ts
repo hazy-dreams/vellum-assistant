@@ -12,15 +12,20 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { z } from "zod";
+
 import type { PollWatermarkStore } from "./poller.js";
 import type { RelaySubscriptionStore } from "./relay.js";
 
-interface LinqChannelState {
-  /** Which line this state belongs to; a different line starts fresh. */
-  line?: string;
-  watermark?: string;
-  relaySubscriptionId?: string;
-}
+const stateSchema = z.object({
+  line: z.string().optional(),
+  chatId: z.string().optional(),
+  guardianHandle: z.string().optional(),
+  admissionFloor: z.iso.datetime().optional(),
+  watermark: z.iso.datetime().optional(),
+  relaySubscriptionId: z.string().optional(),
+});
+type LinqChannelState = z.infer<typeof stateSchema>;
 
 export class LinqStateFile
   implements PollWatermarkStore, RelaySubscriptionStore
@@ -29,23 +34,54 @@ export class LinqStateFile
 
   constructor(
     private readonly path: string,
-    private readonly line: string,
+    line: string,
+    chatId: string,
+    guardianHandle: string,
+    now: number,
   ) {
     this.state = this.read();
-    if (this.state.line !== line) {
+    if (
+      this.state.line !== line ||
+      this.state.chatId !== chatId ||
+      this.state.guardianHandle !== guardianHandle ||
+      !this.state.admissionFloor ||
+      !this.state.watermark
+    ) {
+      const start = new Date(now).toISOString();
       // Keep the orphaned subscription id: it belongs to this account, not
       // the line, and still needs deleting.
       this.state = {
         line,
+        chatId,
+        guardianHandle,
+        admissionFloor: start,
+        watermark: start,
         ...(this.state.relaySubscriptionId
           ? { relaySubscriptionId: this.state.relaySubscriptionId }
           : {}),
       };
+      this.write();
     }
   }
 
-  static at(dir: string, line: string): LinqStateFile {
-    return new LinqStateFile(join(dir, "imessage-linq-state.json"), line);
+  static at(
+    dir: string,
+    line: string,
+    chatId: string,
+    guardianHandle: string,
+    now = Date.now(),
+  ): LinqStateFile {
+    return new LinqStateFile(
+      join(dir, "imessage-linq-state.json"),
+      line,
+      chatId,
+      guardianHandle,
+      now,
+    );
+  }
+
+  get admissionFloorMs(): number {
+    return Date.parse(this.state.admissionFloor ?? "");
   }
 
   loadWatermark(): string | undefined {
@@ -69,10 +105,10 @@ export class LinqStateFile
 
   private read(): LinqChannelState {
     try {
-      const parsed = JSON.parse(readFileSync(this.path, "utf8")) as unknown;
-      return parsed && typeof parsed === "object"
-        ? (parsed as LinqChannelState)
-        : {};
+      const parsed = stateSchema.safeParse(
+        JSON.parse(readFileSync(this.path, "utf8")),
+      );
+      return parsed.success ? parsed.data : {};
     } catch {
       return {};
     }
@@ -82,10 +118,7 @@ export class LinqStateFile
   private write(): void {
     mkdirSync(dirname(this.path), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync(
-      tmp,
-      JSON.stringify({ ...this.state, line: this.line }, null, 2),
-    );
+    writeFileSync(tmp, JSON.stringify(this.state, null, 2), { mode: 0o600 });
     renameSync(tmp, this.path);
   }
 }

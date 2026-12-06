@@ -267,3 +267,40 @@ describe("LinqRelayListener", () => {
     expect(h.listener.connected).toBe(false);
   });
 });
+
+it("cleans up a subscription created while stopping, without marking the relay connected", async () => {
+  const { client, calls } = fakeClient();
+  const original = client.createWebhookSubscription;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  client.createWebhookSubscription = async (input) => {
+    entered.resolve();
+    await release.promise;
+    return original(input);
+  };
+  const store = memoryStore();
+  let socket: FakeSocket | undefined;
+  let connected = 0;
+  const listener = new LinqRelayListener({
+    client,
+    token: "fixture-token",
+    line: LINE,
+    store,
+    log,
+    createSocket: () => (socket = new FakeSocket("wss://relay.test", "conn-1")),
+    onEvent: () => {},
+    onConnected: () => {
+      connected++;
+    },
+  });
+  const started = listener.start();
+  await entered.promise;
+  const stopped = listener.stop();
+  release.resolve();
+  await Promise.all([started, stopped]);
+  expect(connected).toBe(0);
+  expect(listener.connected).toBe(false);
+  expect(socket?.closedWith).toBe(1000);
+  expect(store.id).toBeUndefined();
+  expect(calls.at(-1)).toBe("delete sub-1");
+});

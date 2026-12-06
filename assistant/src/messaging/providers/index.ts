@@ -29,6 +29,7 @@ import type {
   ReactionTarget,
 } from "./channel-transport.js";
 import { discordTransport } from "./discord/transport.js";
+import { imessageTransport } from "./imessage/transport.js";
 import { slackTransport } from "./slack/transport.js";
 import { telegramTransport } from "./telegram-bot/transport.js";
 import { whatsappTransport } from "./whatsapp/transport.js";
@@ -43,6 +44,7 @@ const TRANSPORTS: Record<DirectDeliveryChannel, ChannelTransport> = {
   whatsapp: whatsappTransport,
   a2a: a2aTransport,
   discord: discordTransport,
+  imessage: imessageTransport,
 };
 
 /**

@@ -167,6 +167,9 @@ export interface ChannelTransport {
    */
   readonly bindsChatOnProactiveSend?: boolean;
 
+  /** Split a finished text before the reply loop records delivery progress. */
+  segmentReply?(text: string): readonly string[];
+
   /** Deliver a rendered reply (text / approval / attachments). */
   deliver(
     ctx: CallbackContext,

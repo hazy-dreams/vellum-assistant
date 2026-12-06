@@ -6,6 +6,7 @@ import {
   expect,
   it,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 import pino from "pino";
 
 import "../../__tests__/test-preload.js";
@@ -16,7 +17,11 @@ import {
   initGatewayDb,
   resetGatewayDb,
 } from "../../db/connection.js";
-import { inboundSeenEvents } from "../../db/schema.js";
+import {
+  contactChannels,
+  contacts,
+  inboundSeenEvents,
+} from "../../db/schema.js";
 import type {
   HandleInboundOptions,
   InboundResult,
@@ -25,7 +30,7 @@ import type { GatewayInboundEvent } from "../../types.js";
 import { createLinqIngress, reachedAnOutcome } from "./ingress.js";
 import type { LinqInbound } from "./normalize.js";
 
-const RAMON = "+12025559876";
+const GUARDIAN = "+12025550142";
 const config = {
   gatewayInternalBaseUrl: "http://gateway.test",
 } as GatewayConfig;
@@ -37,9 +42,9 @@ function inbound(overrides?: Partial<LinqInbound>): LinqInbound {
     chatId: "chat-1",
     isGroup: false,
     isFromMe: false,
-    handle: RAMON,
+    handle: GUARDIAN,
     service: "iMessage",
-    parts: [{ type: "text", value: "hi juno" }],
+    parts: [{ type: "text", value: "hello there" }],
     sentAt: "2026-11-12T05:58:04.513Z",
     raw: {},
     ...overrides,
@@ -57,6 +62,8 @@ function harness(
   const ingress = createLinqIngress({
     config,
     log,
+    chatId: "chat-1",
+    guardianHandle: GUARDIAN,
     queue: createConversationTaskQueue(),
     notifyRecordActivity: () => {},
     deliver: async (_config, event, options) => {
@@ -77,6 +84,32 @@ function harness(
 beforeAll(async () => {
   resetGatewayDb();
   await initGatewayDb();
+  const db = getGatewayDb();
+  const now = Date.now();
+  db.insert(contacts)
+    .values({
+      id: "guardian-contact",
+      displayName: "Alice",
+      role: "guardian",
+      principalId: "principal-1",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(contactChannels)
+    .values({
+      id: "guardian-channel",
+      contactId: "guardian-contact",
+      type: "imessage",
+      address: GUARDIAN,
+      externalChatId: "chat-1",
+      status: "active",
+      policy: "allow",
+      verifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
 });
 
 afterAll(() => {
@@ -85,6 +118,11 @@ afterAll(() => {
 
 beforeEach(() => {
   getGatewayDb().delete(inboundSeenEvents).run();
+  getGatewayDb()
+    .update(contactChannels)
+    .set({ status: "active" })
+    .where(eq(contactChannels.id, "guardian-channel"))
+    .run();
 });
 
 describe("Linq ingress", () => {
@@ -93,16 +131,57 @@ describe("Linq ingress", () => {
     expect(await h.ingress(inbound())).toBe("handled");
 
     expect(h.calls).toHaveLength(1);
-    expect(h.calls[0]!.event.message.content).toBe("hi juno");
+    expect(h.calls[0]!.event.message.content).toBe("hello there");
     expect(h.calls[0]!.options).toEqual({
-      replyCallbackUrl: "http://gateway.test/deliver/imessage",
+      replyCallbackUrl: "http://gateway.test/deliver/imessage?chatId=chat-1",
     });
   });
 
-  it("marks a message that fell back to SMS as an unauthenticated sender", async () => {
+  it("drops SMS, unknown transports, other chats, and other senders before forwarding", async () => {
     const h = harness();
-    await h.ingress(inbound({ service: "SMS" }));
-    expect(h.calls[0]!.options?.senderAuthenticated).toBe(false);
+    for (const overrides of [
+      { service: "SMS" as const },
+      { service: "RCS" as const },
+      { service: undefined },
+      { chatId: "chat-2" },
+      { handle: "+12025550100" },
+    ]) {
+      expect(await h.ingress(inbound(overrides))).toBe("handled");
+    }
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("does not forward media or other non-text parts, even with a caption", async () => {
+    const h = harness();
+    const caption = { type: "text", value: "caption" } as const;
+    const photo = {
+      type: "media",
+      url: "https://example.invalid/photo.jpg",
+    } as const;
+    for (const [index, parts] of [
+      [photo],
+      [caption, photo],
+      [caption, { type: "media" } as const],
+      [caption, { type: "other", kind: "app_card" } as const],
+    ].entries()) {
+      expect(
+        await h.ingress(inbound({ messageId: `mixed-${index}`, parts })),
+      ).toBe("handled");
+    }
+    expect(h.calls).toHaveLength(0);
+    expect(await h.ingress(inbound())).toBe("handled");
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not forward a pinned sender after its guardian channel is revoked", async () => {
+    getGatewayDb()
+      .update(contactChannels)
+      .set({ status: "revoked" })
+      .where(eq(contactChannels.id, "guardian-channel"))
+      .run();
+    const h = harness();
+    expect(await h.ingress(inbound())).toBe("handled");
+    expect(h.calls).toHaveLength(0);
   });
 
   it("hands the same Linq message over once, however many paths find it", async () => {

@@ -1,24 +1,12 @@
 /**
  * Catch-up polling for the Linq line.
  *
- * The relay is fast but forgetful: whatever Linq delivered while the socket
- * was down went to a connection that no longer exists. The poller is the
- * memory. It reads every one-to-one chat that moved since a durable
- * watermark, walks each chat's messages back to that watermark, and hands
- * them over oldest first. It runs on every relay (re)connect, on a slow timer
- * while the relay is healthy, and on a fast one while it is not.
- *
- * ## The watermark
- *
- * A timestamp, not a cursor: Linq's cursors page backwards from "now", so
- * they cannot say "everything after X". The watermark is the newest
- * `created_at` this line has fully handled. A message whose handoff failed
- * holds it back, so the next pass sees that message again. Reads reach a
- * little behind it, because "updated since" and "created since" are two
- * clocks; the gateway's dedup claim makes the overlap free.
- *
- * The first run on a line records "now" and reads nothing. Connecting the
- * channel should not replay the line's history into the conversation.
+ * The relay has no replay. On reconnect and on a timer, the poller reads the
+ * verified pinned chat back to its durable watermark and hands messages over
+ * oldest first. The watermark is the newest handled `created_at`; a failed
+ * handoff stops progress so the next pass can retry. A short overlap is safe
+ * because both paths share message deduplication. The admission floor prevents
+ * that overlap from replaying messages from before the channel was enabled.
  */
 
 import type { Logger } from "pino";
@@ -30,7 +18,6 @@ import { fromPolledMessage, type LinqInbound } from "./normalize.js";
 const POLL_OVERLAP_MS = 2 * 60_000;
 
 /** Bounds on one pass, so one pathological line cannot pin the gateway. */
-const MAX_CHAT_PAGES = 3;
 const MAX_MESSAGE_PAGES = 5;
 
 export interface PollWatermarkStore {
@@ -47,11 +34,14 @@ export type InboundOutcome = "handled" | "retry";
 
 export interface LinqPollerOptions {
   readonly client: LinqClient;
-  readonly line: string;
+  readonly chatId: string;
   readonly store: PollWatermarkStore;
   readonly log: Logger;
   readonly onInbound: (inbound: LinqInbound) => Promise<InboundOutcome>;
   readonly now?: () => number;
+  readonly admissionFloorMs?: number;
+  readonly verifyChat: () => Promise<boolean>;
+  readonly isStopped?: () => boolean;
 }
 
 export class LinqPoller {
@@ -86,7 +76,8 @@ export class LinqPoller {
   }
 
   private async pass(): Promise<void> {
-    const { store, log } = this.options;
+    const { store, log, chatId } = this.options;
+    if (this.options.isStopped?.()) return;
     const now = this.options.now?.() ?? Date.now();
     const watermark = store.loadWatermark();
     if (!watermark) {
@@ -95,51 +86,24 @@ export class LinqPoller {
       return;
     }
     const watermarkMs = Date.parse(watermark);
-    const sinceMs = watermarkMs - POLL_OVERLAP_MS;
+    const sinceMs = Math.max(
+      watermarkMs - POLL_OVERLAP_MS,
+      this.options.admissionFloorMs ?? 0,
+    );
+    if (!(await this.options.verifyChat())) return;
 
-    const messages: LinqInbound[] = [];
-    for (const chatId of await this.activeChatIds(sinceMs)) {
-      messages.push(...(await this.messagesSince(chatId, sinceMs)));
-    }
+    const messages = await this.messagesSince(chatId, sinceMs);
     messages.sort((a, b) => timeOf(a) - timeOf(b));
 
     let advanceTo = watermarkMs;
-    let heldBack = false;
     for (const inbound of messages) {
       const outcome = await this.options.onInbound(inbound);
-      if (outcome === "retry") {
-        heldBack = true;
-        break;
-      }
-      if (!heldBack) advanceTo = Math.max(advanceTo, timeOf(inbound));
+      if (outcome === "retry") break;
+      advanceTo = Math.max(advanceTo, timeOf(inbound));
     }
-    if (advanceTo > watermarkMs) {
+    if (advanceTo > watermarkMs && !this.options.isStopped?.()) {
       store.saveWatermark(new Date(Math.min(advanceTo, now)).toISOString());
     }
-  }
-
-  /** One-to-one chats on the line that moved since `sinceMs`. */
-  private async activeChatIds(sinceMs: number): Promise<string[]> {
-    const ids: string[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_CHAT_PAGES; page++) {
-      const result = await this.options.client.listChats(this.options.line, {
-        ...(cursor ? { cursor } : {}),
-      });
-      let reachedOld = false;
-      for (const chat of result.items) {
-        const updated = chat.updated_at ? Date.parse(chat.updated_at) : NaN;
-        if (Number.isFinite(updated) && updated < sinceMs) {
-          reachedOld = true;
-          continue;
-        }
-        if (chat.is_group === true) continue;
-        ids.push(chat.id);
-      }
-      cursor = result.nextCursor;
-      if (reachedOld || !cursor) break;
-    }
-    return ids;
   }
 
   /** A chat's inbound messages created at or after `sinceMs`. */
@@ -167,7 +131,9 @@ export class LinqPoller {
           reachedOld = true;
           continue;
         }
-        if (!inbound.isFromMe) found.push(inbound);
+        if (!inbound.isFromMe && inbound.chatId === chatId) {
+          found.push(inbound);
+        }
       }
       cursor = result.nextCursor;
       if (reachedOld || !cursor) break;
