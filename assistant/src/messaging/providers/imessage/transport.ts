@@ -2,30 +2,32 @@ import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 
 import { loadRawConfig } from "../../../config/loader.js";
-import type { ChannelTransport } from "../channel-transport.js";
-import { sendLinqText } from "./api.js";
+import {
+  type CallbackContext,
+  type ChannelTransport,
+  isBusyActivityPhase,
+} from "../channel-transport.js";
+import { sendLinqText, setLinqTyping } from "./api.js";
 import { splitIntoTexts } from "./paragraphs.js";
 
 export const imessageTransport: ChannelTransport = {
   channel: "imessage",
   segmentReply: splitIntoTexts,
 
+  // Linq holds the indicator for about 90 seconds, but each sent bubble clears
+  // it, so it is re-asserted often enough to come back soon after one.
+  activityRefreshMs: 15_000,
+
+  async setActivity(ctx, target) {
+    pinnedAddress(ctx, target.chatId);
+    await setLinqTyping(target.chatId, isBusyActivityPhase(target.phase));
+    return { ok: true };
+  },
+
   async deliver(ctx, payload) {
     const { chatId, text, idempotencyKey, attachments, approval, audience } =
       payload;
-    const address = EnabledIMessageConfigSchema.safeParse(
-      loadRawConfig().imessage,
-    );
-    if (
-      !address.success ||
-      address.data.chatId !== chatId ||
-      ctx.params.chatId !== chatId
-    ) {
-      throw new ChannelDeliveryError(
-        403,
-        "iMessage callback does not match its chat",
-      );
-    }
+    const address = pinnedAddress(ctx, chatId);
     if (
       !text ||
       !idempotencyKey ||
@@ -42,8 +44,26 @@ export const imessageTransport: ChannelTransport = {
       chatId,
       text,
       idempotencyKey,
-      address.data.guardianHandle,
+      address.guardianHandle,
     );
     return { ok: true, ts: id, messageIds: [id] };
   },
 };
+
+/** The enabled iMessage config, when the callback addresses its pinned chat. */
+function pinnedAddress(ctx: CallbackContext, chatId: string) {
+  const address = EnabledIMessageConfigSchema.safeParse(
+    loadRawConfig().imessage,
+  );
+  if (
+    !address.success ||
+    address.data.chatId !== chatId ||
+    ctx.params.chatId !== chatId
+  ) {
+    throw new ChannelDeliveryError(
+      403,
+      "iMessage callback does not match its chat",
+    );
+  }
+  return address.data;
+}

@@ -113,3 +113,29 @@ function parseJson(body: string): unknown {
     return undefined;
   }
 }
+
+/** Show or clear the typing indicator in a chat. Linq treats it as best effort. */
+export async function setLinqTyping(
+  chatId: string,
+  typing: boolean,
+): Promise<void> {
+  const token = await getSecureKeyAsync(credentialKey("linq", "api_token"));
+  if (!token) {
+    throw new ChannelDeliveryError(503, "Linq credentials not configured");
+  }
+  const res = await fetch(
+    `${BASE}/chats/${encodeURIComponent(chatId)}/typing`,
+    {
+      method: typing ? "POST" : "DELETE",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw new ChannelDeliveryError(
+      res.status,
+      "Linq refused the typing indicator",
+    );
+  }
+}
