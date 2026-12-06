@@ -1119,6 +1119,7 @@ describe("channel activity timing", () => {
     expect(shouldShowActivityImmediately({ chatType: "im" })).toBe(true);
     expect(shouldShowActivityImmediately({ chatType: "dm" })).toBe(true);
     expect(shouldShowActivityImmediately({ chatType: "private" })).toBe(true);
+    expect(shouldShowActivityImmediately({ chatType: "imessage" })).toBe(true);
   });
 
   test("treats a room with other readers as ambient, including a group DM", () => {

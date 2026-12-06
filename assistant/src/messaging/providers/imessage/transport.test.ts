@@ -17,7 +17,8 @@ const token = "mock-linq-token";
 const secureKeys = await import("../../../security/secure-keys.js");
 let getToken: ReturnType<typeof spyOn<typeof secureKeys, "getSecureKeyAsync">>;
 
-const { deliverDirect } = await import("../index.js");
+const { deliverDirect, setChannelActivity, supportsChannelActivity } =
+  await import("../index.js");
 const chatId = "550e8400-e29b-41d4-a716-446655440000";
 const callback = `http://gateway.test/deliver/imessage?chatId=${chatId}`;
 const payload = {
@@ -272,4 +273,40 @@ test("does not repeat a send Linq refused outright", async () => {
     "Linq refused the iMessage send",
   );
   expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
+test("shows typing while busy and clears it when the turn ends", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response(null, { status: 204 })),
+  );
+  expect(supportsChannelActivity(callback)).toBe(true);
+  for (const phase of ["thinking", "tool_running", "idle"] as const) {
+    expect(await setChannelActivity(callback, { chatId, phase })).toEqual({
+      ok: true,
+    });
+  }
+  expect(
+    fetchSpy.mock.calls.map(([url, init]) => [String(url), init?.method]),
+  ).toEqual([
+    [`https://api.linqapp.com/api/partner/v3/chats/${chatId}/typing`, "POST"],
+    [`https://api.linqapp.com/api/partner/v3/chats/${chatId}/typing`, "POST"],
+    [`https://api.linqapp.com/api/partner/v3/chats/${chatId}/typing`, "DELETE"],
+  ]);
+  expect(
+    new Headers(fetchSpy.mock.calls[0]![1]?.headers).get("Authorization"),
+  ).toBe(`Bearer ${token}`);
+});
+
+test("never shows typing outside the pinned chat", async () => {
+  await expect(
+    setChannelActivity("/deliver/imessage?chatId=wrong", {
+      chatId: "wrong",
+      phase: "thinking",
+    }),
+  ).rejects.toThrow("does not match");
+  configure(false);
+  await expect(
+    setChannelActivity(callback, { chatId, phase: "thinking" }),
+  ).rejects.toThrow("does not match");
+  expect(fetchSpy).not.toHaveBeenCalled();
 });

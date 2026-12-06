@@ -473,6 +473,7 @@ const DIRECT_CHAT_TYPES: ReadonlySet<string> = new Set([
   "im", // Slack
   "dm", // Discord
   "private", // Telegram
+  "imessage", // iMessage: the channel admits only one-to-one chats
 ]);
 
 /**
