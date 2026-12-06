@@ -95,7 +95,6 @@ import { useTranslation } from "@/i18n";
 import { Button, cn, Notice, Popover } from "@vellumai/design-library";
 
 import {
-  computeGhostSuffix,
   isDraftPastOneLine,
   shouldSubmitOnEnter,
 } from "@/domains/chat/components/chat-composer/chat-composer-utils";
@@ -215,10 +214,6 @@ export interface ChatComposerProps {
   // message; plain Enter inserts a newline. Defaults to false (Enter submits).
   cmdEnterMode?: boolean;
 
-  // Ghost text autocomplete — shown as a dimmed suffix in the textarea when
-  // the suggestion endpoint returns a completion for the current conversation.
-  suggestion?: string | null;
-
   // Edit-message recall — up-arrow on empty input recalls last user message.
   onRecallLastMessage?: () => void;
   onCancelEdit?: () => void;
@@ -331,7 +326,6 @@ export function ChatComposer({
   hasBillingBanner = false,
   textareaMaxHeightPx = 240,
   cmdEnterMode = false,
-  suggestion,
   onRecallLastMessage,
   onCancelEdit,
 }: ChatComposerProps) {
@@ -870,21 +864,6 @@ export function ChatComposer({
   const isMainComposer = Boolean(configuration);
   const isMobileMainComposer = isMobile && isMainComposer;
 
-  // No longer suppressed during a live-voice session: it was suppressed
-  // because the streaming speech rendered in the ghost-suffix mirror's own
-  // grid cell, and nothing renders there now. The textarea is an ordinary
-  // input for the session's duration, so it keeps its ordinary suggestion.
-  const ghostSuffix = useMemo(
-    () =>
-      computeGhostSuffix({
-        pointerCoarse,
-        suggestion: suggestion ?? null,
-        input,
-        hasAttachments: attachments.length > 0,
-      }),
-    [pointerCoarse, suggestion, input, attachments],
-  );
-
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   // Latched on the first open and never reset. The sheet closes itself before
   // it hands off to the OS picker, so a shell that crossed the breakpoint while
@@ -1285,10 +1264,6 @@ export function ChatComposer({
         // own, so `scrollWidth` reports what the draft would take unbroken.
         // The autogrow mirror below cannot answer that, since it wraps, and
         // its width is the very thing the answer decides.
-        //
-        // The suggestion is deliberately left out. It is somebody else's text
-        // arriving on its own schedule, and restructuring the composer around
-        // it would move the card under the user mid-sentence.
         <div
           ref={draftProbeRef}
           aria-hidden
@@ -1309,9 +1284,6 @@ export function ChatComposer({
         }}
       >
         <span className="invisible">{input}</span>
-        {ghostSuffix && (
-          <span className="text-[var(--content-disabled)]">{ghostSuffix}</span>
-        )}
         <span className="invisible"> </span>
       </div>
       <textarea
@@ -1441,13 +1413,6 @@ export function ChatComposer({
             return;
           }
 
-          if (e.key === "Tab" && ghostSuffix) {
-            e.preventDefault();
-            const accepted = input + ghostSuffix;
-            cursorRef.current = accepted.length;
-            setInput(accepted);
-            return;
-          }
           const decision = shouldSubmitOnEnter(
             {
               key: e.key,
@@ -1476,7 +1441,7 @@ export function ChatComposer({
             onSubmit(e as unknown as FormEvent);
           }
         }}
-        placeholder={ghostSuffix ? "" : placeholder}
+        placeholder={placeholder}
         // A live-voice session leaves this alone: the bar above owns
         // the session, and typing alongside it is the point of moving
         // the bar out of the card.
