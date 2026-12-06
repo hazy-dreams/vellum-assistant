@@ -172,6 +172,23 @@ test("records acknowledged SMS and RCS fallback without surfacing a retryable er
   expect(fetchSpy).toHaveBeenCalledTimes(2);
 });
 
+test("accepts a send whose transport Linq has not settled yet", async () => {
+  for (const message of [
+    { id: "message-1", service: null, delivery_status: "queued" },
+    { id: "message-1", delivery_status: "queued" },
+  ]) {
+    fetchSpy.mockImplementationOnce(
+      fakeFetch(async () => Response.json({ chat_id: chatId, message })),
+    );
+    expect(await deliverDirect(callback, payload)).toEqual({
+      ok: true,
+      ts: "message-1",
+      messageIds: ["message-1"],
+    });
+  }
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+});
+
 test("rejects wrong-chat, unknown-service, or failed acknowledgements", async () => {
   const cases = [
     [
@@ -180,10 +197,6 @@ test("rejects wrong-chat, unknown-service, or failed acknowledgements", async ()
     ],
     [
       { chat_id: chatId, message: { id: "message-1", service: "unknown" } },
-      "acknowledged an unknown protocol",
-    ],
-    [
-      { chat_id: chatId, message: { id: "message-1" } },
       "acknowledged an unknown protocol",
     ],
     [

@@ -88,6 +88,9 @@ export async function sendLinqText(
   }
   if (message.service === "SMS" || message.service === "RCS") {
     log.info({ service: message.service }, "Linq accepted outbound fallback");
+  } else if (message.service == null) {
+    // On a new chat Linq can acknowledge before the device settles the transport.
+    log.info("Linq accepted send before its transport settled");
   } else if (message.service !== "iMessage") {
     throw new ChannelDeliveryError(502, "Linq acknowledged an unknown protocol");
   }
