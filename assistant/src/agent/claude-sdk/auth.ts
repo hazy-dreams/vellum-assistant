@@ -59,6 +59,10 @@ const PROVIDER_SELECTORS = new Set([
 
 const PASSTHROUGH_ENV = new Set([
   "HOME",
+  // macOS Claude Code keys its Keychain credential by $USER; without it the
+  // CLI cannot find a valid subscription login and reports loggedIn: false.
+  "USER",
+  "LOGNAME",
   "USERPROFILE",
   "HOMEDRIVE",
   "HOMEPATH",
