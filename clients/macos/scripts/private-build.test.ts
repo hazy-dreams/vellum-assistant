@@ -78,8 +78,11 @@ describe("private build inputs", () => {
           (r: { to: string }) => r.to === "cli",
         );
       } finally {
-        if (prior === undefined) delete process.env.VELLUM_PRIVATE_CLI_ENTRY;
-        else process.env.VELLUM_PRIVATE_CLI_ENTRY = prior;
+        if (prior === undefined) {
+          delete process.env.VELLUM_PRIVATE_CLI_ENTRY;
+        } else {
+          process.env.VELLUM_PRIVATE_CLI_ENTRY = prior;
+        }
         delete require.cache[configPath];
       }
     };
