@@ -1,5 +1,5 @@
 /**
- * Route handlers for conversation messages and suggestions.
+ * Route handlers for conversation messages.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -159,8 +159,6 @@ import { assistantTextVisibilityOf } from "../../persistence/user-facing-content
 import { MEMORY_RETROSPECTIVE_FORK_SOURCE } from "../../plugins/defaults/memory/memory-retrospective-constants.js";
 import { normalizeOnboardingContext } from "../../prompts/normalize-onboarding.js";
 import { writeOnboardingSection } from "../../prompts/persona-resolver.js";
-import { getConfiguredProvider } from "../../providers/provider-send-message.js";
-import type { Provider } from "../../providers/types.js";
 import { checkIngressForSecrets } from "../../security/secret-ingress.js";
 import { getSubagentManager } from "../../subagent/index.js";
 import {
@@ -172,7 +170,6 @@ import {
   getWorkspaceDir,
   getWorkspacePromptPath,
 } from "../../util/platform.js";
-import { safeStringSlice } from "../../util/unicode.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
 import { getCurrentSeq } from "../assistant-stream-state.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -374,7 +371,6 @@ function alignAttachments(
 /** Feature flag gating the self-intro first message (see first-greeting.ts). */
 const SELF_INTRO_GREETING_FLAG = "self-intro-greeting" as const;
 
-const SUGGESTION_CACHE_MAX = 100;
 const VALID_RISK_THRESHOLDS = ["none", "low", "medium", "high"] as const;
 type RiskThreshold = (typeof VALID_RISK_THRESHOLDS)[number];
 
@@ -3432,285 +3428,6 @@ export async function handleSendMessage(
   return completeSend();
 }
 
-function escapeXmlContent(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-async function generateLlmSuggestion(
-  provider: Provider,
-  assistantText: string,
-  priorUserText: string | null,
-  conversationId: string,
-): Promise<string | null> {
-  const log = (await import("../../util/logger.js")).getLogger("runtime-http");
-  const truncatedAssistant = escapeXmlContent(
-    assistantText.length > 2000
-      ? safeStringSlice(assistantText, assistantText.length - 2000)
-      : assistantText,
-  );
-  const truncatedUser =
-    priorUserText && priorUserText.length > 500
-      ? escapeXmlContent(
-          safeStringSlice(priorUserText, priorUserText.length - 500),
-        )
-      : priorUserText
-        ? escapeXmlContent(priorUserText)
-        : priorUserText;
-
-  const systemPrompt = [
-    "You generate short, casual reply suggestions a user might type next in a chat.",
-    "Match the tone and register of the preceding conversation.",
-    "",
-    "CRITICAL — write from the USER'S perspective only, NEVER from the assistant's:",
-    "- The suggestion is what the USER will type into the chat input",
-    '- Use first-person "I" only if the user has used it in their prior messages',
-    '- NEVER start with phrases like "I can help", "Here\'s what", "Let me", "I\'d suggest" — those are assistant-voice',
-    "- Think: if you were the user reading the assistant's reply, what question or follow-up would you ask next?",
-    "",
-    "Output only the reply text inside the requested tags — no preamble, no commentary.",
-  ].join("\n");
-
-  const userPrompt =
-    `Here is the end of a conversation:\n\n` +
-    `<user_message>${truncatedUser ?? "(no prior user message)"}</user_message>\n` +
-    `<assistant_message>${truncatedAssistant}</assistant_message>\n\n` +
-    `Write the USER'S next reply — what the user would type. Focus on the LAST question or call-to-action in the assistant message. Keep it short (under 15 words), casual, and in the user's voice. ` +
-    `The reply must read as something typed BY the user, not something the assistant would say. Respond in this exact format:\n\n` +
-    `<reply>YOUR_REPLY_HERE</reply>`;
-
-  // Single user message only — no assistant-role prefill. Anthropic
-  // rejects assistant prefill whenever the request triggers extended
-  // thinking (e.g. Opus 4.x at `effort: "xhigh"`), and the call-site
-  // config is user-controlled, so we can't statically guarantee a
-  // prefill-safe model. Keep `stop_sequences: ["</reply>"]` as an
-  // early-termination hint; the parser below handles both tagged and
-  // untagged responses so untagged "casual answer" replies still work.
-  //
-  // Force `thinking: disabled` + `effort: none` so the call works on any
-  // user profile — including thinking-enabled profiles (Opus 4.x at
-  // `effort: high|xhigh`, etc.) where Anthropic 400s on `temperature` ≠ 1
-  // when thinking is enabled or in adaptive mode. A 60-token reply chip
-  // doesn't benefit from extended thinking anyway, and burning thinking
-  // tokens here would be wasteful.
-  const response = await provider.sendMessage(
-    [{ role: "user", content: [{ type: "text", text: userPrompt }] }],
-    {
-      tools: [],
-      // no tools
-      systemPrompt,
-      config: {
-        callSite: "replySuggestion",
-        conversationId,
-        max_tokens: 60,
-        stop_sequences: ["</reply>"],
-        temperature: 0.7,
-        thinking: { type: "disabled" },
-        effort: "none",
-      },
-    },
-  );
-
-  const textBlock = response.content.find((b) => b.type === "text");
-  const raw = textBlock && "text" in textBlock ? textBlock.text : "";
-  // Prefer the content inside <reply>…</reply> when the model honors the
-  // tag format. If the response has no tags, fall back to the raw text —
-  // a plain "Sure, tomorrow works" without tags is still a valid chip.
-  const tagMatch = raw.match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i);
-  const extracted = tagMatch ? tagMatch[1] : raw;
-  const stripped = extracted
-    .replace(/<\/?reply>/gi, "")
-    .replace(/^["'`]+|["'`]+$/g, "")
-    .trim();
-
-  if (!stripped) {
-    log.debug("Suggestion rejected: empty LLM response");
-    return null;
-  }
-
-  // Take first line only
-  const firstLine = stripped.split("\n")[0].trim();
-  if (!firstLine) {
-    log.debug(
-      { rawLength: stripped.length },
-      "Suggestion rejected: empty after first-line extraction",
-    );
-    return null;
-  }
-  return firstLine;
-}
-
-export async function handleGetSuggestion(
-  { queryParams }: RouteHandlerArgs,
-  deps: {
-    suggestionCache: Map<string, string>;
-    suggestionInFlight: Map<string, Promise<string | null>>;
-  },
-): Promise<Record<string, unknown>> {
-  const noSuggestion = {
-    suggestion: null,
-    messageId: null,
-    source: "none" as const,
-  };
-
-  const conversationKey = queryParams?.conversationKey;
-  const conversationId = queryParams?.conversationId;
-  if (!conversationKey && !conversationId) {
-    throw new BadRequestError(
-      "conversationKey or conversationId query parameter is required",
-    );
-  }
-
-  let resolvedConversationId: string | undefined;
-  if (conversationId) {
-    resolvedConversationId = conversationId;
-  } else if (conversationKey) {
-    const mapping = getConversationByKey(conversationKey);
-    if (mapping) {
-      resolvedConversationId = mapping.conversationId;
-    } else if (getConversation(conversationKey)) {
-      resolvedConversationId = conversationKey;
-    }
-  }
-  if (!resolvedConversationId) {
-    return noSuggestion;
-  }
-
-  // Consolidated the way `/messages` consolidates, because the `messageId` a
-  // client asks about came from there. A merged run of assistant rows takes
-  // the first row's id, so comparing against raw rows would call every
-  // multi-row turn stale: on a gated `send_user_message` turn, which is always
-  // at least the call row plus the post-tool wrap-up, that is every reply.
-  const rawMessages = consolidateDisplayTurns(
-    getMessages(resolvedConversationId).filter(
-      displayRowFilter(resolvedConversationId),
-    ),
-  ).messages;
-  if (rawMessages.length === 0) {
-    return noSuggestion;
-  }
-
-  // Staleness check: compare requested messageId against the latest
-  // assistant turn BEFORE filtering by text content.  This ensures
-  // that a newer tool-only assistant turn (empty text) still causes
-  // older messageId requests to be correctly marked as stale.
-  const requestedMessageId = queryParams?.messageId;
-  if (requestedMessageId) {
-    for (let i = rawMessages.length - 1; i >= 0; i--) {
-      if (rawMessages[i].role === "assistant") {
-        if (rawMessages[i].id !== requestedMessageId) {
-          return { ...noSuggestion, stale: true };
-        }
-        break;
-      }
-    }
-  }
-
-  const { suggestionCache, suggestionInFlight } = deps;
-  const log = (await import("../../util/logger.js")).getLogger("runtime-http");
-
-  // Walk backwards to find the last assistant message with text content
-  for (let i = rawMessages.length - 1; i >= 0; i--) {
-    const msg = rawMessages[i];
-    if (msg.role !== "assistant") {
-      continue;
-    }
-
-    const content: unknown = msg.content;
-    const rendered = renderHistoryContent(
-      content,
-      undefined,
-      undefined,
-      msg.metadata,
-    );
-    const text = rendered.text.trim();
-    if (!text) {
-      continue;
-    }
-
-    // If a messageId was requested and the first text-bearing assistant
-    // message is a *different* message, the request is stale.
-    if (requestedMessageId && msg.id !== requestedMessageId) {
-      return { ...noSuggestion, stale: true };
-    }
-
-    // Return cached suggestion if we already generated one for this message
-    const cached = suggestionCache.get(msg.id);
-    if (cached !== undefined) {
-      return { suggestion: cached, messageId: msg.id, source: "llm" as const };
-    }
-
-    // Find the most recent user message preceding this assistant turn so the
-    // suggestion model can see both sides of the conversation and doesn't have
-    // to guess which role it's generating for.
-    let priorUserText: string | null = null;
-    for (let j = i - 1; j >= 0; j--) {
-      if (rawMessages[j].role !== "user") {
-        continue;
-      }
-      const userContent: unknown = rawMessages[j].content;
-      const userText = renderHistoryContent(userContent).text.trim();
-      if (userText) {
-        priorUserText = userText;
-        break;
-      }
-    }
-
-    // Try LLM suggestion using the configured provider
-    const provider = await getConfiguredProvider("replySuggestion");
-    if (provider) {
-      try {
-        // Deduplicate concurrent requests
-        let promise = suggestionInFlight.get(msg.id);
-        if (!promise) {
-          promise = generateLlmSuggestion(
-            provider,
-            text,
-            priorUserText,
-            resolvedConversationId,
-          );
-          suggestionInFlight.set(msg.id, promise);
-        }
-
-        const llmSuggestion = await promise;
-        suggestionInFlight.delete(msg.id);
-
-        if (llmSuggestion) {
-          // Evict oldest entries if cache is at capacity
-          if (suggestionCache.size >= SUGGESTION_CACHE_MAX) {
-            const oldest = suggestionCache.keys().next().value!;
-            suggestionCache.delete(oldest);
-          }
-          suggestionCache.set(msg.id, llmSuggestion);
-
-          return {
-            suggestion: llmSuggestion,
-            messageId: msg.id,
-            source: "llm" as const,
-          };
-        }
-      } catch (err) {
-        suggestionInFlight.delete(msg.id);
-        log.warn(
-          { err, conversationKey, messageId: msg.id },
-          "LLM suggestion failed",
-        );
-      }
-    } else {
-      log.debug(
-        { conversationKey, messageId: msg.id },
-        "Suggestion skipped: no provider available",
-      );
-    }
-
-    return noSuggestion;
-  }
-
-  return noSuggestion;
-}
-
 /**
  * GET /search?q=<query>[&limit=<n>][&maxMessagesPerConversation=<n>]
  *
@@ -3740,13 +3457,6 @@ async function handleSearchConversations({
 
   return { query, results };
 }
-
-// ---------------------------------------------------------------------------
-// Module-level state
-// ---------------------------------------------------------------------------
-
-const suggestionCache = new Map<string, string>();
-const suggestionInFlight = new Map<string, Promise<string | null>>();
 
 // ---------------------------------------------------------------------------
 // Route definitions
@@ -4001,49 +3711,5 @@ export const ROUTES: RouteDefinition[] = [
       results: z.array(z.unknown()),
     }),
     handler: handleSearchConversations,
-  },
-  {
-    operationId: "suggestion_get",
-    endpoint: "suggestion",
-    method: "GET",
-    policy: {
-      requiredScopes: ["chat.read"],
-      allowedPrincipalTypes: ACTOR_PRINCIPALS,
-    },
-    summary: "Get reply suggestion",
-    description:
-      "Return an LLM-generated follow-up suggestion for the most recent assistant message.",
-    tags: ["messages"],
-    queryParams: [
-      {
-        name: "conversationId",
-        type: "string",
-        description:
-          "Conversation ID to fetch a suggestion for. Either this or conversationKey is required.",
-      },
-      {
-        name: "conversationKey",
-        type: "string",
-        description:
-          "Legacy conversation key. Either this or conversationId is required.",
-      },
-      {
-        name: "messageId",
-        type: "string",
-        description:
-          "Optional. Latest assistant message ID the client has seen — used to detect staleness.",
-      },
-    ],
-    responseBody: z.object({
-      suggestion: z.string().nullable(),
-      messageId: z.string().nullable(),
-      source: z.string(),
-      stale: z.boolean().optional(),
-    }),
-    handler: async (args) =>
-      handleGetSuggestion(args, {
-        suggestionCache,
-        suggestionInFlight,
-      }),
   },
 ];

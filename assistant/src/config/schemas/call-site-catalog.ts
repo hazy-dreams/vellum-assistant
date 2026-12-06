@@ -184,13 +184,6 @@ const CATALOG_RECORD: CatalogRecord = {
       "Generates the personalized starter chips on the empty conversation page.",
     domain: "ui",
   },
-  replySuggestion: {
-    id: "replySuggestion",
-    displayName: "Reply Suggestion",
-    description:
-      "Generates the tab-to-accept reply hint shown in the chat composer after each assistant turn.",
-    domain: "ui",
-  },
   conversationTitle: {
     id: "conversationTitle",
     displayName: "Conversation Title",

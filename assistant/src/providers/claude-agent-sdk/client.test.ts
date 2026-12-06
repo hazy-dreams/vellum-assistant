@@ -370,7 +370,7 @@ describe("Claude subscription auxiliary provider", () => {
     setConfig("llm", {});
   });
 
-  test("enforces real reply-suggestion stop sequences before text events", async () => {
+  test("enforces real stop sequences before text events", async () => {
     setConfig("llm", { defaultProvider: { provider: "claude-agent-sdk" } });
     const f = fixture([
       success({ result: "<reply>See you 🙂</reply>unwanted suffix" }),
@@ -379,7 +379,7 @@ describe("Claude subscription auxiliary provider", () => {
     const response = await new RetryProvider(f.provider).sendMessage(messages, {
       tools: [],
       config: {
-        callSite: "replySuggestion",
+        callSite: "conversationTitle",
         conversationId: "conv-123",
         max_tokens: 60,
         stop_sequences: ["later", "</reply>"],
