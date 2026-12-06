@@ -137,6 +137,7 @@ import {
   runWakeSingleFlight,
   trackAgentWake,
 } from "./agent-wake-queue.js";
+import { createWakeChannelDelivery } from "./wake-channel-delivery.js";
 
 export { hasPendingAgentWake } from "./agent-wake-queue.js";
 
@@ -1465,6 +1466,7 @@ export async function wakeAgentForOpportunity(
     // row lands. The persist guard mirrors the original post-run loop —
     // a single message persistence failure logs and continues so we
     // don't strand the rest of the tail.
+    const wakeDelivery = createWakeChannelDelivery(conversationId);
     const flushPendingTail = async (
       currentHistory: Message[],
     ): Promise<void> => {
@@ -1484,9 +1486,16 @@ export async function wakeAgentForOpportunity(
           return;
         }
         try {
-          const persistedId = await persistWakeTailMessage(conversation, msg);
+          const persistedId = await persistWakeTailMessage(
+            conversation,
+            msg,
+            msg.role === "assistant"
+              ? wakeDelivery?.assistantRowMetadata
+              : undefined,
+          );
           if (msg.role === "assistant") {
             lastPersistedAssistantMessageId = persistedId;
+            wakeDelivery?.send(persistedId);
           }
         } catch (err) {
           log.warn(
@@ -1977,6 +1986,10 @@ export async function wakeAgentForOpportunity(
       }
       return { invoked: true, producedToolCalls, ...exitReasonField() };
     } finally {
+      // Every exit, a throw after a checkpoint flush included, waits for the
+      // sends it queued: the processing claim is released only after this, so
+      // the next turn's reply cannot reach the chat first.
+      await wakeDelivery?.settle();
       if (
         opts.backgroundToolCompletion &&
         wakeTriggerMessageId &&
