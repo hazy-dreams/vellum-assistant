@@ -407,6 +407,60 @@ function rawEstimate(
   );
 }
 
+const leakedInvoke =
+  '<invoke name="mcp__vellum__first_tool">\n<parameter name="value">original</parameter>\n</invoke>';
+
+function* textToolCall(id: string, draft: string): Generator<SDKMessage> {
+  yield messageStart(id);
+  yield partial({
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "text", text: "", citations: [] },
+  });
+  yield partial({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text: `${draft}\n\n${leakedInvoke}` },
+  });
+  yield partial({ type: "content_block_stop", index: 0 });
+  yield assistantFrame(id, [
+    { type: "text", text: `${draft}\n\n${leakedInvoke}`, citations: [] },
+  ]);
+  yield toolUseStop();
+  yield partial({ type: "message_stop" });
+}
+
+function toolUseStop(): SDKPartialAssistantMessage {
+  return partial({
+    type: "message_delta",
+    context_management: null,
+    delta: {
+      stop_reason: "tool_use",
+      stop_sequence: null,
+      container: null,
+      stop_details: null,
+    },
+    usage: {
+      input_tokens: 7,
+      output_tokens: 17,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 },
+      iterations: [],
+    },
+  });
+}
+
+function completedTexts(events: AgentEvent[]): string[] {
+  return events.flatMap((event) =>
+    event.type === "message_complete"
+      ? event.message.content.flatMap((block) =>
+          block.type === "text" ? [block.text] : [],
+        )
+      : [],
+  );
+}
+
 describe("Claude SDK root runtime regressions", () => {
   test("streamed calibration samples use raw canonical input, system and Anthropic media rules before output", async () => {
     const f = transport(async function* () {
@@ -619,6 +673,77 @@ describe("Claude SDK root runtime regressions", () => {
       f.events.find((event) => event.type === "message_complete"),
     ).toMatchObject({ assistantTextVisibility: "visible" });
     expect(JSON.stringify(f.events)).not.toContain("Private reasoning");
+  });
+
+  test("a response Claude Code retries as a malformed tool call is neither kept nor completed", async () => {
+    const f = transport(async function* ({ options }) {
+      yield* textToolCall("malformed", "Draft reply");
+      yield messageStart("message-retried");
+      yield partial({
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "tool_use",
+          id: "retried",
+          name: "mcp__vellum__first_tool",
+          input: {},
+        },
+      });
+      yield partial({
+        type: "content_block_delta",
+        index: 0,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify({ value: "original" }),
+        },
+      });
+      yield partial({ type: "content_block_stop", index: 0 });
+      yield toolUseStop();
+      yield partial({ type: "message_stop" });
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "retried");
+      await invoke(client, "retried");
+      yield* textBlocks("reply", ["Final reply"]);
+      yield result();
+    });
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(completedTexts(f.events)).toEqual(["Final reply"]);
+    expect(
+      f.events.filter((event) => event.type === "message_complete"),
+    ).toHaveLength(2);
+    expect(JSON.stringify(output.newMessages)).not.toContain("Draft reply");
+    expect(JSON.stringify(output.newMessages)).not.toContain("<invoke");
+    expect(
+      output.newMessages
+        .flatMap((message) => message.content)
+        .filter((block) => block.type === "tool_use"),
+    ).toHaveLength(1);
+  });
+
+  test("deferred output never shows a response Claude Code retries as a malformed tool call", async () => {
+    const f = transport(async function* () {
+      yield* textToolCall("malformed", "Draft reply");
+      yield* textBlocks("reply", ["Final reply"]);
+      yield result();
+    });
+    f.options.deferAssistantOutput = true;
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+    expect(visibleText(f.events)).toBe("Final reply");
+    expect(completedTexts(f.events)).toEqual(["Final reply"]);
+  });
+
+  test("an exhausted malformed tool-call retry completes no response", async () => {
+    const f = transport(async function* () {
+      yield* textToolCall("malformed-1", "First draft");
+      yield* textToolCall("malformed-2", "Second draft");
+      yield result();
+    });
+    const output = await runClaudeSdkAgent(f.options);
+    expect(completedTexts(f.events)).toEqual([]);
+    expect(JSON.stringify(output.newMessages)).not.toContain("<invoke");
   });
 
   test("duplicate MCP deliveries execute one action and emit one canonical result", async () => {

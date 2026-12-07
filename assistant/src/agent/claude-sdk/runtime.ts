@@ -582,6 +582,16 @@ export async function runClaudeSdkAgent(
     }
     inputJson = new Map();
     const original = pendingContent.filter(Boolean);
+    // Claude Code discards a response that stops for tool use without a tool
+    // call and retries it, without telling SDK consumers. Drop it here too.
+    if (
+      stopReason === "tool_use" &&
+      !original.some((block) => block.type === "tool_use")
+    ) {
+      pendingContent = [];
+      streamingPending = "";
+      return;
+    }
     const native = original.map(
       (block): ContentBlock =>
         block.type === "tool_use"
