@@ -239,8 +239,8 @@ const SelectPagesSchema = z.object({
 const SELECT_PAGES_TOOL: ToolDefinition = {
   name: SELECT_PAGES_TOOL_NAME,
   description:
-    "Select the candidate pages whose content the reply would draw on. Lean " +
-    "inclusive — when in doubt, keep a candidate; for a list or " +
+    "Select the candidate pages whose content the reply would draw on, most " +
+    "relevant first: only the leading pages are injected. For a list or " +
     '"all of X" request keep every candidate that belongs. Omit `ids` only ' +
     "as a recall-safe fallback when you cannot judge the pool (keeps every " +
     "candidate); return `[]` when candidates are present but none are " +
@@ -260,7 +260,7 @@ const SYSTEM_PROMPT = `You are given the candidate memory pages for an assistant
 
 A page can appear on several search-hit lines, one per matched section, each snippet showing the matched words in context; selecting a line selects that section, so keep every line whose section the reply would draw on. A line tagged \`(rare: word)\` means the message used a word that occurs in only a handful of sections and this is one of them, a strong signal on its own even when the rest of the message is about something else.
 
-Select EVERY candidate whose content the upcoming reply would draw on. That includes facts the reply needs, current task and event state (open items, deadlines, schedules, recent activity), and equally register, established framing, calibration rules, and relationship/person/project texture — pages that shape HOW to reply, not only what to say. There is no limit on how many you may select; recall matters more than precision, so when a candidate could plausibly inform the reply, keep it. For a list or an "all of X" request, keep EVERY candidate that belongs to X rather than guessing a representative subset.
+Select EVERY candidate whose content the upcoming reply would draw on. That includes facts the reply needs, current task and event state (open items, deadlines, schedules, recent activity), and equally register, established framing, calibration rules, and relationship/person/project texture — pages that shape HOW to reply, not only what to say. List the IDs most relevant first: only the leading pages are injected, so put what the reply most depends on at the front. For a list or an "all of X" request, keep EVERY candidate that belongs to X rather than guessing a representative subset.
 
 Pages you select persist in the conversation automatically, and re-selecting a page that is already in context is harmless (duplicates are removed downstream) — so never withhold a candidate because it might have been selected before. Judge each candidate only by whether the upcoming reply would draw on it.
 
@@ -922,6 +922,7 @@ async function selectPoolWithTypesafe(
   ordered: PoolLine[],
   systemPrompt: string,
   provider: Provider,
+  maxPages: number,
 ): Promise<PoolSelection> {
   const payload = buildTypesafeSelectorPayload(pool, turn, systemPrompt);
   const userMsg: Message = {
@@ -985,7 +986,7 @@ async function selectPoolWithTypesafe(
       });
       return null;
     }
-    const picked: number[] = [];
+    const kept: Array<{ index: number; noul: number }> = [];
     let parsedCount = 0;
     for (let index = 0; index < ordered.length; index++) {
       const noul = noulFromAnswer(answers[String(index + 1)]);
@@ -994,7 +995,7 @@ async function selectPoolWithTypesafe(
       }
       parsedCount += 1;
       if (noul >= TYPE_SAFE_POOL_KEEP_NOUL) {
-        picked.push(index);
+        kept.push({ index, noul });
       }
     }
     if (parsedCount === 0) {
@@ -1005,8 +1006,13 @@ async function selectPoolWithTypesafe(
       });
       return null;
     }
+    // Most confident first (stable on pool order), so the page cap keeps the
+    // candidates the selector rated highest.
+    const picked = kept
+      .sort((a, b) => b.noul - a.noul || a.index - b.index)
+      .map((entry) => entry.index);
     return {
-      pages: mergeSelectedLines(ordered, picked),
+      pages: mergeSelectedLines(ordered, picked).slice(0, maxPages),
       keptAll: false,
       pool,
       turn,
@@ -1093,11 +1099,15 @@ export interface PoolSelection {
  * `systemPrompt` is the selector's instruction scaffold; it defaults to the
  * bundled {@link SYSTEM_PROMPT} and is overridable via `memory.v3.selectorPromptPath`
  * (resolved by {@link resolveSelectorPrompt} at the call site).
+ *
+ * `maxPages` caps the judged selection (`memory.v3.selectorMaxPages`): pages
+ * are kept in the selector's relevance order and the rest dropped.
  */
 export async function selectPool(
   pool: SelectorPool,
   turn: MemoryRoutingTurn,
   systemPrompt: string = SYSTEM_PROMPT,
+  maxPages: number = Number.POSITIVE_INFINITY,
 ): Promise<PoolSelection> {
   const originalCandidateCount = pool.stable.length + pool.finder.length;
   if (originalCandidateCount === 0) {
@@ -1186,6 +1196,7 @@ export async function selectPool(
       ordered,
       systemPrompt,
       provider,
+      maxPages,
     );
   }
 
@@ -1340,7 +1351,7 @@ export async function selectPool(
   // Omitted `ids` is the recall-safe "keep all candidates" signal.
   if (parsed.ids === undefined) {
     return {
-      pages: selectAllPoolCandidates(budgetedPool),
+      pages: selectAllPoolCandidates(budgetedPool).slice(0, maxPages),
       keptAll: true,
       pool: budgetedPool,
       turn: budgetedTurn,
@@ -1348,12 +1359,14 @@ export async function selectPool(
   }
 
   // Map 1-based IDs over the concatenated numbering, dropping out-of-range
-  // IDs without throwing, then merge the picked lines per slug.
+  // IDs without throwing, then merge the picked lines per slug. Pages keep the
+  // order the selector listed them in (most relevant first), so the cap keeps
+  // the leading ones.
   const picked = parsed.ids
     .filter((id) => id >= 1 && id <= ordered.length)
     .map((id) => id - 1);
   return {
-    pages: mergeSelectedLines(ordered, picked),
+    pages: mergeSelectedLines(ordered, picked).slice(0, maxPages),
     keptAll: false,
     pool: budgetedPool,
     turn: budgetedTurn,

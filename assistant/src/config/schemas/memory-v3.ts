@@ -442,6 +442,14 @@ export const MemoryV3ConfigSchema = z
       .describe(
         "Whether to run the memory-v3 selector LLM callsite over the candidate pool. When false, every pooled candidate is passed through to injection directly; an empty pool produces no memory block.",
       ),
+    selectorMaxPages: z
+      .number({ error: "memory.v3.selectorMaxPages must be a number" })
+      .int("memory.v3.selectorMaxPages must be an integer")
+      .positive("memory.v3.selectorMaxPages must be a positive integer")
+      .default(10)
+      .describe(
+        "Most pages one judged selection may inject per turn. The selector lists its picks most relevant first and the pages past this cap are dropped.",
+      ),
     selectorPromptPath: z
       .string({ error: "memory.v3.selectorPromptPath must be a string" })
       .nullable()
