@@ -64,11 +64,12 @@ export const MemoryV3HotSetSchema = z
   .describe("Memory v3 hot-set lane (decayed selection frequency) tuning.");
 
 /**
- * Fresh-set lane tuning: the top-K pages by effective recency (the declared
- * `origin_date` frontmatter when present, else file mtime) folded into the
- * candidate pool as a stable-prefix lane. Recency covers the window before
- * the other lanes can reach a just-written page (no selection history for
- * the hot set; nothing lexical for the finders on summary-shaped messages).
+ * Fresh-set lane tuning: the pages whose effective recency (the declared
+ * `origin_date` frontmatter when present, else file mtime) falls inside the
+ * recency window, capped at K, folded into the candidate pool as a
+ * stable-prefix lane. Recency covers just-written pages the other lanes can't
+ * reach yet (no selection history for the hot set; nothing lexical for the
+ * finders on summary-shaped messages).
  */
 export const MemoryV3FreshSetSchema = z
   .object({
@@ -78,7 +79,14 @@ export const MemoryV3FreshSetSchema = z
       .nonnegative("memory.v3.freshSet.k must be a non-negative integer")
       .default(100)
       .describe(
-        "Number of pages included in the fresh-set lane, ranked by effective recency: the declared origin_date frontmatter when present, else file mtime (0 disables the lane). Sized to cover roughly the last day or two of page activity, the recency window conversations reference most.",
+        "Maximum number of pages in the fresh-set lane, newest first by effective recency: the declared origin_date frontmatter when present, else file mtime (0 disables the lane). A ceiling for unusually busy windows; windowHours decides what counts as recent.",
+      ),
+    windowHours: z
+      .number({ error: "memory.v3.freshSet.windowHours must be a number" })
+      .positive("memory.v3.freshSet.windowHours must be a positive number")
+      .default(168)
+      .describe(
+        "Recency window in hours: only pages whose effective recency falls within this many hours of the lane build join the fresh-set lane. The default is one week of page activity.",
       ),
   })
   .describe("Memory v3 fresh-set lane (effective page recency) tuning.");
