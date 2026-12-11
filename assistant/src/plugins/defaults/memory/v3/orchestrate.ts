@@ -272,6 +272,9 @@ export interface OrchestrateDeps {
    *  The live caller resolves `memory.v3.selectorPromptPath` (workspace-relative
    *  file override) via `resolveSelectorPrompt` and threads the result here. */
   selectorPrompt?: string;
+  /** Most pages a judged selection may inject (`memory.v3.selectorMaxPages`).
+   *  Omitted means no cap. */
+  selectorMaxPages?: number;
   /** Whether to run the selector LLM. False passes all pooled candidates
    *  straight through as selections, preserving pool-order slug dedup. */
   selectorEnabled?: boolean;
@@ -463,7 +466,12 @@ export async function orchestrate(
         };
       }
       try {
-        const selection = await selectPool(pool, turn, deps.selectorPrompt);
+        const selection = await selectPool(
+          pool,
+          turn,
+          deps.selectorPrompt,
+          deps.selectorMaxPages,
+        );
         return {
           selections: selection.pages,
           keptAll: selection.keptAll,

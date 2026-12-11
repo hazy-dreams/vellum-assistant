@@ -24,6 +24,7 @@ describe("MemoryV3ConfigSchema", () => {
       spanQueryK: 0,
       finderSectionsPerPage: 3,
       selectorEnabled: true,
+      selectorMaxPages: 10,
       selectorPromptPath: null,
       edge: { hubDegree: 30, seedCount: 18, perSeed: 6, cap: 45 },
       entity: { enabled: true, idfFloor: 4, cap: 8 },
@@ -108,6 +109,16 @@ describe("MemoryV3ConfigSchema", () => {
     const zeroDense = MemoryV3ConfigSchema.parse({ needleK: 50, denseK: 0 });
     expect(zeroDense.needleK).toBe(50);
     expect(zeroDense.denseK).toBe(0);
+  });
+
+  test("accepts a selector page cap and rejects non-positive or fractional ones", () => {
+    expect(
+      MemoryV3ConfigSchema.parse({ selectorMaxPages: 5 }).selectorMaxPages,
+    ).toBe(5);
+    expect(() => MemoryV3ConfigSchema.parse({ selectorMaxPages: 0 })).toThrow();
+    expect(() =>
+      MemoryV3ConfigSchema.parse({ selectorMaxPages: 1.5 }),
+    ).toThrow();
   });
 
   test("accepts selector bypass override", () => {

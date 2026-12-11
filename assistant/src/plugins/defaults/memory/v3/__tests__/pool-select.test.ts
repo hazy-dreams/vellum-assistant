@@ -895,14 +895,15 @@ describe("selectPool — request shape", () => {
     );
   });
 
-  test("system prompt is carry-aware and generous (persistence + no limit)", async () => {
+  test("system prompt is carry-aware and asks for picks most relevant first", async () => {
     providerStub = makeProvider(toolUseResponse({ ids: [1] }));
     await selectPool(makePool(), makeTurn("x"));
     const prompt = providerCalls[0].options?.systemPrompt ?? "";
     // Carry-aware: previously selected pages persist automatically.
     expect(prompt).toMatch(/persist/);
-    // Generous: explicitly no selection limit.
-    expect(prompt).toMatch(/no limit/i);
+    // Ranked: only the leading picks are injected, so order matters.
+    expect(prompt).toMatch(/most relevant first/i);
+    expect(prompt).not.toMatch(/no limit/i);
   });
 });
 
@@ -1526,9 +1527,10 @@ describe("selectPool: TypeSafe System One", () => {
 
     const result = await selectPool(makePool(), makeTurn("rollout?"));
     expect(result.keptAll).toBe(false);
+    // Most confident first: topic-x (0.91) leads page-a (at threshold).
     expect(result.pages).toEqual([
-      { slug: "page-a", sections: [] },
       { slug: "topic-x", sections: [] },
+      { slug: "page-a", sections: [] },
     ]);
   });
 
@@ -1565,5 +1567,44 @@ describe("selectPool: TypeSafe System One", () => {
       MemoryV3RetrievalUnavailableError,
     );
     expect(providerCalls).toHaveLength(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// selectPool: page cap (`memory.v3.selectorMaxPages`).
+// ---------------------------------------------------------------------------
+
+describe("selectPool: page cap", () => {
+  test("keeps the selector's listed order and drops pages past the cap", async () => {
+    providerStub = makeProvider(toolUseResponse({ ids: [3, 2, 1] }));
+    const result = await selectPool(makePool(), makeTurn("hi"), undefined, 2);
+    expect(result.pages.map((page) => page.slug)).toEqual([
+      "topic-x",
+      "page-b",
+    ]);
+    expect(result.keptAll).toBe(false);
+  });
+
+  test("caps the keep-all fallback in pool order", async () => {
+    providerStub = makeProvider(toolUseResponse({}));
+    const result = await selectPool(makePool(), makeTurn("hi"), undefined, 2);
+    expect(result.pages.map((page) => page.slug)).toEqual(["page-a", "page-b"]);
+    expect(result.keptAll).toBe(true);
+  });
+
+  test("ranks TypeSafe picks by noul before capping", async () => {
+    providerStub = makeTypesafeProvider(
+      typesafeResponse({
+        "1": noulAnswer(0.5),
+        "2": noulAnswer(0.9),
+        "3": noulAnswer(0.7),
+        "4": noulAnswer(0.1),
+      }),
+    );
+    const result = await selectPool(makePool(), makeTurn("hi"), undefined, 2);
+    expect(result.pages.map((page) => page.slug)).toEqual([
+      "page-b",
+      "topic-x",
+    ]);
   });
 });

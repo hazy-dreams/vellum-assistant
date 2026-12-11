@@ -903,6 +903,7 @@ export async function observeTurn(
       learnedCap: tuning.learnedEdgesCap,
       selectorEnabled: tuning.selectorEnabled,
       selectorPrompt,
+      selectorMaxPages: v3.selectorMaxPages,
       // Per-turn injection gate: the `memory.v3.gate` tuning, `enabled`
       // kill-switch included. Read-only downstream, so the config object is
       // passed as-is.
