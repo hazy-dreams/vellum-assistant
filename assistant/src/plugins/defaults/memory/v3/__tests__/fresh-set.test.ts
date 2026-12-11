@@ -4,11 +4,14 @@ import { computeFreshSet } from "../fresh-set.js";
 
 const entry = (slug: string, freshAt: number | null) => ({ slug, freshAt });
 
+/** A `since` that keeps every finite `freshAt`, for tests about ranking. */
+const ALL_TIME = Number.NEGATIVE_INFINITY;
+
 describe("computeFreshSet", () => {
   test("ranks by effective recency, newest first", () => {
     const slugs = computeFreshSet(
       [entry("old", 1000), entry("newest", 3000), entry("mid", 2000)],
-      { k: 3, excludeSlugs: new Set() },
+      { since: ALL_TIME, k: 3, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["newest", "mid", "old"]);
   });
@@ -25,7 +28,7 @@ describe("computeFreshSet", () => {
         entry("imported-archive", importedFreshAt),
         entry("written-today", writtenFreshAt),
       ],
-      { k: 1, excludeSlugs: new Set() },
+      { since: ALL_TIME, k: 1, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["written-today"]);
   });
@@ -33,7 +36,7 @@ describe("computeFreshSet", () => {
   test("cuts to k after exclusions", () => {
     const slugs = computeFreshSet(
       [entry("a", 4000), entry("b", 3000), entry("c", 2000), entry("d", 1000)],
-      { k: 2, excludeSlugs: new Set(["a"]) },
+      { since: ALL_TIME, k: 2, excludeSlugs: new Set(["a"]) },
     );
     // "a" is excluded BEFORE the cut, so the two slots go to the next-newest.
     expect(slugs).toEqual(["b", "c"]);
@@ -42,7 +45,7 @@ describe("computeFreshSet", () => {
   test("skips synthetic entries (freshAt null)", () => {
     const slugs = computeFreshSet(
       [entry("skills/oura", null), entry("real-page", 500)],
-      { k: 5, excludeSlugs: new Set() },
+      { since: ALL_TIME, k: 5, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["real-page"]);
   });
@@ -59,28 +62,59 @@ describe("computeFreshSet", () => {
         entry("written-today", Date.parse("2026-07-29")),
         entry("epoch-day", 0),
       ],
-      { k: 3, excludeSlugs: new Set() },
+      { since: ALL_TIME, k: 3, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["written-today", "epoch-day", "apollo-archive"]);
   });
 
   test("k = 0 disables the lane", () => {
     expect(
-      computeFreshSet([entry("a", 1000)], { k: 0, excludeSlugs: new Set() }),
+      computeFreshSet([entry("a", 1000)], {
+        since: ALL_TIME,
+        k: 0,
+        excludeSlugs: new Set(),
+      }),
     ).toEqual([]);
   });
 
   test("breaks effective-recency ties by slug, ascending", () => {
     const slugs = computeFreshSet(
       [entry("zebra", 1000), entry("apple", 1000), entry("mango", 1000)],
-      { k: 3, excludeSlugs: new Set() },
+      { since: ALL_TIME, k: 3, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["apple", "mango", "zebra"]);
   });
 
   test("does not mutate the input array", () => {
     const entries = [entry("b", 1000), entry("a", 2000)];
-    computeFreshSet(entries, { k: 2, excludeSlugs: new Set() });
+    computeFreshSet(entries, {
+      since: ALL_TIME,
+      k: 2,
+      excludeSlugs: new Set(),
+    });
     expect(entries.map((e) => e.slug)).toEqual(["b", "a"]);
+  });
+
+  test("drops pages older than the recency window even when k has room", () => {
+    const now = Date.parse("2026-12-11T07:00:00Z");
+    const hour = 60 * 60 * 1000;
+    const slugs = computeFreshSet(
+      [
+        entry("written-today", now - 2 * hour),
+        entry("yesterday", now - 30 * hour),
+        entry("last-month", now - 38 * 24 * hour),
+      ],
+      { since: now - 48 * hour, k: 100, excludeSlugs: new Set() },
+    );
+    expect(slugs).toEqual(["written-today", "yesterday"]);
+  });
+
+  test("keeps a page exactly at the window edge", () => {
+    const slugs = computeFreshSet([entry("edge", 5000), entry("older", 4999)], {
+      since: 5000,
+      k: 10,
+      excludeSlugs: new Set(),
+    });
+    expect(slugs).toEqual(["edge"]);
   });
 });

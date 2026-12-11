@@ -161,6 +161,9 @@ export interface ShadowLanes {
 /** Milliseconds per day — converts `hotSet.halfLifeDays` config to ms. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Milliseconds per hour — converts `freshSet.windowHours` config to ms. */
+const HOUR_MS = 60 * 60 * 1000;
+
 /**
  * Memoized init promise. Caching the PROMISE (not the resolved value) means
  * concurrent first turns all await the same build instead of racing several
@@ -307,14 +310,15 @@ async function initLanes(config: AssistantConfig): Promise<ShadowLanes> {
     .map((entry) => entry.slug)
     .filter((slug) => sectionIndex.byArticle.has(slug));
 
-  // Fresh is the effective-recency top-K over the page index (`freshAt`:
-  // origin date when declared, else mtime, so backdated imports rank by their
-  // original chronology) with core and hot excluded (fresh never duplicates
-  // the rest of the prefix). Page mtimes move at consolidation, the same
-  // event that invalidates the lanes, so the set is recomputed exactly when
-  // it can have changed.
+  // Fresh is the pages inside the recency window over the page index
+  // (`freshAt`: origin date when declared, else mtime, so backdated imports
+  // rank by their original chronology), newest first and capped at K, with
+  // core and hot excluded (fresh never duplicates the rest of the prefix).
+  // Page mtimes move at consolidation, the same event that invalidates the
+  // lanes, so the set is recomputed whenever it can have gained a page.
   const freshSlugs = computeFreshSet(pageIndex.entries, {
     k: tuning.freshSetK,
+    since: Date.now() - config.memory.v3.freshSet.windowHours * HOUR_MS,
     excludeSlugs: new Set([...coreSlugs, ...hotSlugs]),
   }).filter((slug) => sectionIndex.byArticle.has(slug));
 

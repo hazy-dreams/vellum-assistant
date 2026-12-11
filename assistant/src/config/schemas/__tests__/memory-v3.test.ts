@@ -9,7 +9,7 @@ describe("MemoryV3ConfigSchema", () => {
       live: false,
       prune: { maxResidentBytes: 393216, targetResidentBytes: 262144 },
       hotSet: { k: 40, halfLifeDays: 14 },
-      freshSet: { k: 100 },
+      freshSet: { k: 100, windowHours: 48 },
       learnedEdges: {
         halfLifeDays: 30,
         minCount: 3,
@@ -133,6 +133,12 @@ describe("MemoryV3ConfigSchema", () => {
       MemoryV3ConfigSchema.parse({ edge: { perSeed: 0 } }),
     ).toThrow();
     expect(() => MemoryV3ConfigSchema.parse({ edge: { cap: -1 } })).toThrow();
+    expect(() =>
+      MemoryV3ConfigSchema.parse({ freshSet: { windowHours: 0 } }),
+    ).toThrow();
+    expect(() =>
+      MemoryV3ConfigSchema.parse({ freshSet: { windowHours: -6 } }),
+    ).toThrow();
   });
 
   test("accepts a partial rareTerm override, defaulting the rest", () => {
