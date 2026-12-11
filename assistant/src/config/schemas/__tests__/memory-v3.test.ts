@@ -9,7 +9,7 @@ describe("MemoryV3ConfigSchema", () => {
       live: false,
       prune: { maxResidentBytes: 393216, targetResidentBytes: 262144 },
       hotSet: { k: 40, halfLifeDays: 14 },
-      freshSet: { k: 100, windowHours: 48 },
+      freshSet: { k: 100, windowHours: 168 },
       learnedEdges: {
         halfLifeDays: 30,
         minCount: 3,

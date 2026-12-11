@@ -104,7 +104,7 @@ describe("computeFreshSet", () => {
         entry("yesterday", now - 30 * hour),
         entry("last-month", now - 38 * 24 * hour),
       ],
-      { since: now - 48 * hour, k: 100, excludeSlugs: new Set() },
+      { since: now - 168 * hour, k: 100, excludeSlugs: new Set() },
     );
     expect(slugs).toEqual(["written-today", "yesterday"]);
   });

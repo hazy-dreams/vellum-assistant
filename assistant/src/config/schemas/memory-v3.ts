@@ -84,9 +84,9 @@ export const MemoryV3FreshSetSchema = z
     windowHours: z
       .number({ error: "memory.v3.freshSet.windowHours must be a number" })
       .positive("memory.v3.freshSet.windowHours must be a positive number")
-      .default(48)
+      .default(168)
       .describe(
-        "Recency window in hours: only pages whose effective recency falls within this many hours of the lane build join the fresh-set lane, the last day or two of page activity conversations reference most.",
+        "Recency window in hours: only pages whose effective recency falls within this many hours of the lane build join the fresh-set lane. The default is one week of page activity.",
       ),
   })
   .describe("Memory v3 fresh-set lane (effective page recency) tuning.");
