@@ -20,6 +20,7 @@ import type { TrustClass } from "../runtime/trust-class.js";
 import type { UsageAttributionSnapshot } from "../usage/attribution.js";
 import type {
   DiffInfo,
+  McpApprovalPrompt,
   ProxyApprovalCallback,
   SensitiveOutputBinding,
 } from "./tool-types.js";
@@ -305,6 +306,7 @@ export interface ToolContext {
     allowedTools?: string[];
     allowedDomains?: string[];
   }) => Promise<SecretPromptResult>;
+  requestMcpApproval?: McpApprovalPrompt;
   /**
    * Optional callback to send a message to the connected client (e.g. open_url).
    * @legacy

@@ -1,13 +1,17 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 
 // Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
+const actualKeys = await import("../security/secure-keys.js");
 mock.module("../security/secure-keys.js", () => ({
+  ...actualKeys,
   getSecureKeyAsync: jest.fn().mockResolvedValue(null),
   setSecureKeyAsync: jest.fn().mockResolvedValue(true),
   deleteSecureKeyAsync: jest.fn().mockResolvedValue("deleted"),
 }));
 
+const actualEnv = await import("../config/env-registry.js");
 mock.module("../config/env-registry.js", () => ({
+  ...actualEnv,
   getDebugStdoutLogs: () => false,
   getIsContainerized: () => false,
   getIsPlatform: () => false,
@@ -51,6 +55,8 @@ describe("McpClient auth error detection", () => {
       },
       close: async () => {},
       setVersionNegotiation: () => {},
+      registerCapabilities: () => {},
+      setRequestHandler: () => {},
     };
     return client;
   }
@@ -97,6 +103,8 @@ describe("McpClient auth error detection", () => {
       },
       close: async () => {},
       setVersionNegotiation: () => {},
+      registerCapabilities: () => {},
+      setRequestHandler: () => {},
     };
 
     await client.connect(httpTransport);
@@ -115,6 +123,8 @@ describe("McpClient auth error detection", () => {
       },
       close: async () => {},
       setVersionNegotiation: () => {},
+      registerCapabilities: () => {},
+      setRequestHandler: () => {},
     };
 
     await client.connect(httpTransport);
@@ -123,8 +133,10 @@ describe("McpClient auth error detection", () => {
 });
 
 describe("McpClient protocol negotiation", () => {
-  test("probes only Streamable HTTP servers for MCP 2026-07-28", async () => {
+  test("probes and accepts elicitation only for Streamable HTTP servers", async () => {
     const modes: Record<string, unknown> = {};
+    const capabilities: Record<string, unknown> = {};
+    const handlers: Record<string, string> = {};
     for (const transport of [
       httpTransport,
       { type: "sse" as const, url: "http://127.0.0.1:1/sse" },
@@ -138,6 +150,12 @@ describe("McpClient protocol negotiation", () => {
         setVersionNegotiation: (options: unknown) => {
           modes[transport.type] = options;
         },
+        registerCapabilities: (declared: unknown) => {
+          capabilities[transport.type] = declared;
+        },
+        setRequestHandler: (method: string) => {
+          handlers[transport.type] = method;
+        },
       };
       await client.connect(transport);
     }
@@ -147,6 +165,10 @@ describe("McpClient protocol negotiation", () => {
       sse: undefined,
       stdio: undefined,
     });
+    expect(capabilities).toEqual({
+      "streamable-http": { elicitation: { form: {} } },
+    });
+    expect(handlers).toEqual({ "streamable-http": "elicitation/create" });
   });
 });
 

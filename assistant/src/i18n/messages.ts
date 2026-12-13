@@ -17,6 +17,7 @@ export const MESSAGE_KEYS = {
   CONVERSATION_TITLE_GENERATING: "conversation.title.generating",
   CONVERSATION_TITLE_UNTITLED: "conversation.title.untitled",
   AGENT_LOOP_UNPARSEABLE_TOOL_RETRY_STOP: "agentLoop.unparseableToolRetryStop",
+  MCP_APPROVAL_RETRY_IN_APP: "mcp.approval.retryInApp",
   PLUGIN_MCP_OAUTH_CREDENTIALS_UNCHECKED:
     "plugin.uninstall.mcp_oauth_credentials_unchecked",
 } as const;
@@ -32,6 +33,8 @@ export const MESSAGE_CATALOGS: Record<
       "I stopped after repeated malformed tool calls to keep this conversation from growing indefinitely. Please try again, or switch models if the problem continues.",
     "conversation.title.generating": "Generating title...",
     "conversation.title.untitled": "Untitled Conversation",
+    "mcp.approval.retryInApp":
+      "This action needs approval and did not run. Ask again in the Vellum app to review the options.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "Credential storage is unavailable, so historical plugin MCP OAuth credentials could not be checked.",
   },
@@ -40,6 +43,8 @@ export const MESSAGE_CATALOGS: Record<
       "Me detuve después de varias llamadas de herramienta con formato incorrecto para evitar que esta conversación creciera indefinidamente. Inténtalo de nuevo o cambia de modelo si el problema continúa.",
     "conversation.title.generating": "Generando título...",
     "conversation.title.untitled": "Sin título",
+    "mcp.approval.retryInApp":
+      "Esta acción requiere aprobación y no se ejecutó. Vuelve a pedirla en la aplicación de Vellum para revisar las opciones.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "El almacenamiento de credenciales no está disponible, por lo que no se pudieron comprobar las credenciales históricas de OAuth de MCP del plugin.",
   },
@@ -48,6 +53,8 @@ export const MESSAGE_CATALOGS: Record<
       "Выполнение остановлено после нескольких некорректных вызовов инструментов, чтобы этот разговор не рос бесконечно. Попробуйте ещё раз или смените модель, если проблема не исчезнет.",
     "conversation.title.generating": "Создание названия...",
     "conversation.title.untitled": "Без названия",
+    "mcp.approval.retryInApp":
+      "Это действие требует подтверждения и не было выполнено. Повторите запрос в приложении Vellum, чтобы просмотреть варианты.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "Хранилище учетных данных недоступно, поэтому не удалось проверить сохраненные учетные данные OAuth MCP плагина.",
   },
@@ -56,6 +63,8 @@ export const MESSAGE_CATALOGS: Record<
       "在工具调用多次格式错误后，我已停止运行，以免此对话无限增长。请重试；如果问题仍然存在，请切换模型。",
     "conversation.title.generating": "标题生成中...",
     "conversation.title.untitled": "无标题",
+    "mcp.approval.retryInApp":
+      "此操作需要批准，尚未执行。请在 Vellum 应用中重新提出请求并查看选项。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "凭据存储不可用，因此无法检查该插件之前的 MCP OAuth 凭据。",
   },
@@ -64,6 +73,8 @@ export const MESSAGE_CATALOGS: Record<
       "在工具呼叫多次格式錯誤後，我已停止執行，以免此對話無限增長。請重試；如果問題仍然存在，請切換模型。",
     "conversation.title.generating": "標題產生中...",
     "conversation.title.untitled": "未命名",
+    "mcp.approval.retryInApp":
+      "此操作需要核准，尚未執行。請在 Vellum 應用程式中重新提出要求並查看選項。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "憑證儲存空間無法使用，因此無法檢查此外掛程式先前的 MCP OAuth 憑證。",
   },

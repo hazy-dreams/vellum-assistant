@@ -94,6 +94,8 @@ export interface QuestionPromptParams {
   questions: QuestionPromptParamsEntry[];
   toolUseId?: string;
   signal?: AbortSignal;
+  /** Optional shorter deadline for a question inside another tool call. */
+  timeoutMs?: number;
 }
 
 /** One per-question submission inside a batch from the client. */
@@ -236,7 +238,10 @@ export class QuestionPrompter {
     }
 
     const settled = new Promise<QuestionPromptResult>((resolve, reject) => {
-      const timeoutMs = getConfig().timeouts.questionResponseTimeoutSec * 1000;
+      const timeoutMs = Math.min(
+        getConfig().timeouts.questionResponseTimeoutSec * 1000,
+        params.timeoutMs ?? Infinity,
+      );
 
       // Closure-scoped idempotency guard. Every resolution path (timeout,
       // abort, route resolution via `rpcResolve`/`rpcReject`) routes through

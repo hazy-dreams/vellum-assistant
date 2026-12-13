@@ -2,6 +2,14 @@
 
 OAuth, messaging adapters, script proxy, and conversation disk view architecture.
 
+## MCP tool approvals
+
+On modern Streamable HTTP connections, a server can pause a tool call and ask for an `approval_choice` through MCP form elicitation. The SDK retries the original call with the selected value and the original request state. The assistant binds each prompt to its own call and only accepts an explicit card selection. Legacy server-initiated prompts do not open approval cards.
+
+The existing question card shows the tool, the server's reason, and the labeled choices it offered. Google may offer one-time approval or persistent approval scoped to a tool, audience, resource, or owner. Selecting one sends that exact choice to Google; Vellum does not cache it or change its independent tool permission checks. A dismissal, timeout, chat reply, or abort never grants access.
+
+Approval cards require an interactive guardian turn in Vellum's web or desktop app. On text-only channels such as iMessage, the call stops without an approval and returns an instruction to retry in the app. The assistant does not move or replay the call across channels.
+
 ## Integrations — OAuth2 + Unified Messaging
 
 The integration framework lets Vellum connect to third-party services via OAuth2. The architecture follows these principles:

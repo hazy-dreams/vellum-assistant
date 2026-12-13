@@ -8,6 +8,7 @@ import { RiskLevel } from "../../permissions/types.js";
 import { toProviderSafeToolName } from "../provider-tool-name.js";
 import { schemaDefinesProperty } from "../schema-transforms.js";
 import type { Tool, ToolContext, ToolExecutionResult } from "../types.js";
+import { createMcpApprovalHandler } from "./mcp-approval.js";
 
 const riskMap: Record<string, RiskLevel> = {
   low: RiskLevel.Low,
@@ -129,6 +130,7 @@ export function createMcpTool(
           metadata.name,
           forwardInput,
           context.signal,
+          createMcpApprovalHandler(context, namespacedName),
         );
         return {
           content: result.content,
