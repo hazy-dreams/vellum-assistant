@@ -30,16 +30,19 @@ export interface StatelessMcpHttpClientOptions {
   fetch?: typeof fetch;
 }
 
+const InputRequestSchema = z.object({
+  method: z.literal("elicitation/create"),
+  params: ElicitRequestFormParamsSchema,
+});
+
 const InputRequiredResultSchema = ResultSchema.extend({
   resultType: z.literal("input_required"),
+  // Entries are validated one by one in callTool: z.record silently drops a
+  // "__proto__" key, and servers may choose any string as a key.
   inputRequests: z
-    .record(
-      z.string(),
-      z.object({
-        method: z.literal("elicitation/create"),
-        params: ElicitRequestFormParamsSchema,
-      }),
-    )
+    .custom<
+      Record<string, unknown>
+    >((value) => typeof value === "object" && value !== null && !Array.isArray(value))
     .optional(),
   requestState: z.string().optional(),
 });
@@ -93,18 +96,21 @@ export class StatelessMcpHttpClient {
       }
       const { inputRequests = {}, requestState } =
         InputRequiredResultSchema.parse(result);
-      const inputResponses: Record<string, ElicitResult> = {};
-      for (const [key, request] of Object.entries(inputRequests)) {
+      const answers: [string, ElicitResult][] = [];
+      for (const [key, value] of Object.entries(inputRequests)) {
+        const request = InputRequestSchema.parse(value);
         if (!elicit) {
           throw new Error(
             `MCP server requested elicitation for ${name}, which this client did not declare`,
           );
         }
-        inputResponses[key] = await elicit(request.params, signal);
+        answers.push([key, await elicit(request.params, signal)]);
       }
       retry = {
         ...(requestState !== undefined && { requestState }),
-        ...(Object.keys(inputResponses).length > 0 && { inputResponses }),
+        ...(answers.length > 0 && {
+          inputResponses: Object.fromEntries(answers),
+        }),
       };
     }
   }

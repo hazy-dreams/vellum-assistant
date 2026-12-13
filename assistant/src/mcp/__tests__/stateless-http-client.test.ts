@@ -310,6 +310,39 @@ describe("multi round-trip requests", () => {
     expect(sent[2].body.params.requestState).toBe("second");
   });
 
+  test("answers input requests under any server-chosen key, including __proto__", async () => {
+    const { client, sent } = harness([
+      (s) =>
+        json({
+          jsonrpc: "2.0",
+          id: s.body.id,
+          result: JSON.parse(
+            JSON.stringify(challenge).replace(
+              '"inputRequests":{"approval_choice"',
+              '"inputRequests":{"__proto__"',
+            ),
+          ),
+        }),
+      (s) => result(s, { content: [] }),
+    ]);
+    let asked = 0;
+
+    await client.callTool(
+      "send_message",
+      {},
+      {
+        elicit: async () => {
+          asked += 1;
+          return { action: "cancel" };
+        },
+      },
+    );
+
+    expect(asked).toBe(1);
+    const responses = sent[1].body.params.inputResponses as object;
+    expect(Object.keys(responses)).toEqual(["__proto__"]);
+  });
+
   test("rejects input requests for capabilities it never declared", async () => {
     const { client } = harness([
       (s) =>
