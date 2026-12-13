@@ -60,11 +60,11 @@ export function channelSupportsInlineOptions(channel: string): boolean {
 
 /**
  * Channels where a parked `ask_question` can be delivered as a guardian-request
- * card with tappable answer options — i.e. channels with a notification
- * adapter that renders card actions (`notifications/adapters/`). A strict
- * subset of {@link INLINE_OPTIONS_CHANNELS}: WhatsApp renders approval buttons
- * on direct sends but has no notification adapter yet, so parking a question
- * for it would hang the turn with no card ever delivered.
+ * card — i.e. channels with a notification adapter (`notifications/adapters/`)
+ * that delivers it, as tappable options or as text with typed-reply
+ * instructions (iMessage). WhatsApp renders approval buttons on direct sends
+ * but has no notification adapter yet, so parking a question for it would hang
+ * the turn with no card ever delivered.
  *
  * Gates BOTH the `ask_question` park decision (tool context) and the
  * guardian-request promotion, so the two can never disagree. Onboarding a
@@ -73,6 +73,7 @@ export function channelSupportsInlineOptions(channel: string): boolean {
 const GUARDIAN_QUESTION_CARD_CHANNELS: ReadonlySet<string> = new Set([
   "telegram",
   "slack",
+  "imessage",
 ]);
 
 /**

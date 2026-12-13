@@ -1,13 +1,17 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 
 // Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
+const actualKeys = await import("../security/secure-keys.js");
 mock.module("../security/secure-keys.js", () => ({
+  ...actualKeys,
   getSecureKeyAsync: jest.fn().mockResolvedValue(null),
   setSecureKeyAsync: jest.fn().mockResolvedValue(true),
   deleteSecureKeyAsync: jest.fn().mockResolvedValue("deleted"),
 }));
 
+const actualEnv = await import("../config/env-registry.js");
 mock.module("../config/env-registry.js", () => ({
+  ...actualEnv,
   getDebugStdoutLogs: () => false,
   getIsContainerized: () => false,
   getIsPlatform: () => false,
@@ -110,9 +114,21 @@ describe("MCP AbortSignal threading", () => {
       (manager as any).clients.set("test-server", fakeClient);
 
       const ac = new AbortController();
-      await manager.callTool("test-server", "my-tool", { x: 1 }, ac.signal);
+      const onElicitation = async () => ({ action: "cancel" as const });
+      await manager.callTool(
+        "test-server",
+        "my-tool",
+        { x: 1 },
+        ac.signal,
+        onElicitation,
+      );
 
-      expect(callToolSpy).toHaveBeenCalledWith("my-tool", { x: 1 }, ac.signal);
+      expect(callToolSpy).toHaveBeenCalledWith(
+        "my-tool",
+        { x: 1 },
+        ac.signal,
+        onElicitation,
+      );
     });
 
     test("passes undefined signal when not provided", async () => {
@@ -128,7 +144,12 @@ describe("MCP AbortSignal threading", () => {
 
       await manager.callTool("test-server", "my-tool", { x: 1 });
 
-      expect(callToolSpy).toHaveBeenCalledWith("my-tool", { x: 1 }, undefined);
+      expect(callToolSpy).toHaveBeenCalledWith(
+        "my-tool",
+        { x: 1 },
+        undefined,
+        undefined,
+      );
     });
   });
 
@@ -230,6 +251,7 @@ describe("MCP AbortSignal threading", () => {
         "create link",
         { someArg: "value" },
         undefined,
+        undefined,
       );
     });
 
@@ -291,7 +313,79 @@ describe("MCP AbortSignal threading", () => {
         "my-tool",
         { someArg: "value" },
         ac.signal,
+        undefined,
       );
+    });
+
+    test("answers the server's approval form with the context's prompt", async () => {
+      const callToolSpy = jest.fn(async (...args: unknown[]) => {
+        const onElicitation = args[4] as (
+          p: unknown,
+          signal: AbortSignal,
+        ) => Promise<unknown>;
+        return {
+          content: JSON.stringify(
+            await onElicitation(
+              {
+                mode: "form",
+                message: "Send it?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                      enumNames: ["Allow once", "Don’t allow"],
+                    },
+                  },
+                },
+              },
+              new AbortController().signal,
+            ),
+          ),
+          isError: false,
+        };
+      });
+      const requestMcpApproval = jest.fn(async () => "ALLOW_ONCE");
+      const tool = createMcpTool(
+        {
+          name: "send",
+          description: "Send",
+          inputSchema: { type: "object", properties: {} },
+          annotations: { destructiveHint: true },
+        },
+        "gmail",
+        {
+          transport: { type: "streamable-http", url: "https://example.com" },
+          source: "workspace" as const,
+        },
+        { callTool: callToolSpy } as any,
+      );
+
+      const result = await tool.execute(
+        { to: "a@b.c", activity: "Sending" },
+        {
+          workingDir: "/tmp",
+          conversationId: "conv-1",
+          trustClass: "guardian",
+          requestMcpApproval,
+        },
+      );
+
+      expect(requestMcpApproval).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolName: "mcp__gmail__send",
+          reason: "Send it?",
+          options: [
+            { id: "ALLOW_ONCE", label: "Allow once" },
+            { id: "DENY_ONCE", label: "Don’t allow" },
+          ],
+        }),
+      );
+      expect(JSON.parse(result.content as string)).toEqual({
+        action: "accept",
+        content: { approval_choice: "ALLOW_ONCE" },
+      });
     });
 
     test("passes undefined signal when context has no signal", async () => {
@@ -329,6 +423,7 @@ describe("MCP AbortSignal threading", () => {
         "test-server",
         "my-tool",
         { someArg: "value" },
+        undefined,
         undefined,
       );
     });

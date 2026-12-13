@@ -192,6 +192,32 @@ export function resolveDestinations(
         );
         break;
       }
+      case "imessage": {
+        // The pinned direct chat; the adapter re-checks it against the
+        // enabled iMessage config before sending.
+        const guardian = resolveGuardian(guardians, "imessage");
+        if (guardian?.externalChatId) {
+          result.set("imessage", {
+            channel: "imessage",
+            endpoint: guardian.externalChatId,
+            metadata: { externalUserId: guardian.address },
+            bindingContext: {
+              sourceChannel: "imessage",
+              externalChatId: guardian.externalChatId,
+              externalUserId: guardian.address,
+            },
+          });
+        }
+        log.debug(
+          {
+            channel: "imessage",
+            source: "guardian-delivery",
+            hasEndpoint: !!guardian?.externalChatId,
+          },
+          "destination resolved",
+        );
+        break;
+      }
       case "platform": {
         // Platform delivery goes through the daemon's VellumPlatformClient —
         // no external binding needed. Include guardianPrincipalId so the

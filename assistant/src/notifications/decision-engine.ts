@@ -682,6 +682,46 @@ function ensureSeedContentBlocks(
 }
 
 /**
+ * A parked question holds its turn open until the guardian answers, so it
+ * always reaches the channel it was asked on. The decision only adds channels
+ * beside that one. Seeded copy is rewritten to the question by
+ * {@link pinQuestionDeliveryCopy}, which runs next.
+ */
+function ensureQuestionReachesSourceChannel(
+  decision: NotificationDecision,
+  signal: NotificationSignal,
+): NotificationDecision {
+  const source = signal.sourceChannel;
+  if (
+    signal.sourceEventName !== "guardian.question" ||
+    parseGuardianQuestionPayload(signal.contextPayload)?.requestKind !==
+      "pending_question" ||
+    !VALID_CHANNELS.has(source)
+  ) {
+    return decision;
+  }
+  const channel = source as NotificationChannel;
+  if (decision.shouldNotify && decision.selectedChannels.includes(channel)) {
+    return decision;
+  }
+  const copy =
+    decision.renderedCopy[channel] ??
+    Object.values(decision.renderedCopy).find(Boolean) ??
+    composeFallbackCopy(signal, [channel])[channel];
+  return {
+    ...decision,
+    shouldNotify: true,
+    selectedChannels: decision.shouldNotify
+      ? [...decision.selectedChannels, channel]
+      : [channel],
+    renderedCopy: copy
+      ? { ...decision.renderedCopy, [channel]: copy }
+      : decision.renderedCopy,
+    reasoningSummary: `${decision.reasoningSummary} (${channel} forced: question asked there)`,
+  };
+}
+
+/**
  * Pin a question's channel text to the question itself.
  *
  * Every other notification's copy is composed here, and for most of them a
@@ -842,6 +882,7 @@ function applyDecisionGuards(
   decision: NotificationDecision,
   signal: NotificationSignal,
 ): NotificationDecision {
+  decision = ensureQuestionReachesSourceChannel(decision, signal);
   decision = pinQuestionDeliveryCopy(decision, signal);
   decision = stripReplyMechanics(decision, signal);
   decision = enforceToolApprovalSeedBlocks(decision, signal);

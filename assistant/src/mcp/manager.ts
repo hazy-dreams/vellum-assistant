@@ -4,7 +4,11 @@ import type {
   ResolvedMcpServerConfig,
 } from "../config/schemas/mcp.js";
 import { getLogger } from "../util/logger.js";
-import { McpClient, type McpToolInfo } from "./client.js";
+import {
+  McpClient,
+  type McpElicitationHandler,
+  type McpToolInfo,
+} from "./client.js";
 import {
   applyMcpToolCaps,
   resolveMcpGlobalMaxTools,
@@ -243,12 +247,13 @@ export class McpServerManager {
     toolName: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    onElicitation?: McpElicitationHandler,
   ) {
     const client = this.clients.get(serverId);
     if (!client) {
       throw new Error(`MCP server "${serverId}" not found`);
     }
-    return client.callTool(toolName, args, signal);
+    return client.callTool(toolName, args, signal, onElicitation);
   }
 
   getClient(serverId: string): McpClient | undefined {
