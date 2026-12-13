@@ -32,24 +32,48 @@ vellum wake    # start the services
 vellum sleep   # stop them, keeping all data
 ```
 
-Use the `assistant` command for settings and credentials (`assistant --help`).
+### Open the app
+
+Build the web app once, then open it in your browser:
+
+```sh
+(cd clients/web && bun run openapi-ts && VITE_PLATFORM_MODE=false bun run build)
+vellum client --interface web
+```
+
+`vellum client` on its own opens a terminal chat instead. Settings, sign-ins and the forms the assistant asks you to fill in live in the web app (or the desktop app, step 4).
+
+### Point the `assistant` command at your assistant
+
+The `assistant` command (settings, credentials, contacts) doesn't find the instance `vellum hatch` created by itself; without these variables it looks in `~/.vellum/workspace` and fails. Set them in each terminal where you use it, replacing `<name>` with your assistant's name from `vellum ps`:
+
+```sh
+export INSTANCE="$HOME/.local/share/vellum/assistants/<name>/.vellum"
+export VELLUM_WORKSPACE_DIR="$INSTANCE/workspace"
+export GATEWAY_SECURITY_DIR="$INSTANCE/protected"
+export CREDENTIAL_SECURITY_DIR="$INSTANCE/protected"
+export CES_BOOTSTRAP_SOCKET_DIR="$INSTANCE/protected/credential-executor"
+assistant --help
+```
+
+These match what `vellum wake` gives the assistant's own services (`cli/src/lib/local.ts`). If you set `XDG_DATA_HOME`, use that instead of `~/.local/share`.
 
 ## 2. Choose a model
 
-Sign in to Claude Code on the same Mac with your Claude subscription, then pick Claude in **Settings → AI** in the app. The details and limits are in [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md). To use ChatGPT instead, sign in to your ChatGPT subscription from the same settings page; the model list comes from OpenAI's live list.
+Sign in to Claude Code on the same Mac with your Claude subscription, then pick Claude in **Settings → AI** in the web app. The details and limits are in [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md). To use ChatGPT instead, sign in to your ChatGPT subscription from the same settings page; the model list comes from OpenAI's live list.
 
 ## 3. Optional: text your assistant over iMessage
 
 The iMessage channel uses [Linq](https://linqapp.com) to give your assistant a phone line. The assistant only answers one direct chat: you, texting its line, using iMessage. Group chats, other senders and SMS-only messages are ignored. Design notes are in [docs/juno-imessage-home-channel.md](docs/juno-imessage-home-channel.md).
 
 1. **Get a Linq line and API token.** Create a Linq account and note your line's number (for example `+15555550100`).
-2. **Store the token** as the credential `linq:api_token`. From a terminal (not a chat with the assistant):
+2. **Store the token** as the credential `linq:api_token`. From a terminal with the variables from step 1 set (not a chat with the assistant):
 
    ```sh
    assistant credentials set --service linq --field api_token '<your token>'
    ```
 
-3. **Register your own iMessage address as the guardian's.** This opens a form in the app; enter the phone number or email you use for iMessage and keep "mark verified" checked:
+3. **Register your own iMessage address as the guardian's.** This opens a form in the web app, so keep it open; enter the phone number or email you use for iMessage and keep "mark verified" checked:
 
    ```sh
    assistant contacts prompt --channel imessage --role guardian --verify
