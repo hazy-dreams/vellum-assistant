@@ -37,12 +37,16 @@ const InputRequestSchema = z.object({
 
 const InputRequiredResultSchema = ResultSchema.extend({
   resultType: z.literal("input_required"),
-  // Entries are validated one by one in callTool: z.record silently drops a
-  // "__proto__" key, and servers may choose any string as a key.
+  // Validated as entries: servers may use any string as a key, and parsing
+  // the map as a Zod record or object would silently drop "__proto__".
   inputRequests: z
-    .custom<
-      Record<string, unknown>
-    >((value) => typeof value === "object" && value !== null && !Array.isArray(value))
+    .preprocess(
+      (value) =>
+        typeof value === "object" && value !== null && !Array.isArray(value)
+          ? Object.entries(value)
+          : value,
+      z.array(z.tuple([z.string(), InputRequestSchema])),
+    )
     .optional(),
   requestState: z.string().optional(),
 });
@@ -94,11 +98,10 @@ export class StatelessMcpHttpClient {
       if (result.resultType !== "input_required") {
         return CallToolResultSchema.parse(complete(result));
       }
-      const { inputRequests = {}, requestState } =
+      const { inputRequests = [], requestState } =
         InputRequiredResultSchema.parse(result);
       const answers: [string, ElicitResult][] = [];
-      for (const [key, value] of Object.entries(inputRequests)) {
-        const request = InputRequestSchema.parse(value);
+      for (const [key, request] of inputRequests) {
         if (!elicit) {
           throw new Error(
             `MCP server requested elicitation for ${name}, which this client did not declare`,
@@ -214,14 +217,9 @@ async function readMessage(response: Response, id: string): Promise<unknown> {
     .pipeThrough(new TextDecoderStream())
     .pipeThrough(new EventSourceParserStream());
   for await (const event of events) {
-    const message: unknown = JSON.parse(event.data);
-    if (
-      typeof message === "object" &&
-      message !== null &&
-      "id" in message &&
-      message.id === id
-    ) {
-      return message;
+    const message = JSONRPCResponseSchema.safeParse(JSON.parse(event.data));
+    if (message.success && message.data.id === id) {
+      return message.data;
     }
   }
   return undefined;
