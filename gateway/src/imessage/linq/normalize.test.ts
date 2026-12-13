@@ -12,7 +12,7 @@ import {
 } from "./normalize.js";
 
 const LINE = "+12025551234";
-const RAMON = "+12025559876";
+const GUARDIAN = "+15555550123";
 const RECEIVED_AT = new Date("2026-11-12T05:00:00.000Z");
 
 /** Linq's documented `message.received` example, version 2026-02-03. */
@@ -51,7 +51,7 @@ function receivedEnvelope(overrides?: {
       id: "89e3566e-1d13-49e5-a8ee-48490d5bfeb7",
       direction: overrides?.direction ?? "inbound",
       sender_handle: {
-        handle: overrides?.senderHandle ?? RAMON,
+        handle: overrides?.senderHandle ?? GUARDIAN,
         id: "e604375a-5913-483a-8278-c631e8f0ffda",
         is_me: overrides?.senderIsMe ?? false,
         joined_at: "2026-01-04T05:48:51.321469Z",
@@ -78,10 +78,10 @@ function polledMessage(overrides?: Record<string, unknown>): unknown {
     chat_id: "8f392755-6865-4b18-880a-227f9d8b458f",
     service: "iMessage",
     preferred_service: null,
-    from: RAMON,
+    from: GUARDIAN,
     from_handle: {
       id: "e604375a-5913-483a-8278-c631e8f0ffda",
-      handle: RAMON,
+      handle: GUARDIAN,
       service: "iMessage",
       joined_at: "2026-01-04T05:48:51.321469Z",
     },
@@ -119,7 +119,7 @@ describe("canonicalHandle", () => {
   });
 
   it("lowercases Apple ID emails", () => {
-    expect(canonicalHandle("Ramon@Example.com")).toBe("ramon@example.com");
+    expect(canonicalHandle("User@example.com")).toBe("user@example.com");
   });
 
   it("refuses shapes it cannot vouch for rather than guessing", () => {
@@ -171,7 +171,7 @@ describe("normalizeLinqInbound", () => {
       conversationExternalId: "8f392755-6865-4b18-880a-227f9d8b458f",
       externalMessageId: "89e3566e-1d13-49e5-a8ee-48490d5bfeb7",
     });
-    expect(event.actor).toEqual({ actorExternalId: RAMON });
+    expect(event.actor).toEqual({ actorExternalId: GUARDIAN });
     expect(event.source.chatType).toBe("imessage");
     expect(event.source.conversationType).toBe("dm");
   });
@@ -197,7 +197,12 @@ describe("normalizeLinqInbound", () => {
     const polled = fromPolledMessage(
       polledMessage({
         service: null,
-        from_handle: { id: "h", handle: RAMON, service: "SMS", joined_at: "x" },
+        from_handle: {
+          id: "h",
+          handle: GUARDIAN,
+          service: "SMS",
+          joined_at: "x",
+        },
       }),
     );
     expect(eventOf(normalizeLinqInbound(polled!)).source.chatType).toBe("sms");
@@ -287,7 +292,7 @@ describe("captured live delivery", () => {
     api_version: "v3",
     webhook_version: "2026-02-03",
     event_type: "message.received",
-    event_id: "74ae21ac-0000-4000-8000-000000000001",
+    event_id: "00000000-0000-4000-8000-000000000001",
     created_at: "2026-11-12T05:58:08.478796709Z",
     trace_id: "a9ae8992a17a95c27b318b4ee8ec73aa",
     partner_id: "00000000-0000-4000-8000-000000000002",
@@ -299,11 +304,11 @@ describe("captured live delivery", () => {
           status: "HEALTHY",
           updated_at: "2026-11-12T05:58:08.470575Z",
         },
-        id: "d76cfe6b-0000-4000-8000-000000000003",
+        id: "00000000-0000-4000-8000-000000000003",
         is_group: false,
         owner_handle: {
           handle: LINE,
-          id: "c029be0a-0000-4000-8000-000000000004",
+          id: "00000000-0000-4000-8000-000000000004",
           is_me: true,
           joined_at: "2026-11-12T05:58:08.39163Z",
           left_at: null,
@@ -318,7 +323,7 @@ describe("captured live delivery", () => {
       device_status: "first_contact",
       direction: "inbound",
       effect: null,
-      id: "97ffdc12-0000-4000-8000-000000000005",
+      id: "00000000-0000-4000-8000-000000000005",
       idempotency_key: null,
       parts: [
         {
@@ -335,8 +340,8 @@ describe("captured live delivery", () => {
       read_at: null,
       reply_to: null,
       sender_handle: {
-        handle: RAMON,
-        id: "098c55d0-0000-4000-8000-000000000006",
+        handle: GUARDIAN,
+        id: "00000000-0000-4000-8000-000000000006",
         is_me: false,
         joined_at: "2026-11-12T05:58:08.39163Z",
         left_at: null,
@@ -354,13 +359,13 @@ describe("captured live delivery", () => {
     if (!inbound || inbound === "ignored") throw new Error("not read");
     const result = normalizeLinqInbound(inbound, RECEIVED_AT);
     if (result.dropped) throw new Error(`dropped: ${result.reason}`);
-    expect(result.event.actor.actorExternalId).toBe(RAMON);
+    expect(result.event.actor.actorExternalId).toBe(GUARDIAN);
     expect(result.event.message.content).toBe("Hi");
     expect(result.event.message.conversationExternalId).toBe(
-      "d76cfe6b-0000-4000-8000-000000000003",
+      "00000000-0000-4000-8000-000000000003",
     );
     expect(result.event.message.externalMessageId).toBe(
-      "97ffdc12-0000-4000-8000-000000000005",
+      "00000000-0000-4000-8000-000000000005",
     );
     expect(result.event.source.chatType).toBe("imessage");
   });
