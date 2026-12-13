@@ -8,7 +8,7 @@ On modern Streamable HTTP connections, a server can pause a tool call and ask fo
 
 The existing question card shows the tool, the server's reason, and the labeled choices it offered. Google may offer one-time approval or persistent approval scoped to a tool, audience, resource, or owner. Selecting one sends that exact choice to Google; Vellum does not cache it or change its independent tool permission checks. A dismissal, timeout, chat reply, or abort never grants access.
 
-Approval cards require an interactive guardian turn in Vellum's web or desktop app. On text-only channels such as iMessage, the call stops without an approval and returns an instruction to retry in the app. The assistant does not move or replay the call across channels.
+Approval cards require a guardian turn that can answer one: an interactive turn in Vellum's web or desktop app, or a channel that receives guardian question cards (Telegram, Slack, iMessage). On a channel the prompt is the server's reason with numbered choices, delivered through the guardian-request pipeline; a tapped option, or a typed option number matched by the guardian reply router, is the only answer that grants. Free text is not an approval. Other channels and voice calls stop without an approval and return an instruction to retry in the app. The assistant does not move or replay the call across channels.
 
 ## Integrations — OAuth2 + Unified Messaging
 

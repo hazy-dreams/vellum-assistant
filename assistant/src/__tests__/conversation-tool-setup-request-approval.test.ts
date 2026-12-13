@@ -170,10 +170,39 @@ describe("ToolContext.requestMcpApproval", () => {
     expect(await promise).toBeUndefined();
   });
 
-  test("iMessage and non-interactive turns return a retry instruction without parking", async () => {
-    const imessage = await contextFor("imessage");
+  test("a channel with question cards parks the reason as the question", async () => {
+    const context = await contextFor("imessage");
+    const promise = context.requestMcpApproval!(request);
+    const parked = parkedRequest();
+    expect(parked.questionDetails?.entries[0]).toMatchObject({
+      question: request.reason,
+      options: request.options,
+    });
+    expect(
+      resolvePendingQuestion(parked.requestId, {
+        kind: "submit",
+        submissions: [
+          { questionId: "q1", kind: "option", optionId: "ALLOW_ONCE" },
+        ],
+      }).status,
+    ).toBe("resolved");
+    expect(await promise).toBe("ALLOW_ONCE");
+  });
+
+  test("a free-text answer on a channel is not an approval", async () => {
+    const context = await contextFor("imessage");
+    const promise = context.requestMcpApproval!(request);
+    resolvePendingQuestion(parkedRequest().requestId, {
+      kind: "submit",
+      submissions: [{ questionId: "q1", kind: "free_text", text: "yes" }],
+    });
+    expect(await promise).toBeUndefined();
+  });
+
+  test("channels without question cards and non-interactive turns return a retry instruction without parking", async () => {
+    const whatsapp = await contextFor("whatsapp");
     const background = await contextFor("vellum", "guardian", false);
-    for (const context of [imessage, background]) {
+    for (const context of [whatsapp, background]) {
       await expect(context.requestMcpApproval!(request)).rejects.toThrow(
         "Ask again in the Vellum app",
       );
