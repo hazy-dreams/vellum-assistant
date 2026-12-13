@@ -1,4 +1,9 @@
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  auth,
+  extractWWWAuthenticateParams,
+  type OAuthClientProvider,
+  UnauthorizedError,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   type CallToolResult,
@@ -28,9 +33,14 @@ export type FormElicitationHandler = (
 export interface StatelessMcpHttpClientOptions {
   endpoint: URL;
   clientInfo: Implementation;
-  getAccessToken?: () => Promise<string | undefined>;
+  authProvider?: OAuthClientProvider;
+  headers?: Record<string, string>;
   fetch?: typeof fetch;
 }
+
+const DiscoverResultSchema = ResultSchema.extend({
+  supportedVersions: z.array(z.string()),
+});
 
 const InputRequestSchema = z.object({
   method: z.literal("elicitation/create"),
@@ -63,6 +73,14 @@ export class StatelessMcpHttpClient {
 
   constructor(private readonly options: StatelessMcpHttpClientOptions) {
     this.fetch = options.fetch ?? fetch;
+  }
+
+  async discover(
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof DiscoverResultSchema>> {
+    return DiscoverResultSchema.parse(
+      complete(await this.request("server/discover", {}, { signal })),
+    );
   }
 
   async listTools(signal?: AbortSignal): Promise<Tool[]> {
@@ -126,21 +144,23 @@ export class StatelessMcpHttpClient {
     {
       signal,
       elicitation = false,
-    }: { signal?: AbortSignal; elicitation?: boolean },
+      refreshed = false,
+    }: { signal?: AbortSignal; elicitation?: boolean; refreshed?: boolean },
   ): Promise<Record<string, unknown>> {
+    const { authProvider } = this.options;
     const id = crypto.randomUUID();
+    // Configured headers override the token, as in the SDK's transports.
+    const token = (await authProvider?.tokens())?.access_token;
     const headers = new Headers({
-      Accept: "application/json, text/event-stream",
-      "Content-Type": "application/json",
-      "MCP-Protocol-Version": STATELESS_PROTOCOL_VERSION,
-      "Mcp-Method": method,
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...this.options.headers,
     });
+    headers.set("Accept", "application/json, text/event-stream");
+    headers.set("Content-Type", "application/json");
+    headers.set("MCP-Protocol-Version", STATELESS_PROTOCOL_VERSION);
+    headers.set("Mcp-Method", method);
     if (method === "tools/call") {
       headers.set("Mcp-Name", String(params.name));
-    }
-    const token = await this.options.getAccessToken?.();
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`);
     }
 
     const response = await this.fetch(this.options.endpoint, {
@@ -166,7 +186,25 @@ export class StatelessMcpHttpClient {
     });
     if (response.status === 401) {
       await response.body?.cancel();
-      throw new UnauthorizedError();
+      if (!authProvider || refreshed) {
+        throw new UnauthorizedError();
+      }
+      const { resourceMetadataUrl, scope } =
+        extractWWWAuthenticateParams(response);
+      const outcome = await auth(authProvider, {
+        serverUrl: this.options.endpoint,
+        resourceMetadataUrl,
+        scope,
+        fetchFn: this.fetch,
+      });
+      if (outcome !== "AUTHORIZED") {
+        throw new UnauthorizedError();
+      }
+      return this.request(method, params, {
+        signal,
+        elicitation,
+        refreshed: true,
+      });
     }
 
     const reply = JSONRPCResponseSchema.parse(

@@ -40,9 +40,10 @@ class FakeStreamableHTTPError extends Error {
   }
 }
 
+/** Refused immediately, so the server/discover probe falls back at once. */
 const httpTransport = {
   type: "streamable-http" as const,
-  url: "https://example.com/mcp",
+  url: "http://127.0.0.1:1/mcp",
 };
 
 describe("McpClient auth error detection", () => {
@@ -143,7 +144,7 @@ describe("McpClient connection lifecycle", () => {
 
     const connecting = client.connect(httpTransport);
     while (!finishConnect) {
-      await Promise.resolve();
+      await Bun.sleep(1);
     }
     (client as any).client.onclose();
     finishConnect!();

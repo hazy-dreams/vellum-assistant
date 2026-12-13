@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
 import type {
   McpServerSource,
@@ -17,10 +17,16 @@ import {
 } from "./credential-target.js";
 import { getMcpHeaders } from "./mcp-header-store.js";
 import { hasMcpOAuthTokens, McpOAuthProvider } from "./mcp-oauth-provider.js";
+import {
+  STATELESS_PROTOCOL_VERSION,
+  StatelessMcpHttpClient,
+} from "./stateless-http-client.js";
 
 const log = getLogger("mcp-client");
 
 const CONNECT_TIMEOUT_MS = 30_000;
+
+const CLIENT_INFO = { name: "vellum-assistant", version: "1.0.0" };
 
 /**
  * Behavioral hints a server may attach to a tool (MCP `ToolAnnotations`).
@@ -56,6 +62,8 @@ export class McpClient {
     | SSEClientTransport
     | StreamableHTTPClientTransport
     | null = null;
+  /** Set while connected to a server that speaks MCP 2026-07-28. */
+  private stateless: StatelessMcpHttpClient | null = null;
   private connected = false;
   private oauthProvider: McpOAuthProvider | null = null;
   private _lastError: Error | null = null;
@@ -81,10 +89,7 @@ export class McpClient {
         : sourceOrConfig.source;
     this.serverConfig =
       typeof sourceOrConfig === "string" ? null : sourceOrConfig;
-    this.client = new Client({
-      name: "vellum-assistant",
-      version: "1.0.0",
-    });
+    this.client = new Client(CLIENT_INFO);
 
     // Prevent SDK-internal transport errors (e.g. SSE reconnection auth
     // failures) from surfacing as unhandled rejections that crash the daemon
@@ -145,22 +150,36 @@ export class McpClient {
     }
 
     log.info({ serverId: this.serverId }, "Connecting to MCP server");
+    const deadline = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
+    this.stateless =
+      effectiveConfig.type === "streamable-http"
+        ? await this.discoverStateless(effectiveConfig, deadline)
+        : null;
+    if (this.stateless) {
+      this.connected = true;
+      log.info(
+        { serverId: this.serverId },
+        `MCP client connected (protocol ${STATELESS_PROTOCOL_VERSION})`,
+      );
+      return;
+    }
     this.transport = this.createTransport(effectiveConfig);
 
     try {
       await Promise.race([
         this.client.connect(this.transport),
-        new Promise<never>((_, reject) =>
-          setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `MCP server "${this.serverId}" connection timed out after ${CONNECT_TIMEOUT_MS}ms`,
-                ),
+        new Promise<never>((_, reject) => {
+          const timedOut = () =>
+            reject(
+              new Error(
+                `MCP server "${this.serverId}" connection timed out after ${CONNECT_TIMEOUT_MS}ms`,
               ),
-            CONNECT_TIMEOUT_MS,
-          ),
-        ),
+            );
+          if (deadline.aborted) {
+            timedOut();
+          }
+          deadline.addEventListener("abort", timedOut, { once: true });
+        }),
       ]);
     } catch (err) {
       try {
@@ -201,6 +220,36 @@ export class McpClient {
     log.info({ serverId: this.serverId }, "MCP client connected");
   }
 
+  /**
+   * Returns a client for the server when it speaks MCP 2026-07-28, or null
+   * when it should be reached through the `initialize` handshake. Per the
+   * 2026-07-28 Streamable HTTP binding, any answer other than a discover
+   * result naming that version selects the handshake.
+   */
+  private async discoverStateless(
+    config: Extract<McpTransport, { type: "streamable-http" }>,
+    signal: AbortSignal,
+  ): Promise<StatelessMcpHttpClient | null> {
+    const client = new StatelessMcpHttpClient({
+      endpoint: new URL(config.url),
+      clientInfo: CLIENT_INFO,
+      authProvider: this.oauthProvider ?? undefined,
+      headers: config.headers,
+    });
+    try {
+      const { supportedVersions } = await client.discover(signal);
+      return supportedVersions.includes(STATELESS_PROTOCOL_VERSION)
+        ? client
+        : null;
+    } catch (err) {
+      log.debug(
+        { serverId: this.serverId, err },
+        "server/discover failed, using the initialize handshake",
+      );
+      return null;
+    }
+  }
+
   private resolveCredentialTarget(
     transport: McpTransport,
   ): ReturnType<typeof resolveMcpOAuthCredentialTarget> {
@@ -223,6 +272,13 @@ export class McpClient {
       throw new Error(`MCP client "${this.serverId}" is not connected`);
     }
 
+    if (this.stateless) {
+      const tools = await this.stateless.listTools(
+        AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+      );
+      return tools.map(toToolInfo);
+    }
+
     const result = await Promise.race([
       this.client.listTools(),
       new Promise<never>((_, reject) =>
@@ -237,12 +293,7 @@ export class McpClient {
         ),
       ),
     ]);
-    return result.tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? "",
-      inputSchema: tool.inputSchema,
-      annotations: tool.annotations,
-    }));
+    return result.tools.map(toToolInfo);
   }
 
   async callTool(
@@ -254,11 +305,13 @@ export class McpClient {
       throw new Error(`MCP client "${this.serverId}" is not connected`);
     }
 
-    const result = await this.client.callTool(
-      { name, arguments: args },
-      undefined,
-      signal ? { signal } : undefined,
-    );
+    const result = this.stateless
+      ? await this.stateless.callTool(name, args, { signal })
+      : await this.client.callTool(
+          { name, arguments: args },
+          undefined,
+          signal ? { signal } : undefined,
+        );
     const isError = result.isError === true;
 
     // Handle structuredContent if present
@@ -342,6 +395,15 @@ export class McpClient {
         });
     }
   }
+}
+
+function toToolInfo(tool: Tool): McpToolInfo {
+  return {
+    name: tool.name,
+    description: tool.description ?? "",
+    inputSchema: tool.inputSchema,
+    annotations: tool.annotations,
+  };
 }
 
 /**

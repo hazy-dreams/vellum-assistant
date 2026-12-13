@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  type OAuthClientProvider,
+  UnauthorizedError,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 
@@ -8,6 +11,7 @@ import { BackendError } from "../../util/errors.js";
 import {
   STATELESS_PROTOCOL_VERSION,
   StatelessMcpHttpClient,
+  type StatelessMcpHttpClientOptions,
 } from "../stateless-http-client.js";
 
 const ENDPOINT = "https://mcp.example/mcp/v1";
@@ -35,12 +39,74 @@ function result(sent: Sent, value: Record<string, unknown>): Response {
   return json({ jsonrpc: "2.0", id: sent.body.id, result: value });
 }
 
+const AUTH_SERVER = "https://auth.example";
+
+/** Serves the discovery and token endpoints the SDK's auth() refresh uses. */
+function oauthServer(url: string, init?: RequestInit): Response {
+  if (
+    url.startsWith("https://mcp.example/.well-known/oauth-protected-resource")
+  ) {
+    return json({ resource: ENDPOINT, authorization_servers: [AUTH_SERVER] });
+  }
+  if (url.startsWith(`${AUTH_SERVER}/.well-known/oauth-authorization-server`)) {
+    return json({
+      issuer: AUTH_SERVER,
+      authorization_endpoint: `${AUTH_SERVER}/authorize`,
+      token_endpoint: `${AUTH_SERVER}/token`,
+      response_types_supported: ["code"],
+    });
+  }
+  if (url === `${AUTH_SERVER}/token`) {
+    const form = new URLSearchParams(String(init?.body));
+    return form.get("refresh_token") === "refresh-1"
+      ? json({ access_token: "token-2", token_type: "Bearer" })
+      : json({ error: "invalid_grant" }, 400);
+  }
+  return new Response(null, { status: 404 });
+}
+
+function provider(accessToken: string) {
+  let tokens = {
+    access_token: accessToken,
+    token_type: "Bearer",
+    refresh_token: "refresh-1",
+  };
+  const redirects: URL[] = [];
+  const authProvider: OAuthClientProvider = {
+    redirectUrl: "http://localhost/callback",
+    clientMetadata: { redirect_uris: ["http://localhost/callback"] },
+    clientInformation: () => ({ client_id: "client-1" }),
+    tokens: () => tokens,
+    saveTokens: (next) => {
+      tokens = { ...tokens, ...next };
+    },
+    redirectToAuthorization: (url) => {
+      redirects.push(url);
+    },
+    saveCodeVerifier: () => {},
+    codeVerifier: () => "verifier",
+  };
+  return { authProvider, redirects };
+}
+
+function unauthorized(): Response {
+  return new Response(null, {
+    status: 401,
+    headers: {
+      "www-authenticate": `Bearer resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp/v1"`,
+    },
+  });
+}
+
 function harness(
   replies: Reply[],
-  getAccessToken?: () => Promise<string | undefined>,
+  options: Partial<StatelessMcpHttpClientOptions> = {},
 ) {
   const sent: Sent[] = [];
-  const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url) !== ENDPOINT) {
+      return oauthServer(String(url), init);
+    }
     const entry: Sent = {
       headers: new Headers(init?.headers),
       body: JSON.parse(String(init?.body)),
@@ -55,8 +121,8 @@ function harness(
   const client = new StatelessMcpHttpClient({
     endpoint: new URL(ENDPOINT),
     clientInfo: CLIENT_INFO,
-    getAccessToken,
     fetch: fetcher,
+    ...options,
   });
   return { client, sent };
 }
@@ -97,15 +163,98 @@ describe("request metadata", () => {
     expect(sent[0].headers.get("mcp-name")).toBe("list_labels");
   });
 
-  test("sends the bearer token when one is available", async () => {
-    const { client, sent } = harness(
-      [(s) => result(s, { tools: [] })],
-      async () => "token-1",
-    );
+  test("sends the provider's access token and the configured headers", async () => {
+    const { client, sent } = harness([(s) => result(s, { tools: [] })], {
+      authProvider: provider("token-1").authProvider,
+      headers: { "X-Api-Key": "key-1" },
+    });
 
     await client.listTools();
 
     expect(sent[0].headers.get("authorization")).toBe("Bearer token-1");
+    expect(sent[0].headers.get("x-api-key")).toBe("key-1");
+  });
+
+  test("a configured Authorization header overrides the token", async () => {
+    const { client, sent } = harness([(s) => result(s, { tools: [] })], {
+      authProvider: provider("token-1").authProvider,
+      headers: { Authorization: "Bearer configured" },
+    });
+
+    await client.listTools();
+
+    expect(sent[0].headers.get("authorization")).toBe("Bearer configured");
+  });
+
+  test("keeps protocol headers authoritative over configured ones", async () => {
+    const { client, sent } = harness([(s) => result(s, { tools: [] })], {
+      headers: { "Mcp-Method": "tools/call" },
+    });
+
+    await client.listTools();
+
+    expect(sent[0].headers.get("mcp-method")).toBe("tools/list");
+  });
+
+  test("discover reports the versions the server supports", async () => {
+    const { client, sent } = harness([
+      (s) =>
+        result(s, {
+          resultType: "complete",
+          supportedVersions: ["2025-11-25", STATELESS_PROTOCOL_VERSION],
+          capabilities: { tools: {} },
+        }),
+    ]);
+
+    const discovered = await client.discover();
+
+    expect(discovered.supportedVersions).toEqual([
+      "2025-11-25",
+      STATELESS_PROTOCOL_VERSION,
+    ]);
+    expect(sent[0].body.method).toBe("server/discover");
+    expect(sent[0].headers.get("mcp-method")).toBe("server/discover");
+  });
+});
+
+describe("authorization", () => {
+  test("refreshes the token on 401 and retries once", async () => {
+    const { authProvider } = provider("token-1");
+    const { client, sent } = harness(
+      [() => unauthorized(), (s) => result(s, { tools: [TOOL] })],
+      { authProvider },
+    );
+
+    const tools = await client.listTools();
+
+    expect(tools.map((tool) => tool.name)).toEqual([TOOL.name]);
+    expect(sent.map((s) => s.headers.get("authorization"))).toEqual([
+      "Bearer token-1",
+      "Bearer token-2",
+    ]);
+  });
+
+  test("stops after one refresh when the server keeps answering 401", async () => {
+    const { client, sent } = harness(
+      [() => unauthorized(), () => unauthorized()],
+      { authProvider: provider("token-1").authProvider },
+    );
+
+    await expect(client.listTools()).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(sent).toHaveLength(2);
+  });
+
+  test("raises UnauthorizedError when the refresh needs a new sign-in", async () => {
+    const { authProvider, redirects } = provider("token-1");
+    authProvider.tokens = () => ({
+      access_token: "token-1",
+      token_type: "Bearer",
+    });
+    const { client, sent } = harness([() => unauthorized()], { authProvider });
+
+    await expect(client.listTools()).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(sent).toHaveLength(1);
+    expect(redirects).toHaveLength(1);
   });
 });
 
