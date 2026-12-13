@@ -226,22 +226,46 @@ describe("resolveModelFirstOptions", () => {
 describe("the ChatGPT subscription as a candidate", () => {
   const CODEX_MODEL = "GPT-5.6 Luna";
   const NON_CODEX_MODEL = "GPT-5.4 Nano";
+  const listed = {
+    chatgptModels: [{ id: "gpt-5.6-luna", displayName: CODEX_MODEL }],
+  };
 
-  test("is offered for a Codex-eligible model and nothing else", () => {
-    const codex = optionFor([], CODEX_MODEL);
+  test("is offered for a model the subscription lists and nothing else", () => {
+    const codex = optionFor([], CODEX_MODEL, listed);
     expect(providersOf(codex.candidates)).toContain("chatgpt");
 
-    const other = optionFor([], NON_CODEX_MODEL);
+    const other = optionFor([], NON_CODEX_MODEL, listed);
     expect(providersOf(other.candidates)).not.toContain("chatgpt");
   });
 
+  test("offers nothing until the subscription lists its models", () => {
+    expect(
+      resolveModelFirstOptions(input([])).some((option) =>
+        providersOf(option.candidates).includes("chatgpt"),
+      ),
+    ).toBe(false);
+  });
+
+  test("offers a listed model the built-in catalog does not know", () => {
+    const option = optionFor([], "GPT Future", {
+      chatgptModels: [{ id: "gpt-future", displayName: "GPT Future" }],
+    });
+    expect(option.candidates).toHaveLength(1);
+    expect(option.candidates[0]).toMatchObject({
+      provider: "chatgpt",
+      modelId: "gpt-future",
+    });
+  });
+
   test("sits next to the API-key route it shares models with", () => {
-    const providers = providersOf(optionFor([], CODEX_MODEL).candidates);
+    const providers = providersOf(
+      optionFor([], CODEX_MODEL, listed).candidates,
+    );
     expect(providers.indexOf("chatgpt")).toBe(providers.indexOf("openai") + 1);
   });
 
   test("is signed into rather than keyed while unconnected", () => {
-    const chatgpt = optionFor([], CODEX_MODEL).candidates.find(
+    const chatgpt = optionFor([], CODEX_MODEL, listed).candidates.find(
       (candidate) => candidate.provider === "chatgpt",
     );
     expect(chatgpt?.setup).toBe("sign-in");
@@ -260,6 +284,7 @@ describe("the ChatGPT subscription as a candidate", () => {
         }),
       ],
       CODEX_MODEL,
+      listed,
     );
     // Identity rows never expand into per-connection entries: dispatch
     // resolves the canonical subscription row per request.

@@ -5,7 +5,7 @@ import type { HealthzGetResponse } from "@/generated/daemon/types.gen";
 import { useIsOrgReady } from "@/hooks/use-is-org-ready";
 import { useResolvedAssistantsStore } from "@/stores/resolved-assistants-store";
 
-type AssistantCapability = keyof NonNullable<
+export type AssistantCapability = keyof NonNullable<
   HealthzGetResponse["capabilities"]
 >;
 

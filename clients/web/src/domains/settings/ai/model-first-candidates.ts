@@ -98,6 +98,8 @@ export interface ModelFirstInput {
   readonly connections: readonly ProviderConnection[];
   readonly claudeModels?: readonly ClaudeModelOption[];
   readonly selectedClaudeModel?: ClaudeModelOption;
+  readonly chatgptModels?: readonly ClaudeModelOption[];
+  readonly selectedChatgptModel?: ClaudeModelOption;
   /** Whether Vellum-hosted GPU catalog entries are visible. */
   readonly hostedInference: boolean;
   readonly activeAssistantIsSelfHosted: boolean;
@@ -305,10 +307,15 @@ export function resolveModelFirstOptions(
             input.claudeModels ?? [],
             input.selectedClaudeModel,
           )
-        : getTextGenerationModelsForProvider(
-            kind,
-            catalogEnabledFlags({ hostedInference: input.hostedInference }),
-          );
+        : kind === CHATGPT_CONNECTION_PROVIDER
+          ? claudeModelOptions(
+              input.chatgptModels ?? [],
+              input.selectedChatgptModel,
+            )
+          : getTextGenerationModelsForProvider(
+              kind,
+              catalogEnabledFlags({ hostedInference: input.hostedInference }),
+            );
     if (models.length === 0) {
       continue;
     }

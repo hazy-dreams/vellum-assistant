@@ -37,7 +37,8 @@ import { useActiveAssistantIsSelfHosted } from "@/hooks/use-platform-gate";
 import { useTranslation, type TFunction } from "@/i18n";
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
 
-import { ClaudeModelDiscoveryStatus } from "./claude-model-discovery-status";
+import { findClaudeModel } from "./claude-model-options";
+import { SubscriptionModelDiscoveryStatus } from "./subscription-model-discovery-status";
 
 /**
  * Sentinel for the Model list's sticky escape hatch. Namespaced so it can
@@ -149,6 +150,11 @@ export function ProfileCreateModelFirst({
         editor.provider === CLAUDE_AGENT_SDK_PROVIDER && editor.model
           ? { id: editor.model, displayName: editor.model }
           : undefined,
+      chatgptModels: editor.chatgptModels.models,
+      selectedChatgptModel:
+        editor.provider === CHATGPT_CONNECTION_PROVIDER && editor.model
+          ? { id: editor.model, displayName: editor.model }
+          : undefined,
       hostedInference,
       activeAssistantIsSelfHosted,
       labelFor: (provider) => PROVIDER_DISPLAY_NAMES[provider] ?? provider,
@@ -157,6 +163,7 @@ export function ProfileCreateModelFirst({
     [
       editor.effectiveConnections,
       editor.claudeModels.models,
+      editor.chatgptModels.models,
       editor.provider,
       editor.model,
       hostedInference,
@@ -555,10 +562,21 @@ export function ProfileCreateModelFirst({
         )}
       </div>
 
-      <ClaudeModelDiscoveryStatus
+      <SubscriptionModelDiscoveryStatus
         discovery={editor.claudeModels}
+        copy="claudeModelDiscovery"
         selectedModel={
           editor.provider === CLAUDE_AGENT_SDK_PROVIDER
+            ? editor.model
+            : undefined
+        }
+        isListed={(models, id) => findClaudeModel(models, id) !== undefined}
+      />
+      <SubscriptionModelDiscoveryStatus
+        discovery={editor.chatgptModels}
+        copy="chatgptModelDiscovery"
+        selectedModel={
+          editor.provider === CHATGPT_CONNECTION_PROVIDER
             ? editor.model
             : undefined
         }

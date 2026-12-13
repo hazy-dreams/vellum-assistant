@@ -387,6 +387,7 @@ export function ProfileEditorFields({
       ) : (
         <ProfileEditorProviderSection
           claudeModels={editor.claudeModels}
+          chatgptModels={editor.chatgptModels}
           provider={editor.provider}
           model={editor.model}
           providerConnection={editor.providerConnection}
@@ -470,6 +471,7 @@ export function ProfileEditorFields({
 
       <ProfileEditorProviderSection
         claudeModels={editor.claudeModels}
+        chatgptModels={editor.chatgptModels}
         provider={editor.provider}
         model={editor.model}
         providerConnection={editor.providerConnection}

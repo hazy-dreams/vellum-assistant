@@ -72,6 +72,10 @@ import {
   useClaudeModels,
   type ClaudeModelDiscovery,
 } from "./use-claude-models";
+import {
+  type ChatgptModelDiscovery,
+  useChatgptModels,
+} from "./use-chatgpt-models";
 import { useModelFirstProfileCreate } from "./use-model-first-profile-create-flag";
 
 type SelectedProfileModel = Pick<
@@ -171,6 +175,7 @@ export interface ProfileEditor {
   visibility: ProfileParamVisibility;
   selectedModel: SelectedProfileModel | null;
   claudeModels: ClaudeModelDiscovery;
+  chatgptModels: ChatgptModelDiscovery;
   effortOptions: readonly EffortSelection[] | undefined;
   defaultMaxOutputTokens: number | undefined;
   defaultContextWindowMaxInputTokens: number | undefined;
@@ -388,6 +393,15 @@ export function useProfileEditor({
         activeAssistantIsSelfHosted &&
         effectiveConnections.some(
           (connection) => connection.provider === CLAUDE_AGENT_SDK_PROVIDER,
+        )),
+  );
+  const chatgptModels = useChatgptModels(
+    assistantId,
+    provider === CHATGPT_CONNECTION_PROVIDER ||
+      (effectiveMode === "create" &&
+        modelFirstCreate &&
+        effectiveConnections.some(
+          (connection) => connection.provider === CHATGPT_CONNECTION_PROVIDER,
         )),
   );
   const selectedClaudeModel = findClaudeModel(claudeModels.models, nativeModel);
@@ -643,7 +657,10 @@ export function useProfileEditor({
       const { name, key: derivedKey } = deriveProfileDefaults(
         (provider === CLAUDE_AGENT_SDK_PROVIDER
           ? findClaudeModel(claudeModels.models, newModel)?.displayName
-          : undefined) ??
+          : provider === CHATGPT_CONNECTION_PROVIDER
+            ? chatgptModels.models.find((entry) => entry.id === newModel)
+                ?.displayName
+            : undefined) ??
           resolveModelDisplayName(
             provider || undefined,
             newModel,
@@ -1036,6 +1053,7 @@ export function useProfileEditor({
     visibility,
     selectedModel,
     claudeModels,
+    chatgptModels,
     effortOptions,
     defaultMaxOutputTokens,
     defaultContextWindowMaxInputTokens,

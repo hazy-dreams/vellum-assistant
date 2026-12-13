@@ -2451,6 +2451,19 @@
     "rowMeta": "Suscripción de Claude · Sesión local de Claude Code",
     "retry": "Intentar de nuevo"
   },
+  "chatgptModelDiscovery": {
+    "loading": "Cargando modelos de tu suscripción a ChatGPT…",
+    "ready": "Modelos que ofrece tu suscripción a ChatGPT.",
+    "empty": "ChatGPT no devolvió modelos disponibles. Comprueba la sesión de tu suscripción y actualiza.",
+    "stale": "Se muestran modelos obtenidos anteriormente. Actualiza para comprobar su disponibilidad.",
+    "loadFailed": "No se pudieron obtener los modelos de ChatGPT. Comprueba la sesión de tu suscripción y vuelve a intentarlo.",
+    "supportFailed": "No se pudo comprobar si el asistente admite la búsqueda de modelos de ChatGPT. Vuelve a intentarlo.",
+    "updateRequired": "Actualiza este asistente para ver los modelos de la suscripción a ChatGPT.",
+    "updatedAt": "Última consulta: {time}",
+    "selectionUnavailable": "El modelo guardado {model} no aparece en la lista. Se conserva tu selección.",
+    "refresh": "Actualizar modelos de ChatGPT",
+    "retry": "Reintentar modelos de ChatGPT"
+  },
   "claudeModelDiscovery": {
     "loading": "Cargando modelos de Claude Code local…",
     "ready": "Modelos encontrados en Claude Code local.",
