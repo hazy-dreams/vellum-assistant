@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   isMachOHeader,
+  renderAppUpdateConfig,
   renderUpdateInfo,
   signingOrder,
 } from "./release-artifacts";
@@ -20,6 +24,36 @@ const { parseUpdateInfo } =
       files: { url: string; sha512: string; size: number }[];
     };
   };
+
+const { AppUpdater } = require("electron-updater/out/AppUpdater") as {
+  AppUpdater: new (
+    options: null,
+    app: Record<string, unknown>,
+  ) => {
+    updateConfigPath: string;
+    logger: unknown;
+    getOrCreateDownloadHelper(): Promise<{ cacheDir: string }>;
+  };
+};
+
+/** electron-updater's real download setup, with a stand-in for Electron's app. */
+async function downloadCacheDir(configPath: string): Promise<string> {
+  const updater = new AppUpdater(null, {
+    version: "1.0.1",
+    name: "Vellum",
+    isPackaged: true,
+    appUpdateConfigPath: configPath,
+    userDataPath: tmpdir(),
+    baseCachePath: "/cache",
+    whenReady: () => Promise.resolve(),
+    quit: () => {},
+    relaunch: () => {},
+    onQuit: () => {},
+  });
+  updater.logger = null;
+  updater.updateConfigPath = configPath;
+  return (await updater.getOrCreateDownloadHelper()).cacheDir;
+}
 
 describe("release artifacts", () => {
   test("recognizes Mach-O and universal headers only", () => {
@@ -83,5 +117,23 @@ describe("release artifacts", () => {
     expect(parsed.files).toEqual([
       { url: "Vellum-1.0.1-arm64-mac.zip", sha512: "abc=", size: 42 },
     ]);
+  });
+  test("electron-updater's download setup reads the generated app-update.yml", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "app-update-"));
+    try {
+      const config = path.join(dir, "app-update.yml");
+      // Without the file, as pack's --dir build leaves it, downloads can't start.
+      await expect(downloadCacheDir(config)).rejects.toThrow("ENOENT");
+      writeFileSync(
+        config,
+        renderAppUpdateConfig({
+          feedUrl: "https://example.com/releases/latest/download/",
+          productName: "Vellum",
+        }),
+      );
+      expect(await downloadCacheDir(config)).toBe("/cache/vellum-updater");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

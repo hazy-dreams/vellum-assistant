@@ -113,7 +113,7 @@ A plain build never checks for updates. To ship updates to your own Macs, you ne
    (cd clients/macos && bun run pack && bun scripts/release-artifacts.ts)
    ```
 
-   `release-artifacts.ts` re-signs the app with your identity (keeping each part's entitlements), checks the result, and writes a zip plus `production-mac.yml` to `clients/macos/dist-release/`.
+   `release-artifacts.ts` checks the app was packed with the same feed, adds the updater's settings file, re-signs the app with your identity (keeping each part's entitlements), checks the result, and writes a zip plus `production-mac.yml` to `clients/macos/dist-release/`.
 
 3. **Publish** both files as assets of a new GitHub release and mark it latest. The release is public if your fork is, so check that the app contains nothing private first.
 

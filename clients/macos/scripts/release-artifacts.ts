@@ -1,6 +1,7 @@
 /**
  * Turn a packed app into self-update release files.
  *
+ *   VELLUM_UPDATE_FEED_URL=<same feed as pack> \
  *   VELLUM_MAC_SIGNING_IDENTITY=<sha1> [VELLUM_MAC_SIGNING_KEYCHAIN=<path>] \
  *     bun scripts/release-artifacts.ts [path/to/App.app]
  *
@@ -12,6 +13,11 @@
  * it is passed by hash, so it doesn't need to be trusted (electron-builder
  * only accepts trusted Apple certificate types, which is why signing happens
  * here instead of in the builder).
+ *
+ * electron-updater also reads `Contents/Resources/app-update.yml` before every
+ * download (for its cache folder name), even when the feed is set in code.
+ * electron-builder only writes that file for zip/dmg targets, and pack builds
+ * `--dir`, so it is written here, before signing seals the bundle.
  *
  * Writes `dist-release/<Product>-<version>-<arch>-mac.zip` and
  * `dist-release/<environment>-mac.yml`, the files electron-updater's generic
@@ -32,6 +38,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+
+import { resolveUpdateFeedUrl } from "./private-build-config";
 
 const MACHO_MAGICS = new Set([
   0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca,
@@ -64,6 +72,24 @@ export function renderUpdateInfo(info: {
     `path: ${info.file}`,
     `sha512: ${info.sha512}`,
     `releaseDate: '${info.releaseDate}'`,
+    "",
+  ].join("\n");
+}
+
+/** Same folder name electron-builder derives (`<name>-updater`). */
+export function updaterCacheDirName(productName: string): string {
+  return `${productName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-updater`;
+}
+
+/** `Contents/Resources/app-update.yml` for the generic provider. */
+export function renderAppUpdateConfig(info: {
+  feedUrl: string;
+  productName: string;
+}): string {
+  return [
+    "provider: generic",
+    `url: ${info.feedUrl}`,
+    `updaterCacheDirName: ${updaterCacheDirName(info.productName)}`,
     "",
   ].join("\n");
 }
@@ -132,6 +158,12 @@ function main(): void {
       "VELLUM_MAC_SIGNING_IDENTITY must be the SHA-1 hash of a code-signing identity (see FORKING.md).",
     );
   }
+  const feedUrl = resolveUpdateFeedUrl(process.env.VELLUM_UPDATE_FEED_URL);
+  if (!feedUrl) {
+    throw new Error(
+      "VELLUM_UPDATE_FEED_URL must be set to the feed the app was packed with.",
+    );
+  }
   const keychain = process.env.VELLUM_MAC_SIGNING_KEYCHAIN;
   const environment = process.env.VELLUM_ENVIRONMENT || "production";
   const root = path.resolve(import.meta.dir, "..");
@@ -147,6 +179,18 @@ function main(): void {
   if (!statSync(app).isDirectory() || !app.endsWith(".app")) {
     throw new Error(`not an app bundle: ${app}`);
   }
+
+  const product = path.basename(app, ".app");
+  const asar = readFileSync(path.join(app, "Contents/Resources/app.asar"));
+  if (!asar.includes(Buffer.from(JSON.stringify(feedUrl)))) {
+    throw new Error(
+      `${app} was not packed with VELLUM_UPDATE_FEED_URL=${feedUrl}; rerun pack with it.`,
+    );
+  }
+  writeFileSync(
+    path.join(app, "Contents/Resources/app-update.yml"),
+    renderAppUpdateConfig({ feedUrl, productName: product }),
+  );
 
   const sign = (target: string) =>
     execFileSync(
@@ -185,7 +229,6 @@ function main(): void {
     }
   }
 
-  const product = path.basename(app, ".app");
   const version = plistValue(app, "CFBundleShortVersionString");
   const arch = execFileSync(
     "lipo",
