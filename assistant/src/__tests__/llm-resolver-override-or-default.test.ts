@@ -9,6 +9,7 @@ import {
   selectWinningProfile,
 } from "../config/llm-resolver.js";
 import { LLMConfigBase, LLMSchema } from "../config/schemas/llm.js";
+import { getCatalogProviderForModel } from "../providers/model-catalog.js";
 
 const schemaBase = LLMConfigBase.parse({});
 
@@ -432,6 +433,40 @@ describe("composition", () => {
     expect(resolved.model).toBe("claude-haiku-4-5-20251001");
     expect(resolved.provider).toBe("anthropic");
     expect(resolved.provider_connection).toBeUndefined();
+  });
+
+  test("a model-only tweak on a chatgpt winner routes a Claude model to its catalog owner", () => {
+    const { provider_connection: _, ...rest } = completeCustom;
+    const llm = LLMSchema.parse({
+      profiles: { sub: { ...rest, provider: "chatgpt" } },
+      callSites: {
+        conversationSummarization: {
+          profile: "sub",
+          model: "claude-haiku-4-5-20251001",
+        },
+      },
+      ...anthropicDp,
+    });
+    const resolved = resolveCallSiteConfig("conversationSummarization", llm);
+    expect(resolved.model).toBe("claude-haiku-4-5-20251001");
+    expect(resolved.provider).not.toBe("chatgpt");
+    expect(resolved.provider).toBe(
+      getCatalogProviderForModel("claude-haiku-4-5-20251001") as string,
+    );
+  });
+
+  test("a model-only tweak on a chatgpt winner keeps chatgpt for OpenAI and uncataloged models", () => {
+    const { provider_connection: _, ...rest } = completeCustom;
+    for (const model of ["gpt-6-sol", "gpt-7-preview"]) {
+      const llm = LLMSchema.parse({
+        profiles: { sub: { ...rest, provider: "chatgpt" } },
+        callSites: { conversationSummarization: { profile: "sub", model } },
+        ...anthropicDp,
+      });
+      const resolved = resolveCallSiteConfig("conversationSummarization", llm);
+      expect(resolved.provider).toBe("chatgpt");
+      expect(resolved.model).toBe(model);
+    }
   });
 
   test("a provider-pinning tweak over the vellum default keeps the managed routing", () => {

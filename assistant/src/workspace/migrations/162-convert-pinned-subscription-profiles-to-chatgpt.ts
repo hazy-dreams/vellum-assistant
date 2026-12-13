@@ -15,11 +15,9 @@ const BARE_MODEL_ID = /^[\w.:-]{1,128}$/;
  * connection into the `chatgpt` routing identity.
  *
  * Both shapes dispatch through the same subscription row with an openai
- * upstream. Migration 133 converted this shape only for models in its
- * frozen Codex snapshot, so profiles on newer subscription models kept the
- * legacy pin, which the settings editor cannot match to any OpenAI
- * connection. Only `llm.profiles` entries carry a connection pin; call-site
- * fragments and `llm.defaultProvider` are left alone.
+ * upstream. Any bare model ID converts. Only `llm.profiles` entries carry a
+ * connection pin; call-site fragments and `llm.defaultProvider` are left
+ * alone.
  */
 export const convertPinnedSubscriptionProfilesToChatgptMigration: WorkspaceMigration =
   {

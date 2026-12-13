@@ -15,7 +15,7 @@ import {
 import {
   type LLMConfigBase,
   type ProfileEntry,
-  routingIdentityModelIssue,
+  routingIdentityServesModel,
 } from "./schemas/llm.js";
 
 /**
@@ -85,11 +85,11 @@ export function completeCustomProfile(
     profile.openrouter,
   );
 
-  // A routing-identity fill base serves any model its route can dispatch —
-  // identity + model is the complete shape, so no provider implication.
+  // Identity + model is the complete dispatch shape for a routing-identity
+  // fill base that serves the model, so no provider implication.
   const fillBaseServesModel = (model: string): boolean =>
     ROUTING_IDENTITY_PROVIDERS.has(dflt.provider)
-      ? routingIdentityModelIssue(dflt.provider, model) === null
+      ? routingIdentityServesModel(dflt.provider, model)
       : isModelInCatalog(dflt.provider, model);
   if (
     profile.model !== undefined &&
