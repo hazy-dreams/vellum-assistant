@@ -879,3 +879,87 @@ describe("ask_question copy is pinned to the question", () => {
     );
   });
 });
+
+describe("a parked question reaches the channel it was asked on", () => {
+  const askedOnTelegram = (overrides?: Record<string, unknown>) =>
+    makeSignal({
+      sourceChannel: "telegram",
+      contextPayload: {
+        requestId: "req-ask-1",
+        requestCode: "K7Q2XM",
+        requestKind: "pending_question",
+        questionText: "Send the reply to Alex?",
+        ...overrides,
+      },
+    });
+  const modelDecides = (input: Record<string, unknown>) => {
+    configuredProvider = { sendMessage: async () => ({ content: [] }) };
+    extractedToolUse = {
+      name: "record_notification_decision",
+      input: {
+        reasoningSummary: "LLM decision",
+        dedupeKey: "question-source-floor",
+        confidence: 0.9,
+        ...input,
+      },
+    };
+  };
+  const connected = ["vellum", "telegram", "slack"] as NotificationChannel[];
+
+  test("adds the source channel the model left out, with the question text", async () => {
+    modelDecides({
+      shouldNotify: true,
+      selectedChannels: ["vellum"],
+      renderedCopy: { vellum: { title: "Question", body: "A summary" } },
+    });
+    const decision = await evaluateSignal(askedOnTelegram(), connected);
+    expect(decision.selectedChannels).toEqual(["vellum", "telegram"]);
+    expect(decision.renderedCopy.telegram?.body).toBe(
+      "Send the reply to Alex?",
+    );
+  });
+
+  test("delivers a question the model suppressed", async () => {
+    modelDecides({
+      shouldNotify: false,
+      selectedChannels: [],
+      renderedCopy: {},
+    });
+    const decision = await evaluateSignal(askedOnTelegram(), connected);
+    expect(decision.shouldNotify).toBe(true);
+    expect(decision.selectedChannels).toEqual(["telegram"]);
+    expect(decision.renderedCopy.telegram?.body).toBe(
+      "Send the reply to Alex?",
+    );
+  });
+
+  test("leaves other request kinds and undeliverable sources to the model", async () => {
+    modelDecides({
+      shouldNotify: true,
+      selectedChannels: ["vellum"],
+      renderedCopy: { vellum: { title: "Q", body: "Allow host_bash?" } },
+    });
+    const grant = await evaluateSignal(
+      askedOnTelegram({
+        requestKind: "tool_grant_request",
+        toolName: "host_bash",
+      }),
+      connected,
+    );
+    expect(grant.selectedChannels).toEqual(["vellum"]);
+
+    const phone = await evaluateSignal(
+      makeSignal({
+        contextPayload: {
+          requestId: "req-call-1",
+          requestCode: "C4LL01",
+          requestKind: "pending_question",
+          questionText: "What is the gate code?",
+          callSessionId: "call-1",
+        },
+      }),
+      connected,
+    );
+    expect(phone.selectedChannels).toEqual(["vellum"]);
+  });
+});
