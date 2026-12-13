@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { inferenceModelsDiscoverchatgptPost } from "@/generated/daemon/sdk.gen";
 import type { ChatgptDiscoveredModel } from "@/generated/daemon/types.gen";
 import { useTranslation } from "@/i18n";
@@ -7,6 +9,17 @@ import {
   subscriptionModelsOptions,
   useSubscriptionModels,
 } from "./use-subscription-models";
+
+const ChatgptModelDiscoveryResponseSchema = z.object({
+  models: z.array(
+    z.object({
+      provider: z.literal("chatgpt"),
+      id: z.string(),
+      displayName: z.string(),
+    }),
+  ),
+  fetchedAt: z.string(),
+});
 
 export const chatgptModelsQueryKey = (assistantId: string) =>
   ["chatgpt-subscription-models", assistantId] as const;
@@ -21,7 +34,11 @@ export function chatgptModelsOptions(assistantId: string, refresh = false) {
         signal,
         throwOnError: true,
       });
-      return data;
+      const parsed = ChatgptModelDiscoveryResponseSchema.safeParse(data);
+      if (!parsed.success) {
+        throw new Error("Malformed ChatGPT model discovery response");
+      }
+      return parsed.data;
     },
   );
 }
