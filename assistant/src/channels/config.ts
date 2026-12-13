@@ -88,12 +88,11 @@ const CHANNEL_POLICIES = {
   },
   imessage: {
     notification: {
-      // The iMessage line is the home conversation. Background work reports
-      // to the assistant inside it and the assistant decides what is worth a
-      // text, so the notification pipeline never texts the guardian on its
-      // own. Replies to an inbound text route by `replyCallbackUrl` and do not
-      // read this flag.
-      deliveryEnabled: false,
+      // The pinned one-to-one chat with the guardian: notifications, and the
+      // guardian requests that need an answer, are texted there like on
+      // Telegram. Each delivered text is recorded in the chat's home
+      // conversation.
+      deliveryEnabled: true,
       conversationStrategy: "continue_existing_conversation",
     },
   },

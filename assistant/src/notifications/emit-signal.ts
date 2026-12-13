@@ -17,12 +17,14 @@ import {
   getGuardianDelivery,
   guardianForChannel,
 } from "../contacts/guardian-delivery-reader.js";
+import { enabledIMessageAddress } from "../messaging/providers/imessage/transport.js";
 import type { ConversationCreateType } from "../persistence/conversation-types.js";
 import { isPlatformClientConfigured } from "../platform/client.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { getLogger } from "../util/logger.js";
 import { withSqliteRetry } from "../util/sqlite-retry.js";
 import { DiscordAdapter } from "./adapters/discord.js";
+import { IMessageAdapter } from "./adapters/imessage.js";
 import { VellumAdapter } from "./adapters/macos.js";
 import { PlatformPushAdapter } from "./adapters/platform.js";
 import { SlackAdapter } from "./adapters/slack.js";
@@ -72,6 +74,7 @@ export function getBroadcaster(): NotificationBroadcaster {
       new TelegramAdapter(),
       new SlackAdapter(),
       new DiscordAdapter(),
+      new IMessageAdapter(),
       new PlatformPushAdapter(),
     ]);
 
@@ -151,6 +154,16 @@ export async function getConnectedChannels(): Promise<NotificationChannel[]> {
         // mirroring destination-resolver so we never mark connected what
         // can't be delivered.
         if (resolveChannelChatId(guardians, channel)) {
+          channels.push(channel);
+        }
+        break;
+      }
+      case "imessage": {
+        // The guardian binding outlives a disabled channel, so the chat must
+        // also be the one the enabled iMessage config pins, as the adapter
+        // requires at send time.
+        const chatId = resolveChannelChatId(guardians, channel);
+        if (chatId && enabledIMessageAddress(chatId)) {
           channels.push(channel);
         }
         break;

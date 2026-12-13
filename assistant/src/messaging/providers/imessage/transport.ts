@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 
@@ -29,42 +31,43 @@ export const imessageTransport: ChannelTransport = {
     const { chatId, text, idempotencyKey, attachments, approval, audience } =
       payload;
     const address = pinnedAddress(ctx, chatId);
-    if (
-      !text ||
-      !idempotencyKey ||
-      (attachments?.length ?? 0) > 0 ||
-      approval ||
-      audience
-    ) {
+    if (!text || (attachments?.length ?? 0) > 0 || approval || audience) {
       throw new ChannelDeliveryError(
         400,
-        "iMessage supports persisted text replies only",
+        "iMessage supports text replies only",
       );
     }
+    // Persisted replies carry a stable key so a resumed delivery sends each
+    // text once. One-shot sends (guardian router replies, notices) carry none
+    // and are never resent, so each gets a fresh key.
     const id = await sendLinqText(
       chatId,
       text,
-      idempotencyKey,
+      idempotencyKey ?? `oneshot:${randomUUID()}`,
       address.guardianHandle,
     );
     return { ok: true, ts: id, messageIds: [id] };
   },
 };
 
-/** The enabled iMessage config, when the callback addresses its pinned chat. */
-function pinnedAddress(ctx: CallbackContext, chatId: string) {
+/** The enabled iMessage config, when it pins this chat. */
+export function enabledIMessageAddress(chatId: string) {
   const address = EnabledIMessageConfigSchema.safeParse(
     loadRawConfig().imessage,
   );
-  if (
-    !address.success ||
-    address.data.chatId !== chatId ||
-    ctx.params.chatId !== chatId
-  ) {
+  return address.success && address.data.chatId === chatId
+    ? address.data
+    : undefined;
+}
+
+/** The enabled iMessage config, when the callback addresses its pinned chat. */
+function pinnedAddress(ctx: CallbackContext, chatId: string) {
+  const address = enabledIMessageAddress(chatId);
+  if (!address || ctx.params.chatId !== chatId) {
     throw new ChannelDeliveryError(
       403,
       "iMessage callback does not match its chat",
     );
   }
-  return address.data;
+  return address;
 }

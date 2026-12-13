@@ -98,13 +98,47 @@ test("dispatches one pinned iMessage bubble and returns the acknowledgement", as
   });
 });
 
-test("fails locally for a mismatched pin, no key, or a disabled channel", async () => {
+test("sends a one-shot text without a key under a fresh key each time", async () => {
+  for (const id of ["m1", "m2"]) {
+    fetchSpy.mockImplementationOnce(
+      fakeFetch(async () =>
+        Response.json({
+          chat_id: chatId,
+          message: { id, service: "iMessage" },
+        }),
+      ),
+    );
+  }
+  const oneShot = { chatId, text: "Which request? Reply with its code." };
+  await expect(deliverDirect(callback, oneShot)).resolves.toMatchObject({
+    ok: true,
+    ts: "m1",
+  });
+  await expect(deliverDirect(callback, oneShot)).resolves.toMatchObject({
+    ok: true,
+    ts: "m2",
+  });
+  const keys = fetchSpy.mock.calls.map(
+    ([, init]) => JSON.parse(String(init?.body)).message.idempotency_key,
+  );
+  expect(keys[0]).toStartWith("oneshot:");
+  expect(keys[1]).toStartWith("oneshot:");
+  expect(keys[0]).not.toBe(keys[1]);
+});
+
+test("fails locally for a mismatched pin, a non-text payload, or a disabled channel", async () => {
   await expect(
     deliverDirect("/deliver/imessage?chatId=wrong", payload),
   ).rejects.toThrow("does not match");
-  await expect(
-    deliverDirect(callback, { ...payload, idempotencyKey: undefined }),
-  ).rejects.toThrow("persisted text");
+  for (const unsupported of [
+    { ...payload, text: "" },
+    { ...payload, approval: { requestId: "r", actions: [] } },
+    { ...payload, audience: { kind: "oneReader", userId: "u" } },
+  ]) {
+    await expect(
+      deliverDirect(callback, unsupported as typeof payload),
+    ).rejects.toThrow("text replies only");
+  }
   configure(false);
   await expect(deliverDirect(callback, payload)).rejects.toThrow(
     "does not match",
