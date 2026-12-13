@@ -149,6 +149,12 @@ export class McpClient {
     }
 
     log.info({ serverId: this.serverId }, "Connecting to MCP server");
+    // Streamable HTTP servers are probed with `server/discover` and spoken to
+    // over MCP 2026-07-28 when they support it, falling back to the
+    // `initialize` handshake. Other transports use the handshake directly.
+    this.client.setVersionNegotiation(
+      effectiveConfig.type === "streamable-http" ? { mode: "auto" } : undefined,
+    );
     this.transport = this.createTransport(effectiveConfig);
 
     try {

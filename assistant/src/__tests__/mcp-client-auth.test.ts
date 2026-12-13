@@ -50,6 +50,7 @@ describe("McpClient auth error detection", () => {
         throw error;
       },
       close: async () => {},
+      setVersionNegotiation: () => {},
     };
     return client;
   }
@@ -95,6 +96,7 @@ describe("McpClient auth error detection", () => {
         throw new Error("unauthorized request");
       },
       close: async () => {},
+      setVersionNegotiation: () => {},
     };
 
     await client.connect(httpTransport);
@@ -112,10 +114,39 @@ describe("McpClient auth error detection", () => {
         );
       },
       close: async () => {},
+      setVersionNegotiation: () => {},
     };
 
     await client.connect(httpTransport);
     expect(client.isConnected).toBe(false);
+  });
+});
+
+describe("McpClient protocol negotiation", () => {
+  test("probes only Streamable HTTP servers for MCP 2026-07-28", async () => {
+    const modes: Record<string, unknown> = {};
+    for (const transport of [
+      httpTransport,
+      { type: "sse" as const, url: "http://127.0.0.1:1/sse" },
+      { type: "stdio" as const, command: "true", args: [] },
+    ]) {
+      const client = new McpClient("test-server");
+      (client as any).createTransport = () => ({});
+      (client as any).client = {
+        connect: async () => {},
+        close: async () => {},
+        setVersionNegotiation: (options: unknown) => {
+          modes[transport.type] = options;
+        },
+      };
+      await client.connect(transport);
+    }
+
+    expect(modes).toEqual({
+      "streamable-http": { mode: "auto" },
+      sse: undefined,
+      stdio: undefined,
+    });
   });
 });
 
