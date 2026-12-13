@@ -1,5 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import {
   Client,
+  type ElicitRequestFormParams,
+  type ElicitResult,
   SdkHttpError,
   SSEClientTransport,
   SseError,
@@ -45,6 +49,12 @@ export interface McpCallResult {
   isError: boolean;
 }
 
+/** Answers a form the server asks the user to fill in during one tool call. */
+export type McpElicitationHandler = (
+  params: ElicitRequestFormParams,
+  signal: AbortSignal,
+) => Promise<ElicitResult>;
+
 export class McpClient {
   readonly serverId: string;
   /**
@@ -62,6 +72,15 @@ export class McpClient {
     | null = null;
   private connected = false;
   private oauthProvider: McpOAuthProvider | null = null;
+  /**
+   * The handler for the tool call in progress. A client is shared by every
+   * conversation, and the SDK delivers a call's elicitations inside that call's
+   * async context.
+   */
+  private readonly callElicitationHandler = new AsyncLocalStorage<
+    McpElicitationHandler | undefined
+  >();
+  private acceptsElicitation = false;
   private _lastError: Error | null = null;
 
   /** The last connection error, if any. Null when connected or not yet attempted. */
@@ -155,6 +174,9 @@ export class McpClient {
     this.client.setVersionNegotiation(
       effectiveConfig.type === "streamable-http" ? { mode: "auto" } : undefined,
     );
+    if (effectiveConfig.type === "streamable-http") {
+      this.acceptElicitation();
+    }
     this.transport = this.createTransport(effectiveConfig);
 
     try {
@@ -211,6 +233,35 @@ export class McpClient {
     log.info({ serverId: this.serverId }, "MCP client connected");
   }
 
+  /**
+   * Declares form elicitation and routes each request to the handler of the
+   * tool call that raised it. Legacy server-initiated requests lack the
+   * originating call binding and cannot open an approval.
+   */
+  private acceptElicitation(): void {
+    if (this.acceptsElicitation) {
+      return;
+    }
+    this.client.registerCapabilities({ elicitation: { form: {} } });
+    this.client.setRequestHandler(
+      "elicitation/create",
+      async (request, ctx) => {
+        const handler = this.callElicitationHandler.getStore();
+        if (
+          this.client.getProtocolEra() !== "modern" ||
+          !handler ||
+          ctx.mcpReq.id !== "approval_choice" ||
+          request.params.mode === "url" ||
+          ctx.mcpReq.signal.aborted
+        ) {
+          return { action: "cancel" };
+        }
+        return handler(request.params, ctx.mcpReq.signal);
+      },
+    );
+    this.acceptsElicitation = true;
+  }
+
   private resolveCredentialTarget(
     transport: McpTransport,
   ): ReturnType<typeof resolveMcpOAuthCredentialTarget> {
@@ -259,14 +310,17 @@ export class McpClient {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    onElicitation?: McpElicitationHandler,
   ): Promise<McpCallResult> {
     if (!this.connected) {
       throw new Error(`MCP client "${this.serverId}" is not connected`);
     }
 
-    const result = await this.client.callTool(
-      { name, arguments: args },
-      signal ? { signal } : undefined,
+    const result = await this.callElicitationHandler.run(onElicitation, () =>
+      this.client.callTool(
+        { name, arguments: args },
+        signal ? { signal } : undefined,
+      ),
     );
     const isError = result.isError === true;
 
