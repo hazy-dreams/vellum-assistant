@@ -402,12 +402,19 @@ describe("routing identities", () => {
     });
   });
 
-  test("resolveRoutingIdentity rejects non-Codex models on the chatgpt route", () => {
-    expect(() => resolveRoutingIdentity("chatgpt", "gpt-5")).toThrow(
+  test("resolveRoutingIdentity routes any bare model ID on the chatgpt route", () => {
+    expect(resolveRoutingIdentity("chatgpt", "gpt-9.1-example")).toEqual({
+      connectionName: "chatgpt-subscription",
+      expectedProvider: "openai",
+    });
+  });
+
+  test("resolveRoutingIdentity rejects encoded model strings on the chatgpt route", () => {
+    expect(() => resolveRoutingIdentity("chatgpt", "openai/gpt-5")).toThrow(
       ConnectionResolutionError,
     );
     try {
-      resolveRoutingIdentity("chatgpt", "gpt-5");
+      resolveRoutingIdentity("chatgpt", "openai/gpt-5");
     } catch (err) {
       expect((err as ConnectionResolutionError).reason).toBe(
         "model_incompatible",

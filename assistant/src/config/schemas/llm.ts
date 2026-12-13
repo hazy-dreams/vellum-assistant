@@ -8,9 +8,11 @@ import {
 } from "../../providers/inference/auth.js";
 import {
   catalogModelSupportsText,
+  getCatalogProviderForModel,
+  isModelInCatalog,
   PROVIDER_CATALOG,
 } from "../../providers/model-catalog.js";
-import { isCodexSubscriptionModel } from "../../providers/openai/codex-models.js";
+import { isCodexModelId } from "../../providers/openai/codex-models.js";
 import {
   getManagedUpstream,
   parseVellumModel,
@@ -189,11 +191,33 @@ export function routingIdentityModelIssue(
     if (!model) {
       return 'Provider "chatgpt" requires an explicit model.';
     }
-    return isCodexSubscriptionModel(model)
+    return isCodexModelId(model)
       ? null
-      : `Model "${model}" is not served by the ChatGPT subscription (Codex models only).`;
+      : `Model "${model}" is not a ChatGPT model ID.`;
   }
   return null;
+}
+
+/**
+ * Whether a routing identity serves `model` when a profile or call site sets
+ * the model without a provider. "chatgpt" serves any valid model ID except
+ * one the catalog places only with providers other than openai, so a bare
+ * Claude model keeps routing to its catalog owner.
+ */
+export function routingIdentityServesModel(
+  provider: string,
+  model: string,
+): boolean {
+  if (routingIdentityModelIssue(provider, model) !== null) {
+    return false;
+  }
+  if (provider !== "chatgpt") {
+    return true;
+  }
+  return (
+    getCatalogProviderForModel(model) === undefined ||
+    isModelInCatalog("openai", model)
+  );
 }
 
 // ---------------------------------------------------------------------------

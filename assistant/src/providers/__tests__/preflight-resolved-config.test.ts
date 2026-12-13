@@ -288,9 +288,13 @@ describe("preflightResolvedConfig", () => {
     expect(err?.reason).toBe("not_found");
   });
 
-  test("a chatgpt identity with a non-Codex model throws model_incompatible", async () => {
+  test("a chatgpt identity with an encoded model throws model_incompatible", async () => {
     const err = await preflightError(
-      resolved({ provider: "chatgpt", provider_connection: "" }),
+      resolved({
+        provider: "chatgpt",
+        provider_connection: "",
+        model: "openai/gpt-5",
+      }),
     );
     expect(err?.reason).toBe("model_incompatible");
   });

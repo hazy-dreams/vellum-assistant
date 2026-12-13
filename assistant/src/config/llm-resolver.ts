@@ -19,7 +19,7 @@ import {
   LLMConfigBase,
   type LLMSchema,
   type ProfileEntry,
-  routingIdentityModelIssue,
+  routingIdentityServesModel,
 } from "./schemas/llm.js";
 
 /**
@@ -422,11 +422,11 @@ function resolveOverrideOrDefault(
   const applicableProvider =
     (winnerFragment.provider as string | undefined) ??
     CODE_DEFAULT_BASE.provider;
-  // A routing-identity winner serves any model its route can dispatch —
-  // identity + model is the complete shape, so no provider implication.
+  // Identity + model is the complete dispatch shape for a routing-identity
+  // winner that serves the model, so no provider implication.
   const winnerServesModel = (model: string): boolean =>
     ROUTING_IDENTITY_PROVIDERS.has(applicableProvider)
-      ? routingIdentityModelIssue(applicableProvider, model) === null
+      ? routingIdentityServesModel(applicableProvider, model)
       : isModelInCatalog(applicableProvider, model);
   if (
     typeof tweak.model === "string" &&

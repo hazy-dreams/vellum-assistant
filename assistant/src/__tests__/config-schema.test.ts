@@ -444,6 +444,13 @@ describe("AssistantConfigSchema", () => {
       },
     });
     expect(inCallSite.success).toBe(true);
+    // OpenAI decides which subscription models exist, so any bare ID parses.
+    const newModel = AssistantConfigSchema.safeParse({
+      llm: {
+        profiles: { custom: { provider: "chatgpt", model: "gpt-9.1-example" } },
+      },
+    });
+    expect(newModel.success).toBe(true);
   });
 
   test("rejects routing identities with a missing or unroutable model", () => {
@@ -471,7 +478,9 @@ describe("AssistantConfigSchema", () => {
     expect(
       AssistantConfigSchema.safeParse({
         llm: {
-          profiles: { custom: { provider: "chatgpt", model: "gpt-4o" } },
+          profiles: {
+            custom: { provider: "chatgpt", model: "openai/gpt-4o" },
+          },
         },
       }).success,
     ).toBe(false);

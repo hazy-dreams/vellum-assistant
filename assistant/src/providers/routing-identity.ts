@@ -11,7 +11,7 @@
 
 import { ConfigError } from "../util/errors.js";
 import { CHATGPT_SUBSCRIPTION_CONNECTION_NAME } from "./inference/auth.js";
-import { isCodexSubscriptionModel } from "./openai/codex-models.js";
+import { isCodexModelId } from "./openai/codex-models.js";
 import {
   getManagedUpstream,
   VELLUM_MANAGED_CONNECTION_NAME,
@@ -57,8 +57,8 @@ export class ConnectionResolutionError extends ConfigError {
  * canonical vellum connection; "chatgpt" routes through the
  * chatgpt-subscription connection with an openai upstream. Returns null for
  * real providers. Throws `unroutable_managed_model` when a vellum model has
- * no managed upstream, and `model_incompatible` when a chatgpt model is
- * outside the Codex subscription set — loud and explainable, never a soft
+ * no managed upstream, and `model_incompatible` when a chatgpt model is not a
+ * bare model ID. Both are loud and explainable, never a soft
  * fall-through to the (possibly platform-billed) default transport.
  */
 export function resolveRoutingIdentity(
@@ -81,14 +81,11 @@ export function resolveRoutingIdentity(
     };
   }
   if (provider === "chatgpt") {
-    // The subscription endpoint rejects non-Codex models with HTTP 400;
-    // gate here so the misconfiguration surfaces as a config error instead
-    // of an upstream request failure.
-    if (model && !isCodexSubscriptionModel(model)) {
+    if (model && !isCodexModelId(model)) {
       throw new ConnectionResolutionError(
         CHATGPT_SUBSCRIPTION_CONNECTION_NAME,
         "model_incompatible",
-        `provider "chatgpt" cannot route model "${model}" — the ChatGPT subscription serves Codex models only. Pick a Codex model or set a concrete provider.`,
+        `provider "chatgpt" cannot route model "${model}": it is not a ChatGPT model ID.`,
         { model },
       );
     }
