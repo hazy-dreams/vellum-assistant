@@ -91,7 +91,35 @@ At startup the gateway asks Linq to confirm that this exact direct chat exists b
 
 ## 4. Optional: build the desktop app
 
-The app is an Electron window around the web UI. See the "Optional macOS app packaging" section of [JUNO.md](JUNO.md) for the build command. The build is signed ad hoc (no Apple Developer account needed), so macOS asks you to allow it once under **System Settings → Privacy & Security → Open Anyway**.
+The app is an Electron window around the web UI. See the "Optional macOS app packaging" section of [JUNO.md](JUNO.md) for the build command. The build is signed ad hoc (no Apple Developer account needed), so macOS asks you to allow it once under **System Settings → Privacy & Security → Open Anyway**. Install it in `/Applications` yourself; this build doesn't move itself there.
+
+### Optional: let the app update itself
+
+A plain build never checks for updates. To ship updates to your own Macs, you need a feed (any https folder; a GitHub release works) and a signing identity that stays the same from release to release. The identity can be self-signed: macOS's update engine only checks that each new version is signed by the same certificate as the running one.
+
+1. **Create the identity once** on the Mac that builds releases. It prints the two values to export:
+
+   ```sh
+   bash clients/macos/scripts/create-signing-identity.sh "My Vellum Code Signing"
+   ```
+
+   Keep that Mac's keychain safe. Anyone with the key can publish updates your app will accept; if you lose it, each Mac needs one manual reinstall.
+
+2. **Build a release** with a version higher than the installed one and your feed baked in. For a GitHub fork, the feed is the latest release's download folder:
+
+   ```sh
+   export VELLUM_UPDATE_FEED_URL=https://github.com/<you>/vellum-assistant/releases/latest/download/
+   export VELLUM_APP_VERSION=1.0.1
+   (cd clients/macos && bun run pack && bun scripts/release-artifacts.ts)
+   ```
+
+   `release-artifacts.ts` re-signs the app with your identity (keeping each part's entitlements), checks the result, and writes a zip plus `production-mac.yml` to `clients/macos/dist-release/`.
+
+3. **Publish** both files as assets of a new GitHub release and mark it latest. The release is public if your fork is, so check that the app contains nothing private first.
+
+4. **Install the first update-capable version by hand** (unzip it into `/Applications`). From then on the app checks the feed at launch and every 4 hours, downloads new versions in the background and installs them when you quit or pick restart in the update notice.
+
+One feed serves one architecture (Apple silicon by default). Updates only work while the app runs from a writable folder such as `/Applications`, not straight from Downloads.
 
 ## What stays on your machine
 

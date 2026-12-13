@@ -18,3 +18,4 @@ resources/Vellum Helper*.app
 resources/notifier
 
 dist-private/
+dist-release/

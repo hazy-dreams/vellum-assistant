@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+
+import { resolveUpdateFeedUrl } from "./private-build-config";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -25,6 +27,8 @@ describe("private source packaging", () => {
     expect(text).not.toContain("--publish always");
     expect(text).not.toMatch(/^\s*open\s/m);
     expect(text).not.toContain("generate-cli-lockfile.sh");
+    // Unminified bundles carry path comments naming the builder's folders.
+    expect(text).toContain("--minify-whitespace");
   });
   test("builder has no update feed or CLI seed and uses explicit ad-hoc signing", () => {
     const config = require("../electron-builder.config.cjs");
@@ -98,5 +102,21 @@ describe("private build inputs", () => {
     expect(await new Response(child.stderr).text()).toContain(
       "launch/publication are disabled",
     );
+  });
+  test("update feed is off by default and must be an https directory", () => {
+    expect(resolveUpdateFeedUrl(undefined)).toBe("");
+    expect(resolveUpdateFeedUrl("")).toBe("");
+    const feed = "https://github.com/example/app/releases/latest/download/";
+    expect(resolveUpdateFeedUrl(feed)).toBe(feed);
+    for (const bad of [
+      "http://example.com/feed/",
+      "https://example.com/feed",
+      "https://example.com/feed/?token=1",
+      "https://example.com/feed/#x",
+      "file:///tmp/feed/",
+      "feed/",
+    ]) {
+      expect(() => resolveUpdateFeedUrl(bad)).toThrow("VELLUM_UPDATE_FEED_URL");
+    }
   });
 });

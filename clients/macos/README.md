@@ -42,10 +42,12 @@ falls back to `index.html` for client-side routes.
 
 The packaged app updates over the wire via
 [`electron-updater`](https://www.electron.build/auto-update).
-Configuration lives in `src/main/auto-update.ts`:
+Configuration lives in `packages/electron-desktop/src/auto-update.ts`, wired up by `src/main/auto-update.client.ts`:
 
-- **Feed URL** — a cloud storage bucket per environment and architecture
-  (see `electron-builder.config.cjs`'s `publish` config).
+- **Feed URL** — set at build time with `VELLUM_UPDATE_FEED_URL` (an https
+  folder holding `<environment>-mac.yml` and the zip it names). Without it the
+  updater is off. Release files and signing: `scripts/release-artifacts.ts` and
+  the self-update section of [FORKING.md](../../FORKING.md).
 - **`autoDownload: true`** — updates download silently in the background.
 - **`autoInstallOnAppQuit: true`** — installs on next quit, not mid-session.
 - **Poll interval** — checks on launch, then every 4 hours.

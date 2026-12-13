@@ -14,7 +14,7 @@ import {
 
 import { PRIVATE_CANDIDATE } from "./private-candidate";
 import { openAboutWindow } from "./about.client";
-import { checkForUpdates } from "./auto-update.client";
+import { checkForUpdates, updatesEnabled } from "./auto-update.client";
 import {
   isCliPathFlowInFlight,
   runInstallCliCommandFlow,
@@ -155,7 +155,7 @@ const buildTemplate = (): MenuItemConstructorOptions[] => {
             openAboutWindow();
           },
         },
-        ...(!isDev && !PRIVATE_CANDIDATE
+        ...(!isDev && updatesEnabled
           ? [
               {
                 label: "Check for Updates\u2026",

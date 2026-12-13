@@ -55,6 +55,22 @@ mock.module("@vellumai/electron-desktop/settings", () => ({
   readSetting: forbidden,
   writeSetting: forbidden,
 }));
+// A build without VELLUM_UPDATE_FEED_URL must never reach the updater.
+// Any use of the updater object (property read or call) counts as forbidden.
+mock.module("electron-updater", () => ({
+  autoUpdater: new Proxy(
+    {},
+    {
+      get: () => forbidden(),
+      set: () => forbidden(),
+    },
+  ),
+}));
+mock.module("@vellumai/electron-desktop/auto-update", () => ({
+  configureAutoUpdate: forbidden,
+  checkForUpdates: forbidden,
+  installAutoUpdate: forbidden,
+}));
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 mock.module("./ipc", () => ({
   handle: (
@@ -93,7 +109,8 @@ describe("private desktop guards", () => {
     expect(await relocation.relocateToApplicationsFolder()).toBe(false);
     await relocation.promptToRelocateIfStranded();
   });
-  test("update IPC cannot check, download or install", () => {
+  test("without a feed, update IPC cannot check, download or install", () => {
+    expect(updates.updatesEnabled).toBe(false);
     updates.installAutoUpdate();
     updates.checkForUpdates();
     expect(handlers.get("vellum:update:getState")?.()).toEqual({
