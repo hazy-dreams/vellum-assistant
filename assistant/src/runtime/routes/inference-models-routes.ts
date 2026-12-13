@@ -175,13 +175,13 @@ async function handleDiscoverChatgptModels({
   body,
   headers,
 }: RouteHandlerArgs) {
+  const locale = localeFromAcceptLanguage(headers?.["accept-language"]);
   const request = discoverChatgptModelsRequestSchema.safeParse(body ?? {});
   if (!request.success) {
     throw new BadRequestError(
-      "ChatGPT model discovery accepts an optional boolean refresh.",
+      t(MESSAGE_KEYS.CHATGPT_MODELS_INVALID_REQUEST, locale),
     );
   }
-  const locale = localeFromAcceptLanguage(headers?.["accept-language"]);
   const token = await chatgptAccessToken().catch(() => undefined);
   if (token === undefined) {
     throw chatgptDiscoveryError("discovery_failed", locale, true);
