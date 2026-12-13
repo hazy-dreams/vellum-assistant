@@ -14,6 +14,12 @@ import {
   discoverClaudeSdkModels,
 } from "../../agent/claude-sdk/models.js";
 import { getConfigReadOnly } from "../../config/loader.js";
+import {
+  localeFromAcceptLanguage,
+  MESSAGE_KEYS,
+  type SupportedLocale,
+  t,
+} from "../../i18n/index.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { CHATGPT_SUBSCRIPTION_CONNECTION_NAME } from "../../providers/inference/auth.js";
 import { getConnection } from "../../providers/inference/connections.js";
@@ -23,6 +29,7 @@ import {
   ChatgptDiscoveredModelSchema,
   discoverChatgptModels,
 } from "../../providers/openai/codex-model-discovery.js";
+import { getSecureKeyResultAsync } from "../../security/secure-keys.js";
 import { getSandboxWorkingDir } from "../../util/platform.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, FailedDependencyError } from "./errors.js";
@@ -123,9 +130,11 @@ const discoverChatgptModelsRequestSchema = z.object({
   refresh: z.boolean().optional(),
 });
 
-const CHATGPT_SIGN_IN_REQUIRED =
-  "Sign in to your ChatGPT subscription to list its models.";
-
+/**
+ * The subscription access token, or null when the user is not signed in.
+ * Throws when the credential store cannot be reached, because a token read
+ * during an outage comes back empty without meaning the user signed out.
+ */
 async function chatgptAccessToken(): Promise<string | null> {
   const connection = getConnection(
     getDb(),
@@ -135,40 +144,54 @@ async function chatgptAccessToken(): Promise<string | null> {
     return null;
   }
   const auth = await resolveAuth(connection.auth, connection.provider);
-  if (!auth.ok || auth.resolved.kind !== "header") {
-    return null;
+  if (auth.ok && auth.resolved.kind === "header") {
+    const header = auth.resolved.headers.Authorization;
+    if (header?.startsWith("Bearer ")) {
+      return header.slice("Bearer ".length);
+    }
   }
-  const header = auth.resolved.headers.Authorization;
-  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : null;
+  const stored = await getSecureKeyResultAsync(connection.auth.credential);
+  if (stored.unreachable) {
+    throw new Error("Credential store unreachable");
+  }
+  return null;
 }
 
-async function handleDiscoverChatgptModels({ body }: RouteHandlerArgs) {
+function chatgptDiscoveryError(
+  reason: "sign_in_required" | "discovery_failed",
+  locale: SupportedLocale,
+  credentialsUnavailable = false,
+): FailedDependencyError {
+  const key =
+    reason === "sign_in_required"
+      ? MESSAGE_KEYS.CHATGPT_MODELS_SIGN_IN_REQUIRED
+      : credentialsUnavailable
+        ? MESSAGE_KEYS.CHATGPT_MODELS_CREDENTIALS_UNAVAILABLE
+        : MESSAGE_KEYS.CHATGPT_MODELS_DISCOVERY_FAILED;
+  return new FailedDependencyError(t(key, locale), { reason });
+}
+
+async function handleDiscoverChatgptModels({
+  body,
+  headers,
+}: RouteHandlerArgs) {
   const request = discoverChatgptModelsRequestSchema.safeParse(body ?? {});
   if (!request.success) {
     throw new BadRequestError(
       "ChatGPT model discovery accepts an optional boolean refresh.",
     );
   }
+  const locale = localeFromAcceptLanguage(headers?.["accept-language"]);
   const token = await chatgptAccessToken().catch(() => undefined);
   if (token === undefined) {
-    throw new FailedDependencyError(
-      "ChatGPT sign-in is temporarily unavailable. Try again.",
-      { reason: "discovery_failed" },
-    );
+    throw chatgptDiscoveryError("discovery_failed", locale, true);
   }
   if (token === null) {
-    throw new FailedDependencyError(CHATGPT_SIGN_IN_REQUIRED, {
-      reason: "sign_in_required",
-    });
+    throw chatgptDiscoveryError("sign_in_required", locale);
   }
   const result = await discoverChatgptModels(token, request.data.refresh);
   if (!result.ok) {
-    throw new FailedDependencyError(
-      result.reason === "sign_in_required"
-        ? CHATGPT_SIGN_IN_REQUIRED
-        : "Could not load the ChatGPT model list. Try again.",
-      { reason: result.reason },
-    );
+    throw chatgptDiscoveryError(result.reason, locale);
   }
   return { models: result.models, fetchedAt: result.fetchedAt };
 }

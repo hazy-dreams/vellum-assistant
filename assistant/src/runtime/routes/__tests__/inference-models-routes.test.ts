@@ -73,9 +73,23 @@ mock.module("../../../providers/inference/connections.js", () => ({
 }));
 const actualResolveAuth =
   await import("../../../providers/inference/resolve-auth.js");
+const realResolveAuth =
+  actualResolveAuth.resolveAuth as unknown as () => Promise<
+    Record<string, unknown>
+  >;
 mock.module("../../../providers/inference/resolve-auth.js", () => ({
   ...actualResolveAuth,
   resolveAuth,
+}));
+let credentialStoreUnreachable = false;
+const actualSecureKeys = await import("../../../security/secure-keys.js");
+mock.module("../../../security/secure-keys.js", () => ({
+  ...actualSecureKeys,
+  getSecureKeyResultAsync: async () => ({
+    value: undefined,
+    unreachable: credentialStoreUnreachable,
+  }),
+  getSecureKeyAsync: async () => undefined,
 }));
 mock.module("../../../providers/openai/codex-model-discovery.js", () => ({
   ChatgptDiscoveredModelSchema: z.object({ id: z.string() }),
@@ -85,6 +99,7 @@ beforeEach(() => {
   discovery.mockClear();
   resolveAuth.mockClear();
   chatgptDiscovery.mockClear();
+  credentialStoreUnreachable = false;
   chatgptConnection = {
     provider: "chatgpt",
     auth: {
@@ -233,7 +248,7 @@ describe("POST inference/models/discover", () => {
 });
 
 describe("POST inference/models/discover-chatgpt", () => {
-  const discoverChatgpt = (body?: unknown) =>
+  const discoverChatgpt = (body?: Record<string, unknown>) =>
     handler("inference_models_discover_chatgpt")({ body });
 
   test("requires settings.write", () => {
@@ -291,6 +306,40 @@ describe("POST inference/models/discover-chatgpt", () => {
     resolveAuth.mockRejectedValueOnce(new Error("store unavailable"));
     await expect(discoverChatgpt()).rejects.toMatchObject({
       statusCode: 424,
+      details: { reason: "discovery_failed" },
+    });
+  });
+
+  test("an unreachable credential store on the real token path is retryable, not sign-out", async () => {
+    resolveAuth.mockImplementationOnce(realResolveAuth);
+    credentialStoreUnreachable = true;
+    await expect(discoverChatgpt()).rejects.toMatchObject({
+      statusCode: 424,
+      message: "ChatGPT sign-in is temporarily unavailable. Try again.",
+      details: { reason: "discovery_failed" },
+    });
+
+    resolveAuth.mockImplementationOnce(realResolveAuth);
+    credentialStoreUnreachable = false;
+    await expect(discoverChatgpt()).rejects.toMatchObject({
+      details: { reason: "sign_in_required" },
+    });
+    expect(chatgptDiscovery).not.toHaveBeenCalled();
+  });
+
+  test("resolves failure messages in the caller's locale", async () => {
+    chatgptDiscovery.mockResolvedValueOnce({
+      ok: false,
+      reason: "discovery_failed",
+    });
+    await expect(
+      handler("inference_models_discover_chatgpt")({
+        body: {},
+        headers: { "accept-language": "es-MX,es;q=0.9" },
+      }),
+    ).rejects.toMatchObject({
+      message:
+        "No se pudo cargar la lista de modelos de ChatGPT. Inténtalo de nuevo.",
       details: { reason: "discovery_failed" },
     });
   });
