@@ -5,15 +5,19 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 // Track captured callbacks and deferred code promises for each McpOAuthProvider
 // instance so tests can drive the flow.
 let capturedOnAuthorizationUrl: ((url: string) => void) | undefined;
-let deferredCodeResolve: ((code: string) => void) | undefined;
+let deferredCodeResolve:
+  | ((callback: { code: string; iss?: string }) => void)
+  | undefined;
 let deferredCodeReject: ((err: Error) => void) | undefined;
 
 const mockInvalidateCredentials = mock(async () => {});
 const mockStartCallbackServer = mock(async () => {
-  const codePromise = new Promise<string>((resolve, reject) => {
-    deferredCodeResolve = resolve;
-    deferredCodeReject = reject;
-  });
+  const codePromise = new Promise<{ code: string; iss?: string }>(
+    (resolve, reject) => {
+      deferredCodeResolve = resolve;
+      deferredCodeReject = reject;
+    },
+  );
   return { codePromise };
 });
 const mockStopCallbackServer = mock(() => {});
@@ -89,7 +93,7 @@ mock.module("../../config/env-registry.js", () => ({
 }));
 
 // Create a fake UnauthorizedError class that the orchestrator's instanceof check
-// will recognize (since we're also mocking the auth module).
+// will recognize (since we're also mocking the SDK module).
 class FakeUnauthorizedError extends Error {
   constructor(message: string) {
     super(message);
@@ -100,19 +104,26 @@ class FakeUnauthorizedError extends Error {
 const mockSdkAuth = mock(
   async (
     _provider: unknown,
-    _options: { serverUrl: string; scope?: string; authorizationCode?: string },
+    _options: {
+      serverUrl: string;
+      scope?: string;
+      authorizationCode?: string;
+      iss?: string;
+    },
   ): Promise<"AUTHORIZED" | "REDIRECT"> => "AUTHORIZED",
 );
 
-mock.module("@modelcontextprotocol/sdk/client/auth.js", () => ({
-  UnauthorizedError: FakeUnauthorizedError,
-  auth: mockSdkAuth,
-}));
-
-const mockFinishAuth = mock(async (_code: string) => {});
+const mockFinishAuth = mock(async (_code: string, _iss?: string) => {});
 let mockConnectCallCount = 0;
 
-mock.module("@modelcontextprotocol/sdk/client/index.js", () => ({
+class FakeTransport {
+  constructor(_url: URL, _opts: unknown) {}
+  finishAuth = mockFinishAuth;
+}
+
+mock.module("@modelcontextprotocol/client", () => ({
+  UnauthorizedError: FakeUnauthorizedError,
+  auth: mockSdkAuth,
   Client: class {
     async connect() {
       mockConnectCallCount++;
@@ -125,20 +136,8 @@ mock.module("@modelcontextprotocol/sdk/client/index.js", () => ({
     }
     async close() {}
   },
-}));
-
-mock.module("@modelcontextprotocol/sdk/client/sse.js", () => ({
-  SSEClientTransport: class {
-    constructor(_url: URL, _opts: unknown) {}
-    finishAuth = mockFinishAuth;
-  },
-}));
-
-mock.module("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
-  StreamableHTTPClientTransport: class {
-    constructor(_url: URL, _opts: unknown) {}
-    finishAuth = mockFinishAuth;
-  },
+  SSEClientTransport: FakeTransport,
+  StreamableHTTPClientTransport: FakeTransport,
 }));
 
 // ── Import SUT after mocks ─────────────────────────────────────────────────────
@@ -210,12 +209,18 @@ describe("orchestrateMcpOAuthConnect", () => {
     });
 
     // Resolve the code to trigger the background tail
-    deferredCodeResolve!("auth-code-123");
+    deferredCodeResolve!({
+      code: "auth-code-123",
+      iss: "https://auth.example.com",
+    });
 
     // Wait for fire-and-forget tail to settle
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
-    expect(mockFinishAuth).toHaveBeenCalledWith("auth-code-123");
+    expect(mockFinishAuth).toHaveBeenCalledWith(
+      "auth-code-123",
+      "https://auth.example.com",
+    );
     // The orchestrator calls connect() exactly once (the initial attempt that triggers
     // UnauthorizedError). It does NOT reconnect after finishAuth to avoid the
     // "already started" error thrown by SSE/StreamableHTTP transports.
@@ -239,7 +244,7 @@ describe("orchestrateMcpOAuthConnect", () => {
       transport: { url: "https://example.com", type: "sse" },
     });
 
-    deferredCodeResolve!("auth-code-456");
+    deferredCodeResolve!({ code: "auth-code-456" });
 
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
@@ -301,7 +306,7 @@ describe("orchestrateMcpOAuthConnect", () => {
       transport: { url: "https://example.com", type: "sse" },
     });
 
-    deferredCodeResolve!("auth-code-superseded");
+    deferredCodeResolve!({ code: "auth-code-superseded" });
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
     // The set was attempted but returned false, so no reload should happen
@@ -319,7 +324,7 @@ describe("orchestrateMcpOAuthConnect", () => {
       transport: { url: "https://example.com", type: "sse" },
     });
 
-    deferredCodeResolve!("auth-code-789");
+    deferredCodeResolve!({ code: "auth-code-789" });
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
     // Completion was applied even though reload threw — the polling CLI
@@ -368,13 +373,17 @@ describe("orchestrateMcpOAuthConnect with a pre-registered client", () => {
       scope: "scope.read offline_access",
     });
 
-    deferredCodeResolve!("auth-code-pre");
+    deferredCodeResolve!({
+      code: "auth-code-pre",
+      iss: "https://auth.example.com",
+    });
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
     expect(mockSdkAuth.mock.calls[1][1]).toEqual({
       serverUrl: "https://example.com/mcp",
       scope: "scope.read offline_access",
       authorizationCode: "auth-code-pre",
+      iss: "https://auth.example.com",
     });
     expect(mockFinishAuth).not.toHaveBeenCalled();
     expect(mockSetMcpAuthComplete).toHaveBeenCalled();

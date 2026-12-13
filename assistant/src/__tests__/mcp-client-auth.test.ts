@@ -25,19 +25,15 @@ mock.module("../config/env-registry.js", () => ({
   checkUnrecognizedEnvVars: () => [],
 }));
 
+const { SdkErrorCode, SdkHttpError, SseError } =
+  await import("@modelcontextprotocol/client");
 const { McpClient } = await import("../mcp/client.js");
 const { McpOAuthProvider } = await import("../mcp/mcp-oauth-provider.js");
 
-/**
- * Mimics the SDK's StreamableHTTPError which has a `.code` property
- * containing the HTTP status code, but doesn't include it in `.message`.
- */
-class FakeStreamableHTTPError extends Error {
-  code: number;
-  constructor(code: number, message: string) {
-    super(`Streamable HTTP error: ${message}`);
-    this.code = code;
-  }
+function httpError(status: number, message: string) {
+  return new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, message, {
+    status,
+  });
 }
 
 const httpTransport = {
@@ -46,55 +42,48 @@ const httpTransport = {
 };
 
 describe("McpClient auth error detection", () => {
-  test("treats StreamableHTTPError with code 401 as auth error (does not throw)", async () => {
+  function failingConnect(error: Error) {
     const client = new McpClient("test-server");
-
-    // Monkey-patch createTransport to throw a 401 StreamableHTTPError
     (client as any).createTransport = () => ({});
     (client as any).client = {
       connect: () => {
-        throw new FakeStreamableHTTPError(
-          401,
-          'Error POSTing to endpoint: {"error":"invalid_token"}',
-        );
+        throw error;
       },
       close: async () => {},
     };
+    return client;
+  }
 
-    // Should NOT throw — auth errors are swallowed, isConnected stays false
+  // An auth failure means the server needs `assistant mcp auth`, so it is
+  // not recorded as a connection error. Neither kind propagates.
+  for (const status of [401, 403]) {
+    test(`treats an HTTP ${status} as an auth error`, async () => {
+      const client = failingConnect(httpError(status, "Error POSTing"));
+
+      await client.connect(httpTransport);
+
+      expect(client.isConnected).toBe(false);
+      expect(client.lastError).toBeNull();
+    });
+
+    test(`treats an SSE ${status} as an auth error`, async () => {
+      const client = failingConnect(
+        new SseError(status, "Error POSTing", new Event("error") as ErrorEvent),
+      );
+
+      await client.connect(httpTransport);
+
+      expect(client.lastError).toBeNull();
+    });
+  }
+
+  test("records a non-auth HTTP error as a connection failure", async () => {
+    const client = failingConnect(httpError(500, "Internal Server Error"));
+
     await client.connect(httpTransport);
+
     expect(client.isConnected).toBe(false);
-  });
-
-  test("treats StreamableHTTPError with code 403 as auth error (does not throw)", async () => {
-    const client = new McpClient("test-server");
-
-    (client as any).createTransport = () => ({});
-    (client as any).client = {
-      connect: () => {
-        throw new FakeStreamableHTTPError(403, "Forbidden");
-      },
-      close: async () => {},
-    };
-
-    await client.connect(httpTransport);
-    expect(client.isConnected).toBe(false);
-  });
-
-  test("swallows non-auth StreamableHTTPError (connect never throws)", async () => {
-    const client = new McpClient("test-server");
-
-    (client as any).createTransport = () => ({});
-    (client as any).client = {
-      connect: () => {
-        throw new FakeStreamableHTTPError(500, "Internal Server Error");
-      },
-      close: async () => {},
-    };
-
-    // Non-auth errors are logged but never propagated — daemon keeps running
-    await client.connect(httpTransport);
-    expect(client.isConnected).toBe(false);
+    expect(client.lastError?.message).toBe("Internal Server Error");
   });
 
   test("treats error message containing 'unauthorized' as auth error", async () => {

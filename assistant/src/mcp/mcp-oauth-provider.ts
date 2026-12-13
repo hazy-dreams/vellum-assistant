@@ -19,14 +19,12 @@
 import { randomBytes } from "node:crypto";
 
 import type {
-  OAuthClientProvider,
-  OAuthDiscoveryState,
-} from "@modelcontextprotocol/sdk/client/auth.js";
-import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
+  OAuthClientProvider,
+  OAuthDiscoveryState,
   OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
+} from "@modelcontextprotocol/client";
 import { buildMcpOAuthClientMetadata } from "@vellumai/service-contracts/mcp-oauth";
 import { z } from "zod";
 
@@ -67,6 +65,8 @@ interface ClientRegistrationBinding {
  * An OAuth client registered ahead of time with a workspace server's
  * authorization server, for servers that offer neither dynamic registration
  * nor client metadata documents. `scope` is what the flow requests.
+ * `issuer` names the authorization server it was registered with; the SDK
+ * never presents the client to any other.
  *
  * Stored apart from the OAuth leaves because it is configuration, like the
  * server's static headers: revoking sign-in leaves it in place, and only
@@ -76,6 +76,7 @@ const McpPreregisteredOAuthClientSchema = z.object({
   client_id: z.string().min(1),
   client_secret: z.string().min(1).optional(),
   scope: z.string().min(1).optional(),
+  issuer: z.string().min(1),
 });
 
 export type McpPreregisteredOAuthClient = z.infer<
@@ -86,9 +87,16 @@ function preregisteredClientKey(serverId: string): string {
   return `mcp:${serverId}:oauth_client`;
 }
 
+/** What the authorization server's callback delivered. */
+export interface McpOAuthCallback {
+  code: string;
+  /** The issuer (RFC 9207), when the authorization server sends one. */
+  iss?: string;
+}
+
 export interface McpOAuthCallbackResult {
-  /** Resolves with the authorization code when the callback is received. */
-  codePromise: Promise<string>;
+  /** Resolves when the callback is received. */
+  codePromise: Promise<McpOAuthCallback>;
 }
 
 export interface McpOAuthProviderOptions {
@@ -112,9 +120,9 @@ export class McpOAuthProvider implements OAuthClientProvider {
   private _state: string | undefined;
   private _redirectUrl: string | undefined;
   private _clientMetadataUrl: string | undefined;
-  private _codePromise: Promise<string> | null = null;
+  private _codePromise: Promise<McpOAuthCallback> | null = null;
   /** Deferred resolver/rejector for the callback code promise. */
-  private _codeResolve: ((code: string) => void) | undefined;
+  private _codeResolve: ((callback: McpOAuthCallback) => void) | undefined;
   private _codeReject: ((err: Error) => void) | undefined;
   private readonly _onAuthorizationUrl: ((url: string) => void) | undefined;
 
@@ -278,8 +286,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
     const preregistered = await this.preregisteredClient();
     if (preregistered) {
-      const { client_id, client_secret } = preregistered;
-      return { client_id, ...(client_secret && { client_secret }) };
+      const { client_id, client_secret, issuer } = preregistered;
+      return { client_id, ...(client_secret && { client_secret }), issuer };
     }
 
     const raw = await getSecureKeyAsync(
@@ -524,13 +532,18 @@ export class McpOAuthProvider implements OAuthClientProvider {
     // The callback is demultiplexed by OAuth `state`, and the SDK mints it
     // while building this URL, so this is the earliest point the pending
     // callback can be registered.
-    if (this._codeResolve && this._codeReject) {
+    const resolve = this._codeResolve;
+    if (resolve && this._codeReject) {
       const sdkState = authorizationUrl.searchParams.get("state");
       if (sdkState) {
         // Dynamic import to avoid circular deps
         const { registerPendingCallback } =
           await import("../security/oauth-callback-registry.js");
-        registerPendingCallback(sdkState, this._codeResolve, this._codeReject);
+        registerPendingCallback(
+          sdkState,
+          (code, iss) => resolve({ code, iss }),
+          this._codeReject,
+        );
         log.info(
           { serverId: this.serverId, state: sdkState },
           "MCP OAuth callback registered with SDK state",
@@ -662,7 +675,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       this._redirectUrl,
     );
 
-    const codePromise = new Promise<string>((resolve, reject) => {
+    const codePromise = new Promise<McpOAuthCallback>((resolve, reject) => {
       this._codeResolve = resolve;
       this._codeReject = reject;
     });
@@ -687,7 +700,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   /** Returns the code promise created by {@link startCallbackServer}. */
-  waitForCode(): Promise<string> {
+  waitForCode(): Promise<McpOAuthCallback> {
     if (!this._codePromise) {
       throw new Error(
         "Callback not prepared, call startCallbackServer() first",

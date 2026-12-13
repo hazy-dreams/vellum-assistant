@@ -1,9 +1,13 @@
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import {
+  Client,
+  SdkHttpError,
+  SSEClientTransport,
+  SseError,
+  StreamableHTTPClientTransport,
+  type ToolAnnotations,
+  UnauthorizedError,
+} from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 import type {
   McpServerSource,
@@ -256,7 +260,6 @@ export class McpClient {
 
     const result = await this.client.callTool(
       { name, arguments: args },
-      undefined,
       signal ? { signal } : undefined,
     );
     const isError = result.isError === true;
@@ -364,11 +367,13 @@ function isAuthRelatedError(err: unknown): boolean {
   }
 
   if (
-    err != null &&
-    typeof err === "object" &&
-    "code" in err &&
-    (err.code === 401 || err.code === 403)
+    err instanceof SdkHttpError &&
+    (err.status === 401 || err.status === 403)
   ) {
+    return true;
+  }
+
+  if (err instanceof SseError && (err.code === 401 || err.code === 403)) {
     return true;
   }
 
