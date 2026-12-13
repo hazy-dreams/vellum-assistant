@@ -8,7 +8,10 @@
  * for completion.
  */
 
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  auth,
+  UnauthorizedError,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -81,56 +84,25 @@ export async function orchestrateMcpOAuthConnect(args: {
   // Register the pending callback in the daemon heap
   const { codePromise } = await provider.startCallbackServer();
 
-  // Resolve effective headers: credential store takes precedence, then config
-  const storedHeaders =
-    credentialTarget.source === "workspace"
-      ? await getMcpHeaders(serverId)
-      : null;
-  const effectiveHeaders = storedHeaders ?? transport.headers;
-
-  // Build the MCP transport and client
-  const serverUrl = new URL(transport.url);
-  const TransportClass =
-    transport.type === "sse"
-      ? SSEClientTransport
-      : StreamableHTTPClientTransport;
-  const mcpTransport = new TransportClass(serverUrl, {
-    authProvider: provider,
-    requestInit: effectiveHeaders ? { headers: effectiveHeaders } : undefined,
-  });
-  const client = new Client({ name: "vellum-assistant", version: "1.0.0" });
-
+  const preregistered = await provider.preregisteredClient();
+  let flow: AuthFlow;
   try {
-    await client.connect(mcpTransport);
-    // No error — server is already authenticated
-    provider.stopCallbackServer();
-    try {
-      await client.close();
-    } catch {
-      /* ignore */
-    }
-    return { auth_url: "", already_authenticated: true };
+    flow = preregistered
+      ? await startDirectly(provider, transport.url, preregistered.scope)
+      : await startWithProbe(provider, serverId, credentialTarget, transport);
   } catch (err) {
-    if (err instanceof UnauthorizedError) {
-      // Expected — onAuthorizationUrl has fired, capturedAuthUrl is set
-    } else {
-      provider.stopCallbackServer();
-      try {
-        await client.close();
-      } catch {
-        /* ignore */
-      }
-      throw err;
-    }
+    provider.stopCallbackServer();
+    throw err;
+  }
+
+  if (flow === "authenticated") {
+    provider.stopCallbackServer();
+    return { auth_url: "", already_authenticated: true };
   }
 
   if (!capturedAuthUrl) {
     provider.stopCallbackServer();
-    try {
-      await client.close();
-    } catch {
-      /* ignore */
-    }
+    await flow.close();
     throw new Error("No authorization URL captured from OAuth provider");
   }
 
@@ -165,7 +137,7 @@ export async function orchestrateMcpOAuthConnect(args: {
           }
         }),
       ]);
-      await mcpTransport.finishAuth(code);
+      await flow.finish(code);
       const applied = setMcpAuthComplete(serverId, attemptId, targetKey);
       if (!applied) {
         log.info(
@@ -206,11 +178,7 @@ export async function orchestrateMcpOAuthConnect(args: {
       }
     } finally {
       provider.stopCallbackServer();
-      try {
-        await client.close();
-      } catch {
-        /* ignore */
-      }
+      await flow.close();
     }
   })();
 
@@ -222,3 +190,83 @@ export async function orchestrateMcpOAuthConnect(args: {
 // failure surfaces here with a clear message rather than as a registry
 // expiry the caller cannot attribute.
 const CALLBACK_TIMEOUT_MS = 2 * 60 * 1000;
+
+/**
+ * How a started flow is completed once the callback delivers a code, or
+ * "authenticated" when the stored credentials already work.
+ */
+type AuthFlow =
+  | "authenticated"
+  | {
+      finish: (code: string) => Promise<unknown>;
+      close: () => Promise<void>;
+    };
+
+/**
+ * Start the flow by connecting without credentials. A server that requires
+ * OAuth answers with a 401, and the SDK's handling of it produces the
+ * authorization URL, including any resource metadata URL the 401 names.
+ */
+async function startWithProbe(
+  provider: McpOAuthProvider,
+  serverId: string,
+  credentialTarget: McpOAuthCredentialTarget,
+  transport: McpAuthTransportConfig,
+): Promise<AuthFlow> {
+  // Resolve effective headers: credential store takes precedence, then config
+  const storedHeaders =
+    credentialTarget.source === "workspace"
+      ? await getMcpHeaders(serverId)
+      : null;
+  const effectiveHeaders = storedHeaders ?? transport.headers;
+
+  const TransportClass =
+    transport.type === "sse"
+      ? SSEClientTransport
+      : StreamableHTTPClientTransport;
+  const mcpTransport = new TransportClass(new URL(transport.url), {
+    authProvider: provider,
+    requestInit: effectiveHeaders ? { headers: effectiveHeaders } : undefined,
+  });
+  const client = new Client({ name: "vellum-assistant", version: "1.0.0" });
+  const close = async () => {
+    try {
+      await client.close();
+    } catch {
+      /* ignore */
+    }
+  };
+
+  try {
+    await client.connect(mcpTransport);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return { finish: (code) => mcpTransport.finishAuth(code), close };
+    }
+    await close();
+    throw err;
+  }
+  await close();
+  return "authenticated";
+}
+
+/**
+ * Start the flow without probing. A pre-registered client declares that the
+ * server uses OAuth and which scopes to request, while the server may answer
+ * unauthenticated requests, so a probe would never see a 401.
+ */
+async function startDirectly(
+  provider: McpOAuthProvider,
+  serverUrl: string,
+  scope: string | undefined,
+): Promise<AuthFlow> {
+  const options = { serverUrl, scope };
+  if ((await auth(provider, options)) === "AUTHORIZED") {
+    return "authenticated";
+  }
+  return {
+    finish: (authorizationCode) =>
+      auth(provider, { ...options, authorizationCode }),
+    close: async () => {},
+  };
+}

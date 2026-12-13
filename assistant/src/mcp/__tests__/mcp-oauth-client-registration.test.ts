@@ -57,7 +57,10 @@ mock.module("../../config/env.js", () => ({
   getPlatformAssistantId: () => "019d6d4f-6dbd-779f-91d3-cb273b9429a5",
 }));
 
-const { McpOAuthProvider } = await import("../mcp-oauth-provider.js");
+const { McpOAuthProvider, deleteMcpOAuthCredentials } =
+  await import("../mcp-oauth-provider.js");
+const { pluginMcpOAuthCredentialTarget } =
+  await import("../credential-target.js");
 
 const REGISTRATION = { client_id: "generated-client-id" };
 
@@ -337,5 +340,165 @@ describe("MCP SDK URL-based client selection", () => {
     expect(JSON.parse(store.get("mcp:upwork:client_info") ?? "null")).toEqual({
       client_id: CLIENT_METADATA_URL,
     });
+  });
+});
+
+describe("pre-registered client", () => {
+  // Shaped like Google's authorization server: no registration endpoint and
+  // no client metadata documents, so a client registered ahead of time is
+  // the only one the flow can use.
+  const ISSUER = "https://accounts.example";
+  const METADATA = {
+    issuer: ISSUER,
+    authorization_endpoint: `${ISSUER}/auth`,
+    token_endpoint: `${ISSUER}/token`,
+    response_types_supported: ["code"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: [
+      "client_secret_post",
+      "client_secret_basic",
+    ],
+  };
+  const SERVER_URL = "https://mcp.unabyss.com";
+  const PREREGISTERED = {
+    client_id: "preregistered-id",
+    client_secret: "preregistered-secret",
+    scope: "scope.read offline_access",
+  };
+
+  function seedPreregistered(value: unknown = PREREGISTERED): void {
+    store.set("mcp:unabyss:oauth_client", JSON.stringify(value));
+  }
+
+  interface Recorded {
+    method: string;
+    url: string;
+    headers: Headers;
+    body: string;
+  }
+
+  async function startFlow() {
+    let authorizationUrl: URL | undefined;
+    const provider = new McpOAuthProvider("unabyss", SERVER_URL, false, {
+      onAuthorizationUrl: (url) => {
+        authorizationUrl = new URL(url);
+      },
+    });
+    await provider.startCallbackServer();
+    await provider.saveDiscoveryState({
+      authorizationServerUrl: ISSUER,
+      authorizationServerMetadata: METADATA,
+    });
+    const requests: Recorded[] = [];
+    const fetchFn = mock(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        requests.push({
+          method: init?.method ?? "GET",
+          url,
+          headers: new Headers(init?.headers),
+          body: String(init?.body ?? ""),
+        });
+        if (url === METADATA.token_endpoint) {
+          return Response.json({
+            access_token: "access-1",
+            refresh_token: "refresh-1",
+            token_type: "Bearer",
+          });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    );
+    const outcome = await auth(provider, {
+      serverUrl: SERVER_URL,
+      scope: PREREGISTERED.scope,
+      fetchFn,
+    });
+    return { provider, outcome, requests, fetchFn, authorizationUrl };
+  }
+
+  test("is used for authorization without registering a client", async () => {
+    seedPreregistered();
+
+    const { outcome, requests, authorizationUrl } = await startFlow();
+
+    expect(outcome).toBe("REDIRECT");
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+    expect(authorizationUrl?.searchParams.get("client_id")).toBe(
+      "preregistered-id",
+    );
+    expect(authorizationUrl?.searchParams.get("scope")).toBe(
+      "scope.read offline_access",
+    );
+    // Not a registration, so nothing is cached as one.
+    expect(store.has("mcp:unabyss:client_info")).toBe(false);
+  });
+
+  test("authenticates the code exchange with its secret", async () => {
+    seedPreregistered();
+    const { provider, requests, fetchFn } = await startFlow();
+
+    await expect(
+      auth(provider, {
+        serverUrl: SERVER_URL,
+        authorizationCode: "code-1",
+        fetchFn,
+      }),
+    ).resolves.toBe("AUTHORIZED");
+
+    const exchange = requests.find(
+      ({ url }) => url === METADATA.token_endpoint,
+    );
+    expect(exchange?.headers.get("authorization")).toBe(
+      `Basic ${btoa("preregistered-id:preregistered-secret")}`,
+    );
+    expect(JSON.parse(store.get("mcp:unabyss:tokens") ?? "null")).toMatchObject(
+      { access_token: "access-1", refresh_token: "refresh-1" },
+    );
+  });
+
+  test("outlives the SDK discarding a rejected client", async () => {
+    seedPreregistered();
+    const provider = newProvider();
+
+    await provider.invalidateCredentials("all");
+
+    expect(await provider.clientInformation()).toEqual({
+      client_id: "preregistered-id",
+      client_secret: "preregistered-secret",
+    });
+  });
+
+  test("outlives revoking the server's sign-in", async () => {
+    seedPreregistered();
+
+    await deleteMcpOAuthCredentials("unabyss");
+
+    expect(store.has("mcp:unabyss:oauth_client")).toBe(true);
+  });
+
+  test("is never read for a plugin server", async () => {
+    seedPreregistered();
+    const provider = new McpOAuthProvider("unabyss", SERVER_URL, false, {
+      credentialTarget: pluginMcpOAuthCredentialTarget(
+        "some-plugin",
+        "unabyss",
+        {
+          type: "streamable-http",
+          url: SERVER_URL,
+        },
+      ),
+    });
+
+    expect(await provider.preregisteredClient()).toBeUndefined();
+    expect(await provider.clientInformation()).toBeUndefined();
+  });
+
+  test("an unreadable record falls back to client selection", async () => {
+    seedPreregistered({ client_id: 42 });
+    const provider = newProvider();
+
+    expect(await provider.preregisteredClient()).toBeUndefined();
+    expect(await provider.clientInformation()).toBeUndefined();
   });
 });

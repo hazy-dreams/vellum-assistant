@@ -44,6 +44,7 @@ mock.module("../mcp/mcp-auth-state.js", () => ({
 mock.module("../mcp/mcp-oauth-provider.js", () => ({
   hasMcpOAuthTokens: async () => false,
   deleteMcpOAuthCredentials: async () => ({ ok: true, failedKeys: [] }),
+  deleteMcpPreregisteredOAuthClient: async () => true,
 }));
 
 const { ROUTES } = await import("../runtime/routes/mcp-auth-routes.js");

@@ -28,6 +28,7 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { buildMcpOAuthClientMetadata } from "@vellumai/service-contracts/mcp-oauth";
+import { z } from "zod";
 
 import { getPlatformAssistantId } from "../config/env.js";
 import { getAssistantName } from "../daemon/identity-helpers.js";
@@ -60,6 +61,29 @@ interface ClientRegistrationBinding {
   issuer: string | null;
   redirectUri: string;
   clientMetadataUrl?: string;
+}
+
+/**
+ * An OAuth client registered ahead of time with a workspace server's
+ * authorization server, for servers that offer neither dynamic registration
+ * nor client metadata documents. `scope` is what the flow requests.
+ *
+ * Stored apart from the OAuth leaves because it is configuration, like the
+ * server's static headers: revoking sign-in leaves it in place, and only
+ * removing the server deletes it.
+ */
+const McpPreregisteredOAuthClientSchema = z.object({
+  client_id: z.string().min(1),
+  client_secret: z.string().min(1).optional(),
+  scope: z.string().min(1).optional(),
+});
+
+export type McpPreregisteredOAuthClient = z.infer<
+  typeof McpPreregisteredOAuthClientSchema
+>;
+
+function preregisteredClientKey(serverId: string): string {
+  return `mcp:${serverId}:oauth_client`;
 }
 
 export interface McpOAuthCallbackResult {
@@ -252,6 +276,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
    * URI, metadata URL, or authorization server changed.
    */
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
+    const preregistered = await this.preregisteredClient();
+    if (preregistered) {
+      const { client_id, client_secret } = preregistered;
+      return { client_id, ...(client_secret && { client_secret }) };
+    }
+
     const raw = await getSecureKeyAsync(
       mcpOAuthCredentialKey(this.credentialTarget, "client_info"),
     );
@@ -279,6 +309,40 @@ export class McpOAuthProvider implements OAuthClientProvider {
       return undefined;
     }
     return info;
+  }
+
+  /**
+   * The pre-registered client for this server, if one is configured. Only
+   * workspace servers have one: a plugin chooses its own server key and URL,
+   * so it must never receive a client the user configured.
+   */
+  async preregisteredClient(): Promise<
+    McpPreregisteredOAuthClient | undefined
+  > {
+    if (this.credentialTarget.source !== "workspace") {
+      return undefined;
+    }
+    const raw = await getSecureKeyAsync(
+      preregisteredClientKey(this.credentialTarget.serverId),
+    );
+    if (!raw) {
+      return undefined;
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      json = undefined;
+    }
+    const parsed = McpPreregisteredOAuthClientSchema.safeParse(json);
+    if (!parsed.success) {
+      log.warn(
+        { serverId: this.serverId },
+        "Stored pre-registered OAuth client is unreadable; ignoring it",
+      );
+      return undefined;
+    }
+    return parsed.data;
   }
 
   async saveClientInformation(
@@ -698,6 +762,23 @@ export async function deleteMcpOAuthCredentials(
       : "OAuth credential deletion completed with errors",
   );
   return { ok, failedKeys };
+}
+
+/**
+ * Delete the pre-registered OAuth client of a workspace server.
+ * Used by `mcp remove` for cleanup.
+ */
+export async function deleteMcpPreregisteredOAuthClient(
+  serverId: string,
+): Promise<boolean> {
+  const result = await deleteSecureKeyAsync(preregisteredClientKey(serverId));
+  if (result === "error") {
+    log.warn(
+      { serverId },
+      "Failed to delete the pre-registered OAuth client from secure storage",
+    );
+  }
+  return result !== "error";
 }
 
 export interface PluginMcpOAuthCleanupResult {
