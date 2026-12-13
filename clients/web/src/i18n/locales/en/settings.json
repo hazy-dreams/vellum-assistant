@@ -2592,6 +2592,19 @@
     "rowMeta": "Claude subscription · Local Claude Code sign-in",
     "retry": "Try again"
   },
+  "chatgptModelDiscovery": {
+    "loading": "Loading models from your ChatGPT subscription…",
+    "ready": "Models listed by your ChatGPT subscription.",
+    "empty": "ChatGPT returned no available models. Check your subscription sign-in and refresh.",
+    "stale": "Showing previously listed models. Refresh to check availability.",
+    "loadFailed": "Could not list ChatGPT models. Check your subscription sign-in, then try again.",
+    "supportFailed": "Could not check assistant support for ChatGPT model discovery. Try again.",
+    "updateRequired": "Update this assistant to list ChatGPT subscription models.",
+    "updatedAt": "Last listed: {time}",
+    "selectionUnavailable": "Saved model {model} is not in the listed models. Your selection is preserved.",
+    "refresh": "Refresh ChatGPT models",
+    "retry": "Retry ChatGPT models"
+  },
   "claudeModelDiscovery": {
     "loading": "Loading models from local Claude Code…",
     "ready": "Models discovered from local Claude Code.",

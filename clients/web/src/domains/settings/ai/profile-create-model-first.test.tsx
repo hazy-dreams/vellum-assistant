@@ -23,8 +23,14 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import { createElement, type ReactNode, useSyncExternalStore } from "react";
 
 import {
   SEARCHABLE_SELECT_MENU_MIN_REACH,
@@ -93,9 +99,46 @@ mock.module("@/domains/settings/ai/chatgpt-oauth-section", () => ({
     ),
 }));
 
-const { ProfileEditorModal } = await import(
-  "@/domains/settings/ai/profile-editor-modal"
-);
+const CHATGPT_LISTED = [
+  {
+    provider: "chatgpt" as const,
+    id: "gpt-5.6-luna",
+    displayName: "GPT-5.6 Luna",
+  },
+];
+
+// The subscription's list as discovery last returned it. Tests replace it to
+// play a refresh that lands after the user picked a model.
+let chatgptListed: readonly (typeof CHATGPT_LISTED)[number][] = CHATGPT_LISTED;
+const NOTHING_LISTED: typeof chatgptListed = [];
+const chatgptListeners = new Set<() => void>();
+function setChatgptListed(next: typeof chatgptListed): void {
+  chatgptListed = next;
+  for (const listener of chatgptListeners) {
+    listener();
+  }
+}
+function subscribeChatgptListed(listener: () => void): () => void {
+  chatgptListeners.add(listener);
+  return () => chatgptListeners.delete(listener);
+}
+
+mock.module("@/domains/settings/ai/use-chatgpt-models", () => ({
+  useChatgptModels: (_assistantId: string, enabled: boolean) => ({
+    models: useSyncExternalStore(subscribeChatgptListed, () =>
+      enabled ? chatgptListed : NOTHING_LISTED,
+    ),
+    status: enabled ? "ready" : "disabled",
+    isRefreshing: false,
+    isStale: false,
+    fetchedAt: enabled ? "2026-12-13T00:00:00.000Z" : undefined,
+    error: null,
+    refresh: async () => {},
+  }),
+}));
+
+const { ProfileEditorModal } =
+  await import("@/domains/settings/ai/profile-editor-modal");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -278,7 +321,9 @@ function selectModel(label: string): void {
 
 function candidateCards(): HTMLElement[] {
   return Array.from(
-    document.querySelectorAll<HTMLElement>('[data-testid="provider-candidate"]'),
+    document.querySelectorAll<HTMLElement>(
+      '[data-testid="provider-candidate"]',
+    ),
   );
 }
 
@@ -318,9 +363,8 @@ function selectedCandidateValue(): string | null {
 }
 
 function pickCandidate(value: string): void {
-  const radio = candidateCard(value).querySelector<HTMLElement>(
-    '[role="radio"]',
-  );
+  const radio =
+    candidateCard(value).querySelector<HTMLElement>('[role="radio"]');
   if (!radio) {
     throw new Error(`expected a radio in the "${value}" candidate`);
   }
@@ -725,9 +769,9 @@ describe("the provider step", () => {
       "anthropic::anthropic-work",
       "anthropic::anthropic-personal",
     ]);
-    expect(candidateCard("anthropic::anthropic-personal").textContent).toContain(
-      "Personal",
-    );
+    expect(
+      candidateCard("anthropic::anthropic-personal").textContent,
+    ).toContain("Personal");
   });
 });
 
@@ -856,37 +900,75 @@ describe("a route with no connection yet", () => {
 });
 
 describe("the ChatGPT subscription", () => {
-  test("is a candidate for a Codex-eligible model and nothing else", () => {
-    renderCreate([makeConnection("anthropic-personal")]);
+  const signedIn = () =>
+    makeConnection("chatgpt", "chatgpt", {
+      auth: {
+        type: "oauth_subscription",
+        credential: "credential/chatgpt/oauth",
+      },
+    });
+
+  test("is a candidate for a model the subscription lists and nothing else", () => {
+    renderCreate([signedIn(), makeConnection("anthropic-personal")]);
 
     selectModel("GPT-5.6 Luna");
     expect(candidateValues()).toContain("chatgpt");
-    expect(candidateCard("chatgpt").textContent).toContain("Sign in");
 
     selectModel("GPT-5.4 Nano");
     expect(candidateValues()).not.toContain("chatgpt");
   });
 
-  test("expands the shared connect section rather than a create form", () => {
+  test("is not offered before sign-in, when it has no model list", () => {
     renderCreate([makeConnection("anthropic-personal")]);
 
     selectModel("GPT-5.6 Luna");
-    pickCandidate("chatgpt");
+    expect(candidateValues()).not.toContain("chatgpt");
+  });
 
-    expect(
-      document.querySelector('[data-testid="chatgpt-connect-stub"]'),
-    ).not.toBeNull();
+  test("follows the picked model when a later list renames it", () => {
+    renderCreate([signedIn()]);
+    try {
+      selectModel("GPT-5.6 Luna");
+      expect(selectedCandidateValue()).toBe("chatgpt");
+
+      act(() => {
+        setChatgptListed([
+          { ...CHATGPT_LISTED[0], displayName: "GPT-5.6 Luna (Thinking)" },
+        ]);
+      });
+      expect(modelField().value).toBe("GPT-5.6 Luna (Thinking)");
+      expect(candidateValues()).toEqual(["chatgpt"]);
+    } finally {
+      setChatgptListed(CHATGPT_LISTED);
+    }
+  });
+
+  test("keeps the picked model when a later list drops it", async () => {
+    const saveCalls = renderCreate([signedIn()]);
+    try {
+      selectModel("GPT-5.6 Luna");
+      act(() => {
+        setChatgptListed([]);
+      });
+      expect(modelField().value).toBe("GPT-5.6 Luna");
+      expect(selectedCandidateValue()).toBe("chatgpt");
+
+      await waitFor(() => {
+        expect(getSaveBtn().disabled).toBe(false);
+      });
+      fireEvent.click(getSaveBtn());
+      await waitFor(() => {
+        expect(saveCalls.length).toBe(1);
+      });
+      expect(saveCalls[0].entry.provider).toBe("chatgpt");
+      expect(saveCalls[0].entry.model).toBe("gpt-5.6-luna");
+    } finally {
+      setChatgptListed(CHATGPT_LISTED);
+    }
   });
 
   test("leads once signed in and saves the identity payload", async () => {
-    const saveCalls = renderCreate([
-      makeConnection("chatgpt", "chatgpt", {
-        auth: {
-          type: "oauth_subscription",
-          credential: "credential/chatgpt/oauth",
-        },
-      }),
-    ]);
+    const saveCalls = renderCreate([signedIn()]);
 
     selectModel("GPT-5.6 Luna");
     expect(selectedCandidateValue()).toBe("chatgpt");
@@ -906,7 +988,9 @@ describe("the ChatGPT subscription", () => {
 
 describe("the custom model id path", () => {
   test("saves the typed id through the chosen route", async () => {
-    const saveCalls = renderCreate([makeConnection("openrouter-key", "openrouter")]);
+    const saveCalls = renderCreate([
+      makeConnection("openrouter-key", "openrouter"),
+    ]);
 
     selectModel("Enter a custom model ID…");
     fireEvent.change(getInputByPlaceholder("provider/model-id"), {
@@ -925,7 +1009,7 @@ describe("the custom model id path", () => {
     expect(saveCalls[0].entry.model).toBe("someone/new-model");
   });
 
-  test("never offers the subscription, which only accepts Codex ids", () => {
+  test("never offers the subscription, which offers only its listed models", () => {
     renderCreate([makeConnection("anthropic-personal")]);
 
     selectModel("Enter a custom model ID…");

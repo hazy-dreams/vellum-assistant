@@ -38,7 +38,9 @@ import {
   useProviderPickerAvailability,
 } from "@/domains/settings/ai/provider-picker-availability";
 import { claudeModelOptions } from "./claude-model-options";
-import { ClaudeModelDiscoveryStatus } from "./claude-model-discovery-status";
+import { findClaudeModel } from "./claude-model-options";
+import { SubscriptionModelDiscoveryStatus } from "./subscription-model-discovery-status";
+import type { ChatgptModelDiscovery } from "./use-chatgpt-models";
 import type { ClaudeModelDiscovery } from "./use-claude-models";
 
 import type {
@@ -69,6 +71,7 @@ const CUSTOM_MODEL_OPTION_VALUE = "__custom-model-id__";
 interface ProfileEditorProviderSectionProps {
   provider: ConnectionProvider | "";
   claudeModels?: ClaudeModelDiscovery;
+  chatgptModels?: ChatgptModelDiscovery;
   model: string;
   providerConnection: string;
   onProviderChange: (newProvider: ConnectionProvider) => void;
@@ -110,6 +113,7 @@ interface ProfileEditorProviderSectionProps {
 export function ProfileEditorProviderSection({
   provider,
   claudeModels,
+  chatgptModels,
   model,
   providerConnection,
   onProviderChange,
@@ -143,8 +147,7 @@ export function ProfileEditorProviderSection({
     providerConnection,
     availableConnectionsForProvider,
   );
-  // The chatgpt identity validates models against the Codex set at the
-  // schema, so a typed id outside the list could never save.
+  // Subscription providers offer the models their account lists.
   const allowsCustomModel =
     provider !== "" &&
     provider !== CHATGPT_CONNECTION_PROVIDER &&
@@ -224,6 +227,9 @@ export function ProfileEditorProviderSection({
       if (provider === CLAUDE_AGENT_SDK_PROVIDER) {
         return claudeModels?.models ?? [];
       }
+      if (provider === CHATGPT_CONNECTION_PROVIDER) {
+        return chatgptModels?.models ?? [];
+      }
       const catalogModels = getVisibleModelsForProvider(provider, catalogFlags);
       if (catalogModels.length > 0) {
         if (
@@ -263,6 +269,7 @@ export function ProfileEditorProviderSection({
       availableConnectionsForProvider,
       catalogFlags,
       claudeModels?.models,
+      chatgptModels?.models,
     ]);
 
   // The Model dropdown always offers the profile's currently-bound model, even
@@ -275,7 +282,10 @@ export function ProfileEditorProviderSection({
       if (!model || availableModels.some((m) => m.id === model)) {
         return availableModels;
       }
-      if (provider === CLAUDE_AGENT_SDK_PROVIDER) {
+      if (
+        provider === CLAUDE_AGENT_SDK_PROVIDER ||
+        provider === CHATGPT_CONNECTION_PROVIDER
+      ) {
         return claudeModelOptions(availableModels, {
           id: model,
           displayName: model,
@@ -297,7 +307,8 @@ export function ProfileEditorProviderSection({
   // drift apart.
   const modelEmptyState = !provider
     ? "no-provider"
-    : provider === CLAUDE_AGENT_SDK_PROVIDER
+    : provider === CLAUDE_AGENT_SDK_PROVIDER ||
+        provider === CHATGPT_CONNECTION_PROVIDER
       ? null
       : availableModels.length === 0
         ? provider === OPENAI_COMPATIBLE_PROVIDER
@@ -342,7 +353,13 @@ export function ProfileEditorProviderSection({
   // resets the model on provider switch, so this never strands a
   // cross-provider binding.
   useEffect(() => {
-    if (!provider || provider === CLAUDE_AGENT_SDK_PROVIDER) {
+    // Subscription lists are live: a refresh or outage must never clear a
+    // saved model.
+    if (
+      !provider ||
+      provider === CLAUDE_AGENT_SDK_PROVIDER ||
+      provider === CHATGPT_CONNECTION_PROVIDER
+    ) {
       return;
     }
     // While the user is typing a custom id it won't match the catalog or
@@ -600,8 +617,17 @@ export function ProfileEditorProviderSection({
           />
         )}
         {provider === CLAUDE_AGENT_SDK_PROVIDER && claudeModels ? (
-          <ClaudeModelDiscoveryStatus
+          <SubscriptionModelDiscoveryStatus
             discovery={claudeModels}
+            copy="claudeModelDiscovery"
+            selectedModel={model}
+            isListed={(models, id) => findClaudeModel(models, id) !== undefined}
+          />
+        ) : null}
+        {provider === CHATGPT_CONNECTION_PROVIDER && chatgptModels ? (
+          <SubscriptionModelDiscoveryStatus
+            discovery={chatgptModels}
+            copy="chatgptModelDiscovery"
             selectedModel={model}
           />
         ) : null}

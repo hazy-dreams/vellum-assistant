@@ -2592,6 +2592,19 @@
     "rowMeta": "Claude 訂閱 · 本機 Claude Code 登入",
     "retry": "重試"
   },
+  "chatgptModelDiscovery": {
+    "loading": "正在從你的 ChatGPT 訂閱載入模型…",
+    "ready": "你的 ChatGPT 訂閱提供的模型。",
+    "empty": "ChatGPT 未傳回可用模型。請檢查訂閱登入狀態並重新整理。",
+    "stale": "正在顯示先前取得的模型。請重新整理以檢查可用性。",
+    "loadFailed": "無法取得 ChatGPT 模型。請檢查訂閱登入狀態，然後重試。",
+    "supportFailed": "無法檢查助理是否支援取得 ChatGPT 模型。請重試。",
+    "updateRequired": "請更新此助理，以取得 ChatGPT 訂閱模型。",
+    "updatedAt": "上次取得時間：{time}",
+    "selectionUnavailable": "已儲存的模型 {model} 不在清單中。已保留你的選擇。",
+    "refresh": "重新整理 ChatGPT 模型",
+    "retry": "重新取得 ChatGPT 模型"
+  },
   "claudeModelDiscovery": {
     "loading": "正在從本機 Claude Code 載入模型…",
     "ready": "已從本機 Claude Code 取得模型。",

@@ -90,21 +90,54 @@ describe("ProfileEditorProviderSection with a ChatGPT subscription", () => {
     ).toBeNull();
   });
 
-  test("the chatgpt identity lists Codex models with no custom-id escape", () => {
+  const listed = (models: { id: string; displayName: string }[]) => ({
+    models: models.map((model) => ({ provider: "chatgpt" as const, ...model })),
+    status: "ready" as const,
+    isRefreshing: false,
+    isStale: false,
+    fetchedAt: "2026-12-13T00:00:00.000Z",
+    error: null,
+    refresh: async () => {},
+  });
+
+  test("the chatgpt identity lists the subscription's models with no custom-id escape", () => {
     renderSection({
       provider: "chatgpt",
       connections: [SUBSCRIPTION_CONNECTION],
       availableConnectionsForProvider: [SUBSCRIPTION_CONNECTION],
+      chatgptModels: listed([{ id: "gpt-future", displayName: "GPT Future" }]),
     });
 
     openModelList();
 
     const labels = optionLabels();
-    expect(labels.some((l) => l.includes("GPT-5.6 Terra"))).toBe(true);
-    expect(labels.some((l) => l.includes("Nano"))).toBe(false);
+    expect(labels.some((l) => l.includes("GPT Future"))).toBe(true);
+    expect(labels.some((l) => l.includes("GPT-5.6 Terra"))).toBe(false);
     expect(labels.some((l) => l.includes("Enter a custom model ID"))).toBe(
       false,
     );
+  });
+
+  test("keeps a saved model the subscription no longer lists", () => {
+    const onModelChange = mock(() => {});
+    renderSection({
+      provider: "chatgpt",
+      model: "gpt-retired",
+      connections: [SUBSCRIPTION_CONNECTION],
+      availableConnectionsForProvider: [SUBSCRIPTION_CONNECTION],
+      chatgptModels: listed([{ id: "gpt-future", displayName: "GPT Future" }]),
+      onModelChange,
+    });
+
+    openModelList();
+
+    expect(onModelChange).not.toHaveBeenCalled();
+    expect(optionLabels().some((l) => l.includes("gpt-retired"))).toBe(true);
+    expect(
+      screen.queryByText(
+        "Saved model gpt-retired is not in the listed models. Your selection is preserved.",
+      ),
+    ).toBeTruthy();
   });
 });
 
