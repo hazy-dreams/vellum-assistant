@@ -22,6 +22,7 @@ export const MESSAGE_KEYS = {
   CHATGPT_MODELS_DISCOVERY_FAILED: "inference.chatgptModels.discoveryFailed",
   CHATGPT_MODELS_INVALID_REQUEST: "inference.chatgptModels.invalidRequest",
   AGENT_LOOP_UNPARSEABLE_TOOL_RETRY_STOP: "agentLoop.unparseableToolRetryStop",
+  MCP_APPROVAL_RETRY_IN_APP: "mcp.approval.retryInApp",
   PLUGIN_MCP_OAUTH_CREDENTIALS_UNCHECKED:
     "plugin.uninstall.mcp_oauth_credentials_unchecked",
 } as const;
@@ -45,6 +46,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT model discovery accepts an optional boolean refresh.",
     "inference.chatgptModels.signInRequired":
       "Sign in to your ChatGPT subscription to list its models.",
+    "mcp.approval.retryInApp":
+      "This action needs approval and did not run. Ask again in the Vellum app to review the options.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "Credential storage is unavailable, so historical plugin MCP OAuth credentials could not be checked.",
   },
@@ -61,6 +64,8 @@ export const MESSAGE_CATALOGS: Record<
       "La búsqueda de modelos de ChatGPT solo acepta un valor booleano opcional en refresh.",
     "inference.chatgptModels.signInRequired":
       "Inicia sesión en tu suscripción de ChatGPT para ver sus modelos.",
+    "mcp.approval.retryInApp":
+      "Esta acción requiere aprobación y no se ejecutó. Vuelve a pedirla en la aplicación de Vellum para revisar las opciones.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "El almacenamiento de credenciales no está disponible, por lo que no se pudieron comprobar las credenciales históricas de OAuth de MCP del plugin.",
   },
@@ -77,6 +82,8 @@ export const MESSAGE_CATALOGS: Record<
       "Поиск моделей ChatGPT принимает только необязательный логический параметр refresh.",
     "inference.chatgptModels.signInRequired":
       "Войдите в подписку ChatGPT, чтобы увидеть список её моделей.",
+    "mcp.approval.retryInApp":
+      "Это действие требует подтверждения и не было выполнено. Повторите запрос в приложении Vellum, чтобы просмотреть варианты.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "Хранилище учетных данных недоступно, поэтому не удалось проверить сохраненные учетные данные OAuth MCP плагина.",
   },
@@ -93,6 +100,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT 模型发现仅接受可选的布尔值 refresh。",
     "inference.chatgptModels.signInRequired":
       "请登录你的 ChatGPT 订阅以列出其模型。",
+    "mcp.approval.retryInApp":
+      "此操作需要批准，尚未执行。请在 Vellum 应用中重新提出请求并查看选项。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "凭据存储不可用，因此无法检查该插件之前的 MCP OAuth 凭据。",
   },
@@ -109,6 +118,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT 模型探索僅接受選用的布林值 refresh。",
     "inference.chatgptModels.signInRequired":
       "請登入你的 ChatGPT 訂閱以列出其模型。",
+    "mcp.approval.retryInApp":
+      "此操作需要核准，尚未執行。請在 Vellum 應用程式中重新提出要求並查看選項。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
       "憑證儲存空間無法使用，因此無法檢查此外掛程式先前的 MCP OAuth 憑證。",
   },

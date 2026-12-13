@@ -131,6 +131,37 @@ describe("pending_question resolver — ask_question branch", () => {
     ]);
   });
 
+  test("a typed option number resolves as that option", async () => {
+    const resolved: QuestionPromptResult[] = [];
+    registerQuestion("req-q1", ["apple", "banana"], (v) =>
+      resolved.push(v as QuestionPromptResult),
+    );
+
+    const result = await resolver!.resolve(
+      makeContext({ action: "approve_once", userText: " 2 " }),
+    );
+
+    expect(result).toEqual({ ok: true, applied: true });
+    expect(resolved[0]?.entries).toEqual([
+      { questionId: "q1", decision: "option", optionId: "banana" },
+    ]);
+  });
+
+  test("a number outside the listed options stays free text", async () => {
+    const resolved: QuestionPromptResult[] = [];
+    registerQuestion("req-q1", ["apple", "banana"], (v) =>
+      resolved.push(v as QuestionPromptResult),
+    );
+
+    await resolver!.resolve(
+      makeContext({ action: "approve_once", userText: "3" }),
+    );
+
+    expect(resolved[0]?.entries).toEqual([
+      { questionId: "q1", decision: "free_text", text: "3" },
+    ]);
+  });
+
   test("free text resolves as a free_text answer", async () => {
     const resolved: QuestionPromptResult[] = [];
     registerQuestion("req-q1", ["apple", "banana"], (v) =>

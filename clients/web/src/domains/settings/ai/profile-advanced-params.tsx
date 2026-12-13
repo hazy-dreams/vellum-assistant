@@ -327,7 +327,7 @@ export function ProfileAdvancedParams({
           onChange={onContextWindowChange}
           defaultValue={resolvedContextWindowDefault}
           max={contextWindowCeiling}
-          disabled={isReadOnly || !selectedModel}
+          disabled={isReadOnly}
         />
       )}
 

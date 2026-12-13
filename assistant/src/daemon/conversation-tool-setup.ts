@@ -20,8 +20,10 @@ import {
   SEND_USER_MESSAGE_TOOL_NAME,
 } from "../config/send-user-message-gate.js";
 import { canUseVirtualDesktop } from "../desktop/virtual-desktop-feature.js";
+import { MESSAGE_KEYS, t } from "../i18n/index.js";
 import { supportsChannelReaction } from "../messaging/providers/index.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
+import { QuestionPrompter } from "../permissions/question-prompter.js";
 import type { SecretPrompter } from "../permissions/secret-prompter.js";
 import {
   type ConversationToolSurface,
@@ -519,6 +521,45 @@ export function createToolExecutor(
           toolUseId,
         ),
       proxyApprovalCallback: createProxyApprovalCallback(prompter, ctx),
+      requestMcpApproval: async ({
+        toolName,
+        reason,
+        options,
+        signal,
+        timeoutMs,
+      }) => {
+        if (toolContext.trustClass !== "guardian") {
+          return undefined;
+        }
+        const inApp =
+          toolContext.executionChannel === "vellum" &&
+          toolContext.supportsDynamicUi === true &&
+          toolContext.isInteractive === true;
+        if (
+          toolContext.callSessionId ||
+          !(inApp || toolContext.supportsGuardianQuestionCards === true)
+        ) {
+          throw new Error(t(MESSAGE_KEYS.MCP_APPROVAL_RETRY_IN_APP));
+        }
+        // A channel card carries only the question text, so the server's
+        // reason is the question there.
+        const outcome = await new QuestionPrompter().prompt({
+          conversationId: ctx.conversationId,
+          toolUseId,
+          signal,
+          timeoutMs,
+          questions: [
+            inApp
+              ? { question: toolName, description: reason, options }
+              : { question: reason.trim() || toolName, options },
+          ],
+        });
+        const answer = outcome.entries[0];
+        if (outcome.overall === "completed" && answer?.decision === "option") {
+          return answer.optionId;
+        }
+        return undefined;
+      },
       requestSecret: async (params) => {
         return secretPrompter.prompt(
           params.service,

@@ -32,6 +32,15 @@ import type {
   RiskPatternScopeOption,
 } from "@vellumai/gateway-client";
 
+/** Collect an explicit option from an in-app approval card, not from chat text. */
+export type McpApprovalPrompt = (params: {
+  toolName: string;
+  reason: string;
+  options: { id: string; label: string }[];
+  signal: AbortSignal;
+  timeoutMs: number;
+}) => Promise<string | undefined>;
+
 export type ExecutionTarget = "sandbox" | "host";
 
 /** The kind of extension that owns a tool. Core tools have no owner. */
@@ -255,6 +264,7 @@ export interface ToolContext {
     allowedTools?: string[];
     allowedDomains?: string[];
   }) => Promise<unknown>;
+  requestMcpApproval?: McpApprovalPrompt;
   /** Optional callback to send a message to the connected client (e.g. open_url). */
   sendToClient?: (msg: { type: string; [key: string]: unknown }) => void;
   /** True when an interactive client is connected (not just a no-op callback). */
