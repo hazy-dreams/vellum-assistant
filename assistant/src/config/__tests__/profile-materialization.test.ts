@@ -146,6 +146,26 @@ describe("completeCustomProfile", () => {
     }
   });
 
+  test("a chatgpt default keeps chatgpt only for models it serves", () => {
+    const chatgptDefault = LLMConfigBase.parse({
+      ...fullDefault,
+      provider: "chatgpt",
+      provider_connection: undefined,
+      model: "gpt-6-sol",
+    });
+    const claude = completeCustomProfile(chatgptDefault, {
+      model: "claude-fable-5",
+    });
+    expect(claude.provider).not.toBe("chatgpt");
+    expect(
+      completeCustomProfile(chatgptDefault, { model: "gpt-6-luna" }).provider,
+    ).toBe("chatgpt");
+    expect(
+      completeCustomProfile(chatgptDefault, { model: "gpt-7-preview" })
+        .provider,
+    ).toBe("chatgpt");
+  });
+
   test("keeps an explicit provider_connection even when the provider is implied", () => {
     const completed = completeCustomProfile(fullDefault, {
       model: "gpt-5.5",
