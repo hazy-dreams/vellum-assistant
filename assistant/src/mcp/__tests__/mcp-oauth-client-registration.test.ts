@@ -11,7 +11,7 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { auth } from "@modelcontextprotocol/client";
 
 const CALLBACK_URL =
   "https://platform.example/v1/gateway/callbacks/abc/webhooks/oauth/callback/";
@@ -339,6 +339,7 @@ describe("MCP SDK URL-based client selection", () => {
     );
     expect(JSON.parse(store.get("mcp:upwork:client_info") ?? "null")).toEqual({
       client_id: CLIENT_METADATA_URL,
+      issuer: "https://www.upwork.test",
     });
   });
 });
@@ -364,6 +365,7 @@ describe("pre-registered client", () => {
     client_id: "preregistered-id",
     client_secret: "preregistered-secret",
     scope: "scope.read offline_access",
+    issuer: ISSUER,
   };
 
   function seedPreregistered(value: unknown = PREREGISTERED): void {
@@ -434,6 +436,22 @@ describe("pre-registered client", () => {
     expect(store.has("mcp:unabyss:client_info")).toBe(false);
   });
 
+  test("is never presented to a different authorization server", async () => {
+    seedPreregistered({ ...PREREGISTERED, issuer: "https://other.example" });
+
+    await expect(startFlow()).rejects.toThrow();
+
+    expect(store.has("mcp:unabyss:client_info")).toBe(false);
+  });
+
+  test("a record that names no authorization server is ignored", async () => {
+    const { issuer: _issuer, ...unbound } = PREREGISTERED;
+    seedPreregistered(unbound);
+    const provider = newProvider();
+
+    expect(await provider.preregisteredClient()).toBeUndefined();
+  });
+
   test("authenticates the code exchange with its secret", async () => {
     seedPreregistered();
     const { provider, requests, fetchFn } = await startFlow();
@@ -466,6 +484,7 @@ describe("pre-registered client", () => {
     expect(await provider.clientInformation()).toEqual({
       client_id: "preregistered-id",
       client_secret: "preregistered-secret",
+      issuer: ISSUER,
     });
   });
 

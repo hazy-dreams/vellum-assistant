@@ -47,9 +47,8 @@ describe("MCP AbortSignal threading", () => {
       await client.callTool("my-tool", { foo: "bar" }, ac.signal);
 
       expect(callToolSpy).toHaveBeenCalledTimes(1);
-      const [params, resultSchema, options] = callToolSpy.mock.calls[0];
+      const [params, options] = callToolSpy.mock.calls[0];
       expect(params).toEqual({ name: "my-tool", arguments: { foo: "bar" } });
-      expect(resultSchema).toBeUndefined();
       expect(options).toEqual({ signal: ac.signal });
     });
 
@@ -67,26 +66,24 @@ describe("MCP AbortSignal threading", () => {
       await client.callTool("my-tool", { foo: "bar" });
 
       expect(callToolSpy).toHaveBeenCalledTimes(1);
-      const [_params, _resultSchema, options] = callToolSpy.mock.calls[0];
+      const [_params, options] = callToolSpy.mock.calls[0];
       expect(options).toBeUndefined();
     });
 
     test("already-aborted signal causes the SDK call to reject", async () => {
       const client = new McpClient("test-server");
 
-      const callToolSpy = jest
-        .fn()
-        .mockImplementation((_p: any, _r: any, opts: any) => {
-          if (opts?.signal?.aborted) {
-            return Promise.reject(
-              new DOMException("The operation was aborted.", "AbortError"),
-            );
-          }
-          return Promise.resolve({
-            content: [{ type: "text", text: "ok" }],
-            isError: false,
-          });
+      const callToolSpy = jest.fn().mockImplementation((_p: any, opts: any) => {
+        if (opts?.signal?.aborted) {
+          return Promise.reject(
+            new DOMException("The operation was aborted.", "AbortError"),
+          );
+        }
+        return Promise.resolve({
+          content: [{ type: "text", text: "ok" }],
+          isError: false,
         });
+      });
 
       (client as any).connected = true;
       (client as any).client = { callTool: callToolSpy };

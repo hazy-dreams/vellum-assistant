@@ -65,6 +65,24 @@ describe("McpOAuthProvider callback", () => {
     }
   });
 
+  test("delivers the callback's code and issuer to the waiting flow", async () => {
+    const provider = newProvider();
+    await provider.startCallbackServer();
+    const state = "a".repeat(32);
+    await provider.redirectToAuthorization(
+      new URL(`https://auth.example.com/authorize?state=${state}`),
+    );
+    const { consumeCallback } =
+      await import("../../security/oauth-callback-registry.js");
+
+    consumeCallback(state, "auth-code-1", "https://auth.example.com");
+
+    expect(await provider.waitForCode()).toEqual({
+      code: "auth-code-1",
+      iss: "https://auth.example.com",
+    });
+  });
+
   test("stopCallbackServer() still rejects a consumer that is awaiting the code", async () => {
     const provider = newProvider();
     await provider.startCallbackServer();

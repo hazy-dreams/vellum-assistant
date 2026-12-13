@@ -10,11 +10,11 @@
 
 import {
   auth,
+  Client,
+  SSEClientTransport,
+  StreamableHTTPClientTransport,
   UnauthorizedError,
-} from "@modelcontextprotocol/sdk/client/auth.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+} from "@modelcontextprotocol/client";
 
 import { reloadMcpServers } from "../daemon/mcp-reload-service.js";
 import { getLogger } from "../util/logger.js";
@@ -29,7 +29,10 @@ import {
   setMcpAuthPending,
 } from "./mcp-auth-state.js";
 import { getMcpHeaders } from "./mcp-header-store.js";
-import { McpOAuthProvider } from "./mcp-oauth-provider.js";
+import {
+  type McpOAuthCallback,
+  McpOAuthProvider,
+} from "./mcp-oauth-provider.js";
 
 const log = getLogger("mcp-auth-orchestrator");
 
@@ -124,7 +127,7 @@ export async function orchestrateMcpOAuthConnect(args: {
       // Apply an explicit timeout: the deferred code promise relies on the
       // caller for time-boxing. Without this race, a tail leaks forever if
       // the user never completes the OAuth handshake.
-      const code = await Promise.race([
+      const callback = await Promise.race([
         codePromise,
         new Promise<never>((_, reject) => {
           const t = setTimeout(
@@ -137,7 +140,7 @@ export async function orchestrateMcpOAuthConnect(args: {
           }
         }),
       ]);
-      await flow.finish(code);
+      await flow.finish(callback);
       const applied = setMcpAuthComplete(serverId, attemptId, targetKey);
       if (!applied) {
         log.info(
@@ -192,13 +195,13 @@ export async function orchestrateMcpOAuthConnect(args: {
 const CALLBACK_TIMEOUT_MS = 2 * 60 * 1000;
 
 /**
- * How a started flow is completed once the callback delivers a code, or
+ * How a started flow is completed once the callback arrives, or
  * "authenticated" when the stored credentials already work.
  */
 type AuthFlow =
   | "authenticated"
   | {
-      finish: (code: string) => Promise<unknown>;
+      finish: (callback: McpOAuthCallback) => Promise<unknown>;
       close: () => Promise<void>;
     };
 
@@ -241,7 +244,10 @@ async function startWithProbe(
     await client.connect(mcpTransport);
   } catch (err) {
     if (err instanceof UnauthorizedError) {
-      return { finish: (code) => mcpTransport.finishAuth(code), close };
+      return {
+        finish: ({ code, iss }) => mcpTransport.finishAuth(code, iss),
+        close,
+      };
     }
     await close();
     throw err;
@@ -265,8 +271,8 @@ async function startDirectly(
     return "authenticated";
   }
   return {
-    finish: (authorizationCode) =>
-      auth(provider, { ...options, authorizationCode }),
+    finish: ({ code, iss }) =>
+      auth(provider, { ...options, authorizationCode: code, iss }),
     close: async () => {},
   };
 }
