@@ -41,7 +41,7 @@ interface FieldOverrides {
   contextWindowMaxInputTokens?: number | null;
   onMaxTokensChange?: (v: number | null) => void;
   onContextWindowChange?: (v: number | null) => void;
-  selectedModel?: typeof MODEL;
+  selectedModel?: typeof MODEL | null;
   defaultMaxOutputTokens?: number;
   defaultContextWindowMaxInputTokens?: number;
   topPEnabled?: boolean;
@@ -58,7 +58,9 @@ function renderParams(overrides: FieldOverrides) {
       visibility={overrides.visibility}
       isReadOnly={overrides.isReadOnly ?? false}
       model="claude-opus-4"
-      selectedModel={overrides.selectedModel ?? MODEL}
+      selectedModel={
+        overrides.selectedModel === undefined ? MODEL : overrides.selectedModel
+      }
       defaultMaxOutputTokens={overrides.defaultMaxOutputTokens}
       defaultContextWindowMaxInputTokens={
         overrides.defaultContextWindowMaxInputTokens
@@ -262,6 +264,30 @@ describe("ProfileAdvancedParams token-budget fields", () => {
     const slider = screen.getByRole("slider");
     expect(slider.getAttribute("aria-valuenow")).toBe("1000000");
     expect(slider.getAttribute("aria-valuemax")).toBe("1000000");
+  });
+
+  test("allows a history budget for an uncatalogued model", () => {
+    const onChange = mock((_value: number | null) => {});
+    renderParams({
+      visibility: contextOnly,
+      selectedModel: null,
+      onContextWindowChange: onChange,
+    });
+    const input = screen.getByRole("spinbutton", {
+      name: "Context Window (tokens)",
+    }) as HTMLInputElement;
+    expect(input.disabled).toBe(false);
+    expect(input.max).toBe("200000");
+    fireEvent.change(input, { target: { value: "150000" } });
+    expect(onChange).toHaveBeenLastCalledWith(150_000);
+  });
+
+  test("keeps the history budget locked for read-only profiles", () => {
+    renderParams({ visibility: contextOnly, isReadOnly: true });
+    const input = screen.getByRole("spinbutton", {
+      name: "Context Window (tokens)",
+    }) as HTMLInputElement;
+    expect(input.disabled).toBe(true);
   });
 
   test("typing an explicit limit commits the parsed value", () => {
@@ -556,4 +582,3 @@ describe("ProfileAdvancedParams read-only segment controls", () => {
     expect(onSpeedChange).toHaveBeenLastCalledWith("fast");
   });
 });
-
