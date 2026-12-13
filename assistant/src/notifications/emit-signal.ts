@@ -17,6 +17,7 @@ import {
   getGuardianDelivery,
   guardianForChannel,
 } from "../contacts/guardian-delivery-reader.js";
+import { enabledIMessageAddress } from "../messaging/providers/imessage/transport.js";
 import type { ConversationCreateType } from "../persistence/conversation-types.js";
 import { isPlatformClientConfigured } from "../platform/client.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
@@ -148,12 +149,21 @@ export async function getConnectedChannels(): Promise<NotificationChannel[]> {
         // and reports a delivery failure when credentials are absent.
         channels.push(channel);
         break;
-      case "telegram":
-      case "imessage": {
+      case "telegram": {
         // Connected when the resolved guardian has a delivery endpoint —
         // mirroring destination-resolver so we never mark connected what
         // can't be delivered.
         if (resolveChannelChatId(guardians, channel)) {
+          channels.push(channel);
+        }
+        break;
+      }
+      case "imessage": {
+        // The guardian binding outlives a disabled channel, so the chat must
+        // also be the one the enabled iMessage config pins, as the adapter
+        // requires at send time.
+        const chatId = resolveChannelChatId(guardians, channel);
+        if (chatId && enabledIMessageAddress(chatId)) {
           channels.push(channel);
         }
         break;

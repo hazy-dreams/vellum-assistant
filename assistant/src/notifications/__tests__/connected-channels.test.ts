@@ -27,7 +27,20 @@ mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: async () => gatewayGuardians,
 }));
 
+let imessageConfig: Record<string, unknown> | undefined;
+const realLoader = await import("../../config/loader.js");
+mock.module("../../config/loader.js", () => ({
+  ...realLoader,
+  loadRawConfig: () => ({ imessage: imessageConfig }),
+}));
+
 const { getConnectedChannels } = await import("../emit-signal.js");
+
+const imessageOn = (chatId: string) => ({
+  enabled: true,
+  chatId,
+  guardianHandle: "+12025550142",
+});
 
 function gatewayBinding(
   channelType: string,
@@ -45,6 +58,7 @@ function gatewayBinding(
 beforeEach(() => {
   deliverableChannels = [];
   gatewayGuardians = null;
+  imessageConfig = undefined;
 });
 
 describe("getConnectedChannels gateway connectivity", () => {
@@ -92,8 +106,26 @@ describe("getConnectedChannels gateway connectivity", () => {
 
   test("marks imessage connected from the guardian's pinned chat", async () => {
     deliverableChannels = ["imessage"];
-    gatewayGuardians = [gatewayBinding("imessage", "chat-uuid")];
+    gatewayGuardians = [
+      gatewayBinding("imessage", "550e8400-e29b-41d4-a716-446655440000"),
+    ];
+    imessageConfig = imessageOn("550e8400-e29b-41d4-a716-446655440000");
     expect(await getConnectedChannels()).toContain("imessage");
+  });
+
+  test("marks imessage disconnected when disabled or pinned to another chat", async () => {
+    deliverableChannels = ["imessage"];
+    gatewayGuardians = [
+      gatewayBinding("imessage", "550e8400-e29b-41d4-a716-446655440000"),
+    ];
+    for (const config of [
+      undefined,
+      { ...imessageOn("550e8400-e29b-41d4-a716-446655440000"), enabled: false },
+      imessageOn("6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+    ]) {
+      imessageConfig = config;
+      expect(await getConnectedChannels()).not.toContain("imessage");
+    }
   });
 
   test("marks imessage disconnected when the gateway has no binding", async () => {
