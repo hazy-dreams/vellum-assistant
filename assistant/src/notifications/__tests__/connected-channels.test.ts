@@ -90,6 +90,18 @@ describe("getConnectedChannels gateway connectivity", () => {
     expect(await getConnectedChannels()).not.toContain("discord");
   });
 
+  test("marks imessage connected from the guardian's pinned chat", async () => {
+    deliverableChannels = ["imessage"];
+    gatewayGuardians = [gatewayBinding("imessage", "chat-uuid")];
+    expect(await getConnectedChannels()).toContain("imessage");
+  });
+
+  test("marks imessage disconnected when the gateway has no binding", async () => {
+    deliverableChannels = ["imessage"];
+    gatewayGuardians = [];
+    expect(await getConnectedChannels()).not.toContain("imessage");
+  });
+
   test("always reports vellum and platform connected", async () => {
     deliverableChannels = ["vellum", "platform"];
     gatewayGuardians = null;

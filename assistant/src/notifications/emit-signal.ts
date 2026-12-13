@@ -23,6 +23,7 @@ import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { getLogger } from "../util/logger.js";
 import { withSqliteRetry } from "../util/sqlite-retry.js";
 import { DiscordAdapter } from "./adapters/discord.js";
+import { IMessageAdapter } from "./adapters/imessage.js";
 import { VellumAdapter } from "./adapters/macos.js";
 import { PlatformPushAdapter } from "./adapters/platform.js";
 import { SlackAdapter } from "./adapters/slack.js";
@@ -72,6 +73,7 @@ export function getBroadcaster(): NotificationBroadcaster {
       new TelegramAdapter(),
       new SlackAdapter(),
       new DiscordAdapter(),
+      new IMessageAdapter(),
       new PlatformPushAdapter(),
     ]);
 
@@ -146,7 +148,8 @@ export async function getConnectedChannels(): Promise<NotificationChannel[]> {
         // and reports a delivery failure when credentials are absent.
         channels.push(channel);
         break;
-      case "telegram": {
+      case "telegram":
+      case "imessage": {
         // Connected when the resolved guardian has a delivery endpoint —
         // mirroring destination-resolver so we never mark connected what
         // can't be delivered.

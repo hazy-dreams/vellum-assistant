@@ -29,15 +29,15 @@ describe("channelSupportsInlineOptions", () => {
   });
 });
 
-// Strict subset of the inline-options channels: only channels with a
-// notification adapter that renders card actions can receive a parked
+// Only channels with a notification adapter can receive a parked
 // ask_question as a guardian-request card. WhatsApp renders approval buttons
 // on direct sends but has no notification adapter, so it must stay false —
 // parking a question for it would hang the turn with no card ever delivered.
 describe("channelSupportsGuardianQuestionCards", () => {
-  test("true only for channels with a card-rendering notification adapter", () => {
+  test("true only for channels with a notification adapter", () => {
     expect(channelSupportsGuardianQuestionCards("telegram")).toBe(true);
     expect(channelSupportsGuardianQuestionCards("slack")).toBe(true);
+    expect(channelSupportsGuardianQuestionCards("imessage")).toBe(true);
   });
 
   test("false for whatsapp (approval buttons but no notification adapter)", () => {

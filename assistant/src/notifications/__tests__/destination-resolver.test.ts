@@ -79,6 +79,34 @@ describe("resolveDestinations — gateway guardian list", () => {
     expect(result.has("telegram")).toBe(false);
   });
 
+  test("imessage addresses the guardian's pinned chat", () => {
+    const list = [
+      guardian({
+        channelType: "imessage",
+        address: "+15555550123",
+        externalChatId: "chat-uuid",
+      }),
+    ];
+    const result = resolveDestinations(["imessage"], list);
+    expect(result.get("imessage")).toEqual({
+      channel: "imessage",
+      endpoint: "chat-uuid",
+      metadata: { externalUserId: "+15555550123" },
+      bindingContext: {
+        sourceChannel: "imessage",
+        externalChatId: "chat-uuid",
+        externalUserId: "+15555550123",
+      },
+    });
+  });
+
+  test("imessage without a pinned chat is omitted", () => {
+    const list = [
+      guardian({ channelType: "imessage", address: "+15555550123" }),
+    ];
+    expect(resolveDestinations(["imessage"], list).has("imessage")).toBe(false);
+  });
+
   test("discord addresses the guardian's user snowflake, never a room id", () => {
     const list = [
       guardian({

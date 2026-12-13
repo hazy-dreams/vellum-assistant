@@ -51,20 +51,24 @@ export const imessageTransport: ChannelTransport = {
   },
 };
 
-/** The enabled iMessage config, when the callback addresses its pinned chat. */
-function pinnedAddress(ctx: CallbackContext, chatId: string) {
+/** The enabled iMessage config, when it pins this chat. */
+export function enabledIMessageAddress(chatId: string) {
   const address = EnabledIMessageConfigSchema.safeParse(
     loadRawConfig().imessage,
   );
-  if (
-    !address.success ||
-    address.data.chatId !== chatId ||
-    ctx.params.chatId !== chatId
-  ) {
+  return address.success && address.data.chatId === chatId
+    ? address.data
+    : undefined;
+}
+
+/** The enabled iMessage config, when the callback addresses its pinned chat. */
+function pinnedAddress(ctx: CallbackContext, chatId: string) {
+  const address = enabledIMessageAddress(chatId);
+  if (!address || ctx.params.chatId !== chatId) {
     throw new ChannelDeliveryError(
       403,
       "iMessage callback does not match its chat",
     );
   }
-  return address.data;
+  return address;
 }

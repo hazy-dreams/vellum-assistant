@@ -123,6 +123,13 @@ describe("channel policy registry", () => {
     }
   });
 
+  test("imessage is deliverable and continues the pinned chat's conversation", () => {
+    expect(isNotificationDeliverable("imessage")).toBe(true);
+    expect(getConversationStrategy("imessage")).toBe(
+      "continue_existing_conversation",
+    );
+  });
+
   // ── Voice channel policy ─────────────────────────────────────────────
 
   test("voice is not a deliverable notification channel", () => {
