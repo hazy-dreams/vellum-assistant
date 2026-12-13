@@ -1,4 +1,4 @@
-> **Juno custom branch:** source, build-only instructions and verification limits are in [JUNO.md](JUNO.md). This branch does not track private assistant state or publish releases.
+> **This is a personal fork.** To run your own copy, start with [FORKING.md](FORKING.md); the official downloads below install upstream Vellum instead. Maintainer notes and verification limits are in [JUNO.md](JUNO.md). No private assistant state is tracked here.
 
 <p align="center">
   <img src="assets/banner.png" alt="Vellum Assistant" width="100%">

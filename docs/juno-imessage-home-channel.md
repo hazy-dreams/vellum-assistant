@@ -1,6 +1,6 @@
 # Native iMessage home channel
 
-Status: text-only candidate on `feat/imessage-home-channel`. Not installed or enabled. The goal is one continuing direct conversation, with each reply paragraph delivered as a separate iMessage bubble.
+Status: merged, text only, and off unless configured. Setup steps for your own line are in [FORKING.md](../FORKING.md). The goal is one continuing direct conversation, with each reply paragraph delivered as a separate iMessage bubble.
 
 ## Inbound
 
@@ -14,7 +14,7 @@ The line, chat and guardian scope a persisted time floor and polling watermark. 
 
 The persisted text reply goes through `/deliver/imessage` dispatch to Linq's existing-chat send endpoint. The callback and current config must both identify the same chat. Before every submission, including retries, the transport rechecks the matching active guardian binding with the gateway. The reply loop splits paragraphs before recording progress and sends one request per bubble, with a stable key derived from the stored reply ID and segment index. A retry skips acknowledged segments and uses the same key for an uncertain send. A queued response is an acknowledgement, not proof that the text appeared on the phone. Requests prefer iMessage. A successful SMS or RCS acknowledgement for the same chat is recorded as an accepted outbound send, and the actual fallback service is logged without message content. This does not change inbound trust: a fallback reply from the phone cannot wake the assistant unless the inbound message explicitly used iMessage.
 
-No first-contact sends, attachments, group chats, typing, reactions, edits, approvals, or background notification routing are supported by this milestone. Events containing any non-text part do not wake the assistant, even if they also contain a caption. Jobs should eventually report to the home conversation rather than sending independently, but that is separate work.
+Notifications and approval questions are delivered to the pinned chat, and a numbered reply answers a question. No first-contact sends, attachments, group chats, typing, reactions or edits are supported. Events containing any non-text part do not wake the assistant, even if they also contain a caption. Jobs should eventually report to the home conversation rather than sending independently, but that is separate work.
 
 ## Acceptance
 

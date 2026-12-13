@@ -15,7 +15,7 @@ import {
 import { LinqStateFile } from "./state.js";
 
 const LINE = "+12025551234";
-const RAMON = "+12025559876";
+const GUARDIAN = "+15555550123";
 const NOW = Date.parse("2026-11-12T06:00:00.000Z");
 const log = pino({ level: "silent" });
 
@@ -28,7 +28,7 @@ function message(id: string, minutesAgo: number, fromMe = false) {
     chat_id: "chat-1",
     is_from_me: fromMe,
     service: "iMessage",
-    from: fromMe ? LINE : RAMON,
+    from: fromMe ? LINE : GUARDIAN,
     parts: [{ type: "text", value: id }],
     created_at: at(minutesAgo),
     sent_at: at(minutesAgo),
