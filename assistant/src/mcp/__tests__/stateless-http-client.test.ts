@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 
+import { BackendError } from "../../util/errors.js";
 import {
   STATELESS_PROTOCOL_VERSION,
   StatelessMcpHttpClient,
@@ -182,8 +184,25 @@ describe("responses", () => {
       (s) => result(s, { resultType: "task_pending", content: [] }),
     ]);
 
-    await expect(client.callTool("list_labels", {})).rejects.toThrow(
-      "task_pending",
+    const error = await client
+      .callTool("list_labels", {})
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BackendError);
+    expect((error as BackendError).message).toContain("task_pending");
+  });
+
+  test("raises StreamableHTTPError when an SSE stream ends without the response", async () => {
+    const { client } = harness([
+      () =>
+        new Response(
+          `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: {} })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    ]);
+
+    await expect(client.listTools()).rejects.toBeInstanceOf(
+      StreamableHTTPError,
     );
   });
 });
@@ -341,6 +360,17 @@ describe("multi round-trip requests", () => {
     expect(asked).toBe(1);
     const responses = sent[1].body.params.inputResponses as object;
     expect(Object.keys(responses)).toEqual(["__proto__"]);
+  });
+
+  test("rejects elicitation when the caller offered no handler", async () => {
+    const { client, sent } = harness([(s) => result(s, challenge)]);
+
+    const error = await client
+      .callTool("send_message", {})
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BackendError);
+    expect(sent).toHaveLength(1);
   });
 
   test("rejects input requests for capabilities it never declared", async () => {

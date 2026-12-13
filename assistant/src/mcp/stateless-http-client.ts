@@ -16,6 +16,8 @@ import {
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { z } from "zod";
 
+import { BackendError } from "../util/errors.js";
+
 export const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 
 export type FormElicitationHandler = (
@@ -103,7 +105,7 @@ export class StatelessMcpHttpClient {
       const answers: [string, ElicitResult][] = [];
       for (const [key, request] of inputRequests) {
         if (!elicit) {
-          throw new Error(
+          throw new BackendError(
             `MCP server requested elicitation for ${name}, which this client did not declare`,
           );
         }
@@ -167,14 +169,9 @@ export class StatelessMcpHttpClient {
       throw new UnauthorizedError();
     }
 
-    const message = await readMessage(response, id);
-    if (message === undefined) {
-      throw new StreamableHTTPError(
-        response.status,
-        `${method} returned no JSON-RPC response`,
-      );
-    }
-    const reply = JSONRPCResponseSchema.parse(message);
+    const reply = JSONRPCResponseSchema.parse(
+      await readMessage(response, id, method),
+    );
     if ("error" in reply) {
       throw McpError.fromError(
         reply.error.code,
@@ -195,12 +192,16 @@ export class StatelessMcpHttpClient {
 function complete(result: Record<string, unknown>) {
   const type = result.resultType ?? "complete";
   if (type !== "complete") {
-    throw new Error(`Unsupported MCP result type "${String(type)}"`);
+    throw new BackendError(`Unsupported MCP result type "${String(type)}"`);
   }
   return result;
 }
 
-async function readMessage(response: Response, id: string): Promise<unknown> {
+async function readMessage(
+  response: Response,
+  id: string,
+  method: string,
+): Promise<unknown> {
   const type = response.headers
     .get("content-type")
     ?.split(";")[0]
@@ -209,18 +210,21 @@ async function readMessage(response: Response, id: string): Promise<unknown> {
   if (type === "application/json") {
     return response.json();
   }
-  if (type !== "text/event-stream" || !response.body) {
-    await response.body?.cancel();
-    return undefined;
-  }
-  const events = response.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream());
-  for await (const event of events) {
-    const message = JSONRPCResponseSchema.safeParse(JSON.parse(event.data));
-    if (message.success && message.data.id === id) {
-      return message.data;
+  if (type === "text/event-stream" && response.body) {
+    const events = response.body
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(new EventSourceParserStream());
+    for await (const event of events) {
+      const message = JSONRPCResponseSchema.safeParse(JSON.parse(event.data));
+      if (message.success && message.data.id === id) {
+        return message.data;
+      }
     }
+  } else {
+    await response.body?.cancel();
   }
-  return undefined;
+  throw new StreamableHTTPError(
+    response.status,
+    `${method} returned no JSON-RPC response`,
+  );
 }
