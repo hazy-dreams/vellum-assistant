@@ -531,20 +531,28 @@ export function createToolExecutor(
         if (toolContext.trustClass !== "guardian") {
           return undefined;
         }
+        const inApp =
+          toolContext.executionChannel === "vellum" &&
+          toolContext.supportsDynamicUi === true &&
+          toolContext.isInteractive === true;
         if (
-          toolContext.executionChannel !== "vellum" ||
-          toolContext.supportsDynamicUi !== true ||
-          toolContext.isInteractive !== true ||
-          toolContext.callSessionId
+          toolContext.callSessionId ||
+          !(inApp || toolContext.supportsGuardianQuestionCards === true)
         ) {
           throw new Error(t(MESSAGE_KEYS.MCP_APPROVAL_RETRY_IN_APP));
         }
+        // A channel card carries only the question text, so the server's
+        // reason is the question there.
         const outcome = await new QuestionPrompter().prompt({
           conversationId: ctx.conversationId,
           toolUseId,
           signal,
           timeoutMs,
-          questions: [{ question: toolName, description: reason, options }],
+          questions: [
+            inApp
+              ? { question: toolName, description: reason, options }
+              : { question: reason.trim() || toolName, options },
+          ],
         });
         const answer = outcome.entries[0];
         if (outcome.overall === "completed" && answer?.decision === "option") {
