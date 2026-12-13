@@ -61,6 +61,7 @@ export function createOAuthCallbackHandler(config: GatewayConfig) {
     const state = url.searchParams.get("state");
     const code = url.searchParams.get("code");
     const error = url.searchParams.get("error");
+    const iss = url.searchParams.get("iss");
 
     if (!state) {
       return new Response(renderErrorPage("Missing state parameter"), {
@@ -97,6 +98,7 @@ export function createOAuthCallbackHandler(config: GatewayConfig) {
         state,
         code || undefined,
         error || undefined,
+        iss || undefined,
       );
 
       if (response.status >= 200 && response.status < 300) {

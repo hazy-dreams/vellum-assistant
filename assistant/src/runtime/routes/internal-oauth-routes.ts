@@ -25,18 +25,20 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Internal OAuth callback",
     description:
-      "Receives forwarded OAuth callback results (code or error) from the gateway and resolves the pending callback in the runtime.",
+      "Receives forwarded OAuth callback results (code, with the issuer when the authorization server sends one, or error) from the gateway and resolves the pending callback in the runtime.",
     tags: ["internal"],
     requestBody: z.object({
       state: z.string(),
       code: z.string().optional(),
       error: z.string().optional(),
+      iss: z.string().optional(),
     }),
     handler: ({ body }) => {
-      const { state, code, error } = body as {
+      const { state, code, error, iss } = body as {
         state: string;
         code?: string;
         error?: string;
+        iss?: string;
       };
 
       if (!state) {
@@ -52,7 +54,7 @@ export const ROUTES: RouteDefinition[] = [
       }
 
       if (code) {
-        const consumed = consumeCallback(state, code);
+        const consumed = consumeCallback(state, code, iss);
         if (!consumed) {
           throw new NotFoundError("Unknown state");
         }

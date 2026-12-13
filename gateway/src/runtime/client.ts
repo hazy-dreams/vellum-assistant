@@ -694,6 +694,7 @@ export async function forwardOAuthCallback(
   state: string,
   code?: string,
   error?: string,
+  iss?: string,
 ): Promise<OAuthCallbackResponse> {
   cbBeforeRequest();
 
@@ -709,7 +710,7 @@ export async function forwardOAuthCallback(
       {
         method: "POST",
         headers: serviceHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ state, code, error }),
+        body: JSON.stringify({ state, code, error, iss }),
       },
       config.runtimeTimeoutMs,
     );

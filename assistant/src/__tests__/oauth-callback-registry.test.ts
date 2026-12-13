@@ -24,6 +24,25 @@ describe("OAuth callback registry", () => {
     expect(code).toBe("auth-code-123");
   });
 
+  test("consumeCallback passes the issuer along with the code", async () => {
+    const promise = new Promise<[string, string | undefined]>(
+      (resolve, reject) => {
+        registerPendingCallback(
+          "state-iss",
+          (code, iss) => resolve([code, iss]),
+          reject,
+        );
+      },
+    );
+
+    consumeCallback("state-iss", "auth-code-123", "https://auth.example.com");
+
+    expect(await promise).toEqual([
+      "auth-code-123",
+      "https://auth.example.com",
+    ]);
+  });
+
   test("consumeCallback with unknown state returns false", () => {
     const consumed = consumeCallback("nonexistent", "code");
     expect(consumed).toBe(false);

@@ -12,8 +12,11 @@
  * gateway-transport OAuth flows (MCP and otherwise); the MCP state map is
  * MCP-specific.
  */
+/** Receives the authorization code and, when the server sent one, its issuer. */
+type CallbackResolver = (code: string, iss?: string) => void;
+
 interface PendingCallback {
-  resolve: (code: string) => void;
+  resolve: CallbackResolver;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -23,7 +26,7 @@ const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export function registerPendingCallback(
   state: string,
-  resolve: (code: string) => void,
+  resolve: CallbackResolver,
   reject: (error: Error) => void,
   ttlMs = DEFAULT_TTL_MS,
 ): void {
@@ -47,14 +50,18 @@ export function registerPendingCallback(
   pendingCallbacks.set(state, { resolve, reject, timer });
 }
 
-export function consumeCallback(state: string, code: string): boolean {
+export function consumeCallback(
+  state: string,
+  code: string,
+  iss?: string,
+): boolean {
   const entry = pendingCallbacks.get(state);
   if (!entry) {
     return false;
   }
   clearTimeout(entry.timer);
   pendingCallbacks.delete(state);
-  entry.resolve(code);
+  entry.resolve(code, iss);
   return true;
 }
 

@@ -84,6 +84,7 @@ describe("OAuth callback handler", () => {
     expect(sentBody.state).toBe(VALID_STATE);
     expect(sentBody.code).toBe("authcode456");
     expect(sentBody.error).toBeUndefined();
+    expect(sentBody.iss).toBeUndefined();
 
     const headers = calledInit.headers as Record<string, string>;
     expect(headers["Authorization"]).toMatch(/^Bearer ey/);
@@ -164,6 +165,24 @@ describe("OAuth callback handler", () => {
     const res2 = await handler(req2);
     expect(res2.status).toBe(200);
     expect(fetchMock.mock.calls.length).toBe(2);
+  });
+
+  test("iss param is forwarded to runtime with the code", async () => {
+    fetchMock = mock(async () => Response.json({ ok: true }, { status: 200 }));
+
+    const handler = createOAuthCallbackHandler(makeConfig());
+    const req = new Request(
+      `http://localhost:7830/webhooks/oauth/callback?state=${VALID_STATE}&code=authcode456&iss=${encodeURIComponent("https://auth.example.com")}`,
+      { method: "GET" },
+    );
+
+    const res = await handler(req);
+    expect(res.status).toBe(200);
+
+    const calledInit = (fetchMock.mock.calls[0] as unknown[])[1] as RequestInit;
+    const sentBody = JSON.parse(calledInit.body as string);
+    expect(sentBody.code).toBe("authcode456");
+    expect(sentBody.iss).toBe("https://auth.example.com");
   });
 
   test("error param is forwarded to runtime", async () => {
