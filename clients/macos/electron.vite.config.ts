@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
-import { resolvePrivateCliEntry } from "./scripts/private-build-config";
+import {
+  resolvePrivateCliEntry,
+  resolveUpdateFeedUrl,
+} from "./scripts/private-build-config";
 
 import { SHARED_DESKTOP_INLINE_DEPS } from "../../packages/electron-desktop/src/inline-deps";
 
@@ -64,6 +67,9 @@ const BUILD_DEFINES = {
     resolvePrivateCliEntry(process.env.VELLUM_PRIVATE_CLI_ENTRY),
   ),
   __VELLUM_BUILD_SHA__: JSON.stringify(resolveBuildSha()),
+  __VELLUM_UPDATE_FEED_URL__: JSON.stringify(
+    resolveUpdateFeedUrl(process.env.VELLUM_UPDATE_FEED_URL),
+  ),
   __VELLUM_ENVIRONMENT__: JSON.stringify(
     process.env.VELLUM_ENVIRONMENT || "local",
   ),

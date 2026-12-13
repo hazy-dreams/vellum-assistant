@@ -8,8 +8,8 @@ This is the maintained source for a private, Mac-local Vellum installation. `mai
 - GPT-6.1 Sol catalog/routing and 1M context metadata for the existing Claude aliases. Vellum's context budget is separate from native Claude context capacity.
 - Canonical parallel-tool result grouping, expected checkpoint interruption handling, conservative native guidance/session reuse, and cooperative explicit-tool yields with terminal acknowledgment.
 - [Stable native-history and workflow continuity](docs/juno-history-wake-continuity.md): display-only changes and same-role regrouping preserve safe reuse; background wakes own cancellation and processing; workflow results remain durable, fenced context.
-- Private macOS guards: fixed CLI target and bundled Bun; no public CLI fallback, shared locator/migration/cleanup, wrapper provisioning, automatic relocation, public updater or login-item writes.
-- Private build-only packaging with an explicit CLI parameter, Git-derived build stamp, no update feed or public CLI seed, deliberate ad-hoc signing and no automatic launch.
+- Private macOS guards: fixed CLI target and bundled Bun; no public CLI fallback, shared locator/migration/cleanup, wrapper provisioning, automatic relocation or login-item writes. The updater stays off unless a build sets its own feed (`VELLUM_UPDATE_FEED_URL`); it never uses Vellum's.
+- Private build-only packaging with an explicit CLI parameter, Git-derived build stamp, no public CLI seed, deliberate ad-hoc signing and no automatic launch. Self-update releases are re-signed afterwards with one stable identity (`scripts/release-artifacts.ts`, see [FORKING.md](FORKING.md)).
 
 See [Claude runtime documentation](assistant/docs/claude-subscription.md) for integration, accounting and licensing boundaries. The SDK and native executable are not made MIT-licensed by this repository. No third-party binary, extracted native implementation, assistant state, credentials or dependency bundle is checked in.
 
@@ -80,7 +80,7 @@ export ELECTRON_TARGET_ARCH=arm64
 (cd clients/macos && bun run pack)
 ```
 
-The path is supplied locally at build time, not committed. The pack script sets explicit ad-hoc signing, disables identity auto-discovery and uses plain entitlements. The builder rejects provisioning profiles. Signing is not notarization and does not guarantee Keychain, safeStorage, Input Monitoring or other native permission continuity.
+The path is supplied locally at build time, not committed. The pack script sets explicit ad-hoc signing, disables identity auto-discovery and uses plain entitlements. For a self-updating release, `scripts/release-artifacts.ts` then re-signs the packed app with a fixed identity, keeping each item's entitlements. The builder rejects provisioning profiles. Signing is not notarization and does not guarantee Keychain, safeStorage, Input Monitoring or other native permission continuity.
 
 The full native packaging path was not executed during this source consolidation. Native assets require macOS/Xcode and downloads may be needed; record toolchain/download provenance and inspect all build warnings. Inherited Quick Look hooks can continue without an extension after a build/sign failure, and the Bun fetch helper has incomplete missing-checksum enforcement. Inspect/verify resulting artifacts before any separately approved deployment.
 
