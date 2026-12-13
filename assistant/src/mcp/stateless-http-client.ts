@@ -151,10 +151,13 @@ export class StatelessMcpHttpClient {
     const id = crypto.randomUUID();
     // Configured headers override the token, as in the SDK's transports.
     const token = (await authProvider?.tokens())?.access_token;
-    const headers = new Headers({
-      ...(token && { Authorization: `Bearer ${token}` }),
-      ...this.options.headers,
-    });
+    const headers = new Headers();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    for (const [name, value] of Object.entries(this.options.headers ?? {})) {
+      headers.set(name, value);
+    }
     headers.set("Accept", "application/json, text/event-stream");
     headers.set("Content-Type", "application/json");
     headers.set("MCP-Protocol-Version", STATELESS_PROTOCOL_VERSION);
@@ -195,7 +198,7 @@ export class StatelessMcpHttpClient {
         serverUrl: this.options.endpoint,
         resourceMetadataUrl,
         scope,
-        fetchFn: this.fetch,
+        fetchFn: (url, init) => this.fetch(url, { ...init, signal }),
       });
       if (outcome !== "AUTHORIZED") {
         throw new UnauthorizedError();

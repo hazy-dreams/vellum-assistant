@@ -101,11 +101,15 @@ function unauthorized(): Response {
 function harness(
   replies: Reply[],
   options: Partial<StatelessMcpHttpClientOptions> = {},
+  oauth: (
+    url: string,
+    init?: RequestInit,
+  ) => Promise<Response> | Response = oauthServer,
 ) {
   const sent: Sent[] = [];
   const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
     if (String(url) !== ENDPOINT) {
-      return oauthServer(String(url), init);
+      return oauth(String(url), init);
     }
     const entry: Sent = {
       headers: new Headers(init?.headers),
@@ -175,16 +179,18 @@ describe("request metadata", () => {
     expect(sent[0].headers.get("x-api-key")).toBe("key-1");
   });
 
-  test("a configured Authorization header overrides the token", async () => {
-    const { client, sent } = harness([(s) => result(s, { tools: [] })], {
-      authProvider: provider("token-1").authProvider,
-      headers: { Authorization: "Bearer configured" },
+  for (const name of ["Authorization", "authorization"]) {
+    test(`a configured ${name} header overrides the token`, async () => {
+      const { client, sent } = harness([(s) => result(s, { tools: [] })], {
+        authProvider: provider("token-1").authProvider,
+        headers: { [name]: "Bearer configured" },
+      });
+
+      await client.listTools();
+
+      expect(sent[0].headers.get("authorization")).toBe("Bearer configured");
     });
-
-    await client.listTools();
-
-    expect(sent[0].headers.get("authorization")).toBe("Bearer configured");
-  });
+  }
 
   test("keeps protocol headers authoritative over configured ones", async () => {
     const { client, sent } = harness([(s) => result(s, { tools: [] })], {
@@ -243,6 +249,30 @@ describe("authorization", () => {
     await expect(client.listTools()).rejects.toBeInstanceOf(UnauthorizedError);
     expect(sent).toHaveLength(2);
   });
+
+  test("the caller's signal cancels a stalled refresh", async () => {
+    // Like fetch, never settles on its own and rejects once aborted.
+    const stalled = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(signal.reason);
+        }
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    const { client } = harness(
+      [() => unauthorized()],
+      { authProvider: provider("token-1").authProvider },
+      stalled,
+    );
+    const controller = new AbortController();
+
+    const listing = client.listTools(controller.signal);
+    await Bun.sleep(5);
+    controller.abort(new Error("cancelled"));
+
+    await expect(listing).rejects.toThrow("cancelled");
+  }, 2000);
 
   test("raises UnauthorizedError when the refresh needs a new sign-in", async () => {
     const { authProvider, redirects } = provider("token-1");

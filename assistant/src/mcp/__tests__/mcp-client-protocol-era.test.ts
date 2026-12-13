@@ -30,6 +30,16 @@ afterEach(() => {
   }
 });
 
+const RequestSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  method: z.string(),
+  params: z
+    .object({ arguments: z.object({ text: z.string() }).partial().optional() })
+    .optional(),
+});
+
+const MessageSchema = z.object({ method: z.string() });
+
 function rpcResult(id: unknown, result: Record<string, unknown>): Response {
   return Response.json({ jsonrpc: "2.0", id, result });
 }
@@ -40,11 +50,11 @@ function modernServer(supportedVersions = [STATELESS_PROTOCOL_VERSION]) {
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
-      const body = (await request.json()) as {
-        id: unknown;
-        method: string;
-        params: { arguments?: { text?: string } };
-      };
+      const parsed = RequestSchema.safeParse(await request.json());
+      if (!parsed.success) {
+        return new Response(null, { status: 400 });
+      }
+      const body = parsed.data;
       seen.push({ method: body.method, headers: request.headers });
       switch (body.method) {
         case "server/discover":
@@ -62,7 +72,7 @@ function modernServer(supportedVersions = [STATELESS_PROTOCOL_VERSION]) {
           return rpcResult(body.id, {
             resultType: "complete",
             content: [
-              { type: "text", text: `echo:${body.params.arguments?.text}` },
+              { type: "text", text: `echo:${body.params?.arguments?.text}` },
             ],
           });
         default:
@@ -97,7 +107,7 @@ function echoServer(): McpServer {
 
 /** The SDK's own pre-2026 server, with or without sessions. */
 async function legacyServer(sessions: boolean) {
-  const seen: Seen[] = [];
+  const methods: string[] = [];
   const shared = sessions
     ? new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
@@ -107,17 +117,19 @@ async function legacyServer(sessions: boolean) {
     await echoServer().connect(shared);
   }
   const server: Server = createServer(async (req, res) => {
-    let parsed: { method?: string } | undefined;
+    let body: unknown;
     if (req.method === "POST") {
       const chunks: Buffer[] = [];
       for await (const chunk of req) {
         chunks.push(chunk as Buffer);
       }
-      parsed = JSON.parse(Buffer.concat(chunks).toString());
-      seen.push({
-        method: String(parsed?.method),
-        headers: new Headers(req.headers as Record<string, string>),
-      });
+      body = JSON.parse(Buffer.concat(chunks).toString());
+      const parsed = MessageSchema.safeParse(body);
+      if (!parsed.success) {
+        res.writeHead(400).end();
+        return;
+      }
+      methods.push(parsed.data.method);
     }
     let transport = shared;
     if (!transport) {
@@ -126,12 +138,12 @@ async function legacyServer(sessions: boolean) {
       });
       await echoServer().connect(transport);
     }
-    await transport.handleRequest(req, res, parsed);
+    await transport.handleRequest(req, res, body);
   });
   await new Promise<void>((resolve) => server.listen(0, resolve));
   stops.push(() => server.close());
   const { port } = server.address() as AddressInfo;
-  return { url: `http://localhost:${port}/mcp`, seen };
+  return { url: `http://localhost:${port}/mcp`, methods };
 }
 
 describe("McpClient protocol era", () => {
@@ -179,7 +191,7 @@ describe("McpClient protocol era", () => {
 
   for (const sessions of [true, false]) {
     test(`falls back to initialize for a legacy server (sessions: ${sessions})`, async () => {
-      const { url, seen } = await legacyServer(sessions);
+      const { url, methods } = await legacyServer(sessions);
       const client = new McpClient("legacy");
 
       await client.connect({ type: "streamable-http", url });
@@ -190,10 +202,7 @@ describe("McpClient protocol era", () => {
       expect(client.lastError).toBeNull();
       expect(tools.map((tool) => tool.name)).toEqual(["echo"]);
       expect(result).toEqual({ content: "echo:hi", isError: false });
-      expect(seen.map((s) => s.method).slice(0, 2)).toEqual([
-        "server/discover",
-        "initialize",
-      ]);
+      expect(methods.slice(0, 2)).toEqual(["server/discover", "initialize"]);
     });
   }
 
