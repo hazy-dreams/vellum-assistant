@@ -505,7 +505,8 @@ const pendingQuestionResolver: GuardianRequestResolver = {
  *
  * The decision's `userText` carries either an answer-option token
  * (`answer_<idx>` / `answer_skip`, from a tapped card button — see
- * {@link parseQuestionAnswerActionId}) or the guardian's free-typed answer.
+ * {@link parseQuestionAnswerActionId}), the number of a listed option, or the
+ * guardian's free-typed answer.
  * A reject decision with no text is an explicit skip. Submission validation
  * and the prompter hand-off go through the shared
  * {@link resolvePendingQuestion}, the same core `/v1/question-response` uses,
@@ -533,8 +534,15 @@ async function resolveAskQuestionInteraction(
   const questionId = orderedIds[0]!;
 
   let submission: QuestionBatchSubmission;
-  const answerSelection = decision.userText
-    ? parseQuestionAnswerActionId(decision.userText.trim())
+  const text = decision.userText?.trim() ?? "";
+  // Text deliveries number the options (buildQuestionDeliveryText), so a
+  // typed number names one of them.
+  const typedIndex = /^[1-9]\d?$/.test(text) ? Number(text) - 1 : -1;
+  const answerSelection = text
+    ? (parseQuestionAnswerActionId(text) ??
+      (typedIndex >= 0 && typedIndex < (optionsById[questionId] ?? []).length
+        ? { kind: "option" as const, index: typedIndex }
+        : null))
     : null;
   if (answerSelection?.kind === "skip") {
     submission = { questionId, kind: "skip" };
