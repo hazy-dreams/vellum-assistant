@@ -63,17 +63,36 @@ type ModelRowState = "current" | "folded" | "disclosed";
  * What the user has answered to the flow's first question. A catalog pick is
  * held by display name because that is the identity a model keeps across the
  * providers that host it; the per-provider id follows from the route chosen
- * next. Claude choices also keep their selected wire ID across discovery
- * refreshes.
+ * next. Subscription choices also keep their selected wire ID, because
+ * discovery can rename or drop the model after it is picked.
  */
 type ModelDraft =
   | { readonly kind: "none" }
   | {
       readonly kind: "catalog";
       readonly displayName: string;
-      readonly claudeModelId?: string;
+      readonly subscriptionModel?: SubscriptionModel;
     }
   | { readonly kind: "custom"; readonly modelId: string };
+
+type SubscriptionProvider =
+  | typeof CLAUDE_AGENT_SDK_PROVIDER
+  | typeof CHATGPT_CONNECTION_PROVIDER;
+
+interface SubscriptionModel {
+  readonly provider: SubscriptionProvider;
+  readonly id: string;
+}
+
+function subscriptionModelFor(
+  provider: string,
+  modelId: string,
+): SubscriptionModel | undefined {
+  return provider === CLAUDE_AGENT_SDK_PROVIDER ||
+    provider === CHATGPT_CONNECTION_PROVIDER
+    ? { provider, id: modelId }
+    : undefined;
+}
 
 const NO_MODEL: ModelDraft = { kind: "none" };
 
@@ -197,23 +216,25 @@ export function ProfileCreateModelFirst({
       ? {
           kind: "catalog",
           displayName: seeded.displayName,
-          claudeModelId:
-            editor.provider === CLAUDE_AGENT_SDK_PROVIDER
-              ? editor.model
-              : undefined,
+          subscriptionModel: subscriptionModelFor(
+            editor.provider,
+            editor.model,
+          ),
         }
       : { kind: "custom", modelId: editor.model };
   });
-  const resolverInput = useMemo<ModelFirstInput>(
-    () => ({
-      ...baseResolverInput,
-      selectedClaudeModel:
-        draft.kind === "catalog" && draft.claudeModelId
-          ? { id: draft.claudeModelId, displayName: draft.displayName }
-          : baseResolverInput.selectedClaudeModel,
-    }),
-    [baseResolverInput, draft],
-  );
+  const draftSubscriptionModel =
+    draft.kind === "catalog" ? draft.subscriptionModel : undefined;
+  const resolverInput = useMemo<ModelFirstInput>(() => {
+    if (draft.kind !== "catalog" || !draft.subscriptionModel) {
+      return baseResolverInput;
+    }
+    const { provider, id } = draft.subscriptionModel;
+    const picked = { id, displayName: draft.displayName };
+    return provider === CLAUDE_AGENT_SDK_PROVIDER
+      ? { ...baseResolverInput, selectedClaudeModel: picked }
+      : { ...baseResolverInput, selectedChatgptModel: picked };
+  }, [baseResolverInput, draft]);
   const groups = useMemo(
     () => resolveModelFirstGroups(resolverInput),
     [resolverInput],
@@ -225,12 +246,12 @@ export function ProfileCreateModelFirst({
 
   const catalogDisplayName =
     draft.kind === "catalog"
-      ? draft.claudeModelId
+      ? draftSubscriptionModel
         ? (options.find((option) =>
             option.candidates.some(
               (candidate) =>
-                candidate.provider === CLAUDE_AGENT_SDK_PROVIDER &&
-                candidate.modelId === draft.claudeModelId,
+                candidate.provider === draftSubscriptionModel.provider &&
+                candidate.modelId === draftSubscriptionModel.id,
             ),
           )?.displayName ?? draft.displayName)
         : draft.displayName
@@ -267,10 +288,9 @@ export function ProfileCreateModelFirst({
     candidates.find(
       (candidate) =>
         candidate.value === selectedValue &&
-        (draft.kind !== "catalog" ||
-          !draft.claudeModelId ||
-          candidate.provider !== CLAUDE_AGENT_SDK_PROVIDER ||
-          candidate.modelId === draft.claudeModelId),
+        (!draftSubscriptionModel ||
+          candidate.provider !== draftSubscriptionModel.provider ||
+          candidate.modelId === draftSubscriptionModel.id),
     ) ?? null;
 
   // The model is written last, once the route that serves it is settled, so
@@ -304,10 +324,10 @@ export function ProfileCreateModelFirst({
         ? {
             ...previous,
             displayName: selectedDisplayName ?? previous.displayName,
-            claudeModelId:
-              candidate.provider === CLAUDE_AGENT_SDK_PROVIDER
-                ? candidate.modelId
-                : undefined,
+            subscriptionModel: subscriptionModelFor(
+              candidate.provider,
+              candidate.modelId,
+            ),
           }
         : previous,
     );

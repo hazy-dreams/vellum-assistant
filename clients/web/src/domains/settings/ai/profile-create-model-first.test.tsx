@@ -23,8 +23,14 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import { createElement, type ReactNode, useSyncExternalStore } from "react";
 
 import {
   SEARCHABLE_SELECT_MENU_MIN_REACH,
@@ -101,9 +107,27 @@ const CHATGPT_LISTED = [
   },
 ];
 
+// The subscription's list as discovery last returned it. Tests replace it to
+// play a refresh that lands after the user picked a model.
+let chatgptListed: readonly (typeof CHATGPT_LISTED)[number][] = CHATGPT_LISTED;
+const NOTHING_LISTED: typeof chatgptListed = [];
+const chatgptListeners = new Set<() => void>();
+function setChatgptListed(next: typeof chatgptListed): void {
+  chatgptListed = next;
+  for (const listener of chatgptListeners) {
+    listener();
+  }
+}
+function subscribeChatgptListed(listener: () => void): () => void {
+  chatgptListeners.add(listener);
+  return () => chatgptListeners.delete(listener);
+}
+
 mock.module("@/domains/settings/ai/use-chatgpt-models", () => ({
   useChatgptModels: (_assistantId: string, enabled: boolean) => ({
-    models: enabled ? CHATGPT_LISTED : [],
+    models: useSyncExternalStore(subscribeChatgptListed, () =>
+      enabled ? chatgptListed : NOTHING_LISTED,
+    ),
     status: enabled ? "ready" : "disabled",
     isRefreshing: false,
     isStale: false,
@@ -899,6 +923,48 @@ describe("the ChatGPT subscription", () => {
 
     selectModel("GPT-5.6 Luna");
     expect(candidateValues()).not.toContain("chatgpt");
+  });
+
+  test("follows the picked model when a later list renames it", () => {
+    renderCreate([signedIn()]);
+    try {
+      selectModel("GPT-5.6 Luna");
+      expect(selectedCandidateValue()).toBe("chatgpt");
+
+      act(() => {
+        setChatgptListed([
+          { ...CHATGPT_LISTED[0], displayName: "GPT-5.6 Luna (Thinking)" },
+        ]);
+      });
+      expect(modelField().value).toBe("GPT-5.6 Luna (Thinking)");
+      expect(candidateValues()).toEqual(["chatgpt"]);
+    } finally {
+      setChatgptListed(CHATGPT_LISTED);
+    }
+  });
+
+  test("keeps the picked model when a later list drops it", async () => {
+    const saveCalls = renderCreate([signedIn()]);
+    try {
+      selectModel("GPT-5.6 Luna");
+      act(() => {
+        setChatgptListed([]);
+      });
+      expect(modelField().value).toBe("GPT-5.6 Luna");
+      expect(selectedCandidateValue()).toBe("chatgpt");
+
+      await waitFor(() => {
+        expect(getSaveBtn().disabled).toBe(false);
+      });
+      fireEvent.click(getSaveBtn());
+      await waitFor(() => {
+        expect(saveCalls.length).toBe(1);
+      });
+      expect(saveCalls[0].entry.provider).toBe("chatgpt");
+      expect(saveCalls[0].entry.model).toBe("gpt-5.6-luna");
+    } finally {
+      setChatgptListed(CHATGPT_LISTED);
+    }
   });
 
   test("leads once signed in and saves the identity payload", async () => {
