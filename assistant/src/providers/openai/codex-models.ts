@@ -19,6 +19,14 @@ export const CODEX_SUBSCRIPTION_MODEL_IDS: ReadonlySet<string> = new Set([
   "gpt-5.5",
 ]);
 
+/**
+ * Whether `model` is a bare model ID the ChatGPT subscription route can carry.
+ * OpenAI decides which models an account can use when the model is called.
+ */
+export function isCodexModelId(model: string): boolean {
+  return /^[\w.:-]{1,128}$/.test(model);
+}
+
 /** True when `model` is allowlisted for Codex subscription routing. */
 export function isCodexSubscriptionModel(model: string): boolean {
   return CODEX_SUBSCRIPTION_MODEL_IDS.has(model);

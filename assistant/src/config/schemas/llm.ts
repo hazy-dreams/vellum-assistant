@@ -10,7 +10,7 @@ import {
   catalogModelSupportsText,
   PROVIDER_CATALOG,
 } from "../../providers/model-catalog.js";
-import { isCodexSubscriptionModel } from "../../providers/openai/codex-models.js";
+import { isCodexModelId } from "../../providers/openai/codex-models.js";
 import {
   getManagedUpstream,
   parseVellumModel,
@@ -189,9 +189,9 @@ export function routingIdentityModelIssue(
     if (!model) {
       return 'Provider "chatgpt" requires an explicit model.';
     }
-    return isCodexSubscriptionModel(model)
+    return isCodexModelId(model)
       ? null
-      : `Model "${model}" is not served by the ChatGPT subscription (Codex models only).`;
+      : `Model "${model}" is not a ChatGPT model ID.`;
   }
   return null;
 }

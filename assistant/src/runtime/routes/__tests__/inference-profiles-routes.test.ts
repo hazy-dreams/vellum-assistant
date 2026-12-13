@@ -269,16 +269,31 @@ describe("POST inference/profiles (create) validation", () => {
     expect(result.entry.provider).toBe("chatgpt");
   });
 
-  test("rejects a chatgpt profile with a non-Codex model", async () => {
+  test("creates a chatgpt profile for a model outside the built-in catalog", async () => {
+    seedConnection("chatgpt-subscription", "openai", {
+      type: "oauth_subscription",
+      credential: "credential/chatgpt/access_token",
+    });
+    const result = (await call("inference_profiles_create", {
+      body: {
+        name: "my-subscription",
+        provider: "chatgpt",
+        model: "gpt-9.1-example",
+      },
+    })) as { entry: Record<string, unknown> };
+    expect(result.entry.model).toBe("gpt-9.1-example");
+  });
+
+  test("rejects a chatgpt profile with an encoded model string", async () => {
     await expect(
       call("inference_profiles_create", {
         body: {
           name: "my-subscription",
           provider: "chatgpt",
-          model: "gpt-5",
+          model: "openai/gpt-5",
         },
       }),
-    ).rejects.toThrow(/Codex models only/);
+    ).rejects.toThrow(/not a ChatGPT model ID/);
   });
 
   test("defaults the label to the catalog display name when omitted", async () => {
