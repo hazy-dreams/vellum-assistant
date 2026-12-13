@@ -20,6 +20,7 @@ export const MESSAGE_KEYS = {
   CHATGPT_MODELS_CREDENTIALS_UNAVAILABLE:
     "inference.chatgptModels.credentialsUnavailable",
   CHATGPT_MODELS_DISCOVERY_FAILED: "inference.chatgptModels.discoveryFailed",
+  CHATGPT_MODELS_INVALID_REQUEST: "inference.chatgptModels.invalidRequest",
   AGENT_LOOP_UNPARSEABLE_TOOL_RETRY_STOP: "agentLoop.unparseableToolRetryStop",
   PLUGIN_MCP_OAUTH_CREDENTIALS_UNCHECKED:
     "plugin.uninstall.mcp_oauth_credentials_unchecked",
@@ -40,6 +41,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT sign-in is temporarily unavailable. Try again.",
     "inference.chatgptModels.discoveryFailed":
       "Could not load the ChatGPT model list. Try again.",
+    "inference.chatgptModels.invalidRequest":
+      "ChatGPT model discovery accepts an optional boolean refresh.",
     "inference.chatgptModels.signInRequired":
       "Sign in to your ChatGPT subscription to list its models.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
@@ -54,6 +57,8 @@ export const MESSAGE_CATALOGS: Record<
       "El inicio de sesión de ChatGPT no está disponible temporalmente. Inténtalo de nuevo.",
     "inference.chatgptModels.discoveryFailed":
       "No se pudo cargar la lista de modelos de ChatGPT. Inténtalo de nuevo.",
+    "inference.chatgptModels.invalidRequest":
+      "La búsqueda de modelos de ChatGPT solo acepta un valor booleano opcional en refresh.",
     "inference.chatgptModels.signInRequired":
       "Inicia sesión en tu suscripción de ChatGPT para ver sus modelos.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
@@ -68,6 +73,8 @@ export const MESSAGE_CATALOGS: Record<
       "Вход в ChatGPT временно недоступен. Попробуйте ещё раз.",
     "inference.chatgptModels.discoveryFailed":
       "Не удалось загрузить список моделей ChatGPT. Попробуйте ещё раз.",
+    "inference.chatgptModels.invalidRequest":
+      "Поиск моделей ChatGPT принимает только необязательный логический параметр refresh.",
     "inference.chatgptModels.signInRequired":
       "Войдите в подписку ChatGPT, чтобы увидеть список её моделей.",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
@@ -82,6 +89,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT 登录暂时不可用。请重试。",
     "inference.chatgptModels.discoveryFailed":
       "无法加载 ChatGPT 模型列表。请重试。",
+    "inference.chatgptModels.invalidRequest":
+      "ChatGPT 模型发现仅接受可选的布尔值 refresh。",
     "inference.chatgptModels.signInRequired":
       "请登录你的 ChatGPT 订阅以列出其模型。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":
@@ -96,6 +105,8 @@ export const MESSAGE_CATALOGS: Record<
       "ChatGPT 登入暫時無法使用。請重試。",
     "inference.chatgptModels.discoveryFailed":
       "無法載入 ChatGPT 模型清單。請重試。",
+    "inference.chatgptModels.invalidRequest":
+      "ChatGPT 模型探索僅接受選用的布林值 refresh。",
     "inference.chatgptModels.signInRequired":
       "請登入你的 ChatGPT 訂閱以列出其模型。",
     "plugin.uninstall.mcp_oauth_credentials_unchecked":

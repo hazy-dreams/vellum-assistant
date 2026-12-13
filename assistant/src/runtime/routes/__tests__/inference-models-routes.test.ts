@@ -361,4 +361,20 @@ describe("POST inference/models/discover-chatgpt", () => {
     );
     expect(resolveAuth).not.toHaveBeenCalled();
   });
+
+  test("rejects a malformed refresh in the caller's locale", async () => {
+    await expect(
+      handler("inference_models_discover_chatgpt")({
+        body: { refresh: "yes" },
+        headers: { "accept-language": "es-MX,es;q=0.9" },
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message:
+        "La búsqueda de modelos de ChatGPT solo acepta un valor booleano opcional en refresh.",
+    });
+    await expect(discoverChatgpt({ refresh: "yes" })).rejects.toMatchObject({
+      message: "ChatGPT model discovery accepts an optional boolean refresh.",
+    });
+  });
 });
