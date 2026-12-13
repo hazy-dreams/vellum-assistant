@@ -19273,8 +19273,8 @@ paths:
       operationId: internal_oauth_callback_post
       summary: Internal OAuth callback
       description:
-        Receives forwarded OAuth callback results (code or error) from the gateway and resolves the pending
-        callback in the runtime.
+        Receives forwarded OAuth callback results (code, with the issuer when the authorization server sends one,
+        or error) from the gateway and resolves the pending callback in the runtime.
       tags:
         - internal
       requestBody:
@@ -19289,6 +19289,8 @@ paths:
                 code:
                   type: string
                 error:
+                  type: string
+                iss:
                   type: string
               required:
                 - state
