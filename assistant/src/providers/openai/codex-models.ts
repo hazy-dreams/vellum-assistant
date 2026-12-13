@@ -1,3 +1,7 @@
+/** Base URL of the Codex endpoint the ChatGPT subscription serves. */
+export const CODEX_SUBSCRIPTION_BASE_URL =
+  "https://chatgpt.com/backend-api/codex";
+
 /**
  * Model IDs Vellum allows through the ChatGPT Codex subscription endpoint
  * (`https://chatgpt.com/backend-api/codex`).
