@@ -164,6 +164,7 @@ async function getDetailedHealth() {
       allAlerts: true,
       claudeAgentSdk: true,
       claudeAgentSdkModelDiscovery: true,
+      chatgptModelDiscovery: true,
     },
     ...(profiler ? { profiler } : {}),
     ...migrationHealthFields,
@@ -288,6 +289,7 @@ const healthCapabilitiesSchema = z.object({
   allAlerts: z.boolean().optional(),
   claudeAgentSdk: z.boolean().optional(),
   claudeAgentSdkModelDiscovery: z.boolean().optional(),
+  chatgptModelDiscovery: z.boolean().optional(),
 });
 
 const healthDiskSchema = z.object({

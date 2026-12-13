@@ -36,6 +36,7 @@ import {
   type ReasoningEffortWire,
   snapReasoningEffortToSupported,
 } from "./chat-completions-provider.js";
+import { CODEX_SUBSCRIPTION_BASE_URL } from "./codex-models.js";
 import { serializeToolResult } from "./orphaned-tool-result.js";
 
 const log = getLogger("openai-responses");
@@ -282,7 +283,7 @@ export class OpenAIResponsesProvider implements Provider {
     this.client = new OpenAI({
       apiKey,
       baseURL: this.codexSubscription
-        ? "https://chatgpt.com/backend-api/codex"
+        ? CODEX_SUBSCRIPTION_BASE_URL
         : options.baseURL,
       timeout: sdkTimeoutMs,
       // Capture the raw non-2xx body before the SDK parses (and drops) it.

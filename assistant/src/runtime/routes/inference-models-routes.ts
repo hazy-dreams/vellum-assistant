@@ -1,9 +1,10 @@
 /**
  * Offline inference catalog and explicit runtime model discovery.
  *
- * GET lists code-owned catalog entries for existing clients. POST initializes
- * Claude's SDK without a generation prompt to discover its model choices.
- * SDK-owned IDs are not constrained by the offline catalog.
+ * GET lists code-owned catalog entries for existing clients. The discovery
+ * POSTs read the model choices of the Claude and ChatGPT subscriptions
+ * without a generation prompt. Subscription-owned IDs are not constrained by
+ * the offline catalog.
  */
 
 import { z } from "zod";
@@ -13,7 +14,15 @@ import {
   discoverClaudeSdkModels,
 } from "../../agent/claude-sdk/models.js";
 import { getConfigReadOnly } from "../../config/loader.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { CHATGPT_SUBSCRIPTION_CONNECTION_NAME } from "../../providers/inference/auth.js";
+import { getConnection } from "../../providers/inference/connections.js";
+import { resolveAuth } from "../../providers/inference/resolve-auth.js";
 import { PROVIDER_CATALOG } from "../../providers/model-catalog.js";
+import {
+  ChatgptDiscoveredModelSchema,
+  discoverChatgptModels,
+} from "../../providers/openai/codex-model-discovery.js";
 import { getSandboxWorkingDir } from "../../util/platform.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, FailedDependencyError } from "./errors.js";
@@ -110,7 +119,86 @@ async function handleDiscoverModels({ body }: RouteHandlerArgs) {
   return { models: result.models, fetchedAt: result.fetchedAt };
 }
 
+const discoverChatgptModelsRequestSchema = z.object({
+  refresh: z.boolean().optional(),
+});
+
+const CHATGPT_SIGN_IN_REQUIRED =
+  "Sign in to your ChatGPT subscription to list its models.";
+
+async function chatgptAccessToken(): Promise<string | null> {
+  const connection = getConnection(
+    getDb(),
+    CHATGPT_SUBSCRIPTION_CONNECTION_NAME,
+  );
+  if (connection?.auth.type !== "oauth_subscription") {
+    return null;
+  }
+  const auth = await resolveAuth(connection.auth, connection.provider);
+  if (!auth.ok || auth.resolved.kind !== "header") {
+    return null;
+  }
+  const header = auth.resolved.headers.Authorization;
+  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : null;
+}
+
+async function handleDiscoverChatgptModels({ body }: RouteHandlerArgs) {
+  const request = discoverChatgptModelsRequestSchema.safeParse(body ?? {});
+  if (!request.success) {
+    throw new BadRequestError(
+      "ChatGPT model discovery accepts an optional boolean refresh.",
+    );
+  }
+  const token = await chatgptAccessToken().catch(() => undefined);
+  if (token === undefined) {
+    throw new FailedDependencyError(
+      "ChatGPT sign-in is temporarily unavailable. Try again.",
+      { reason: "discovery_failed" },
+    );
+  }
+  if (token === null) {
+    throw new FailedDependencyError(CHATGPT_SIGN_IN_REQUIRED, {
+      reason: "sign_in_required",
+    });
+  }
+  const result = await discoverChatgptModels(token, request.data.refresh);
+  if (!result.ok) {
+    throw new FailedDependencyError(
+      result.reason === "sign_in_required"
+        ? CHATGPT_SIGN_IN_REQUIRED
+        : "Could not load the ChatGPT model list. Try again.",
+      { reason: result.reason },
+    );
+  }
+  return { models: result.models, fetchedAt: result.fetchedAt };
+}
+
 export const ROUTES: RouteDefinition[] = [
+  {
+    operationId: "inference_models_discover_chatgpt",
+    endpoint: "inference/models/discover-chatgpt",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "Discover ChatGPT subscription models",
+    description:
+      "Read the models the signed-in ChatGPT subscription offers, as listed for the latest Codex release, without sending a generation prompt. Refresh bypasses the short-lived cache. Availability is checked by OpenAI when a model is used.",
+    tags: ["inference"],
+    requestBody: discoverChatgptModelsRequestSchema,
+    responseBody: z.object({
+      models: z.array(ChatgptDiscoveredModelSchema),
+      fetchedAt: z.string(),
+    }),
+    additionalResponses: {
+      "400": { description: "Invalid discovery request" },
+      "424": {
+        description: "ChatGPT sign-in or model discovery failed",
+      },
+    },
+    handler: handleDiscoverChatgptModels,
+  },
   {
     operationId: "inference_models_discover",
     endpoint: "inference/models/discover",

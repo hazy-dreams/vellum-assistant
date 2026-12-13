@@ -14629,6 +14629,8 @@ paths:
                         type: boolean
                       claudeAgentSdkModelDiscovery:
                         type: boolean
+                      chatgptModelDiscovery:
+                        type: boolean
                     required:
                       - memoryOptOut
                       - retryLastTurn
@@ -14872,6 +14874,8 @@ paths:
                       claudeAgentSdk:
                         type: boolean
                       claudeAgentSdkModelDiscovery:
+                        type: boolean
+                      chatgptModelDiscovery:
                         type: boolean
                     required:
                       - memoryOptOut
@@ -17244,6 +17248,47 @@ paths:
           description: Invalid discovery request
         "424":
           description: Claude setup, authentication, or model discovery failed
+  /v1/inference/models/discover-chatgpt:
+    post:
+      operationId: inference_models_discoverchatgpt_post
+      summary: Discover ChatGPT subscription models
+      description:
+        Read the models the signed-in ChatGPT subscription offers, as listed for the latest Codex release, without
+        sending a generation prompt. Refresh bypasses the short-lived cache. Availability is checked by OpenAI when a
+        model is used.
+      tags:
+        - inference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh:
+                  type: boolean
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChatgptDiscoveredModel"
+                  fetchedAt:
+                    type: string
+                required:
+                  - models
+                  - fetchedAt
+                additionalProperties: false
+        "400":
+          description: Invalid discovery request
+        "424":
+          description: ChatGPT sign-in or model discovery failed
   /v1/inference/profiles:
     get:
       operationId: inference_profiles_get
@@ -40511,6 +40556,21 @@ components:
         supportsToolUse:
           type: boolean
         featureFlag:
+          type: string
+      required:
+        - provider
+        - id
+        - displayName
+      additionalProperties: false
+    ChatgptDiscoveredModel:
+      type: object
+      properties:
+        provider:
+          type: string
+          const: chatgpt
+        id:
+          type: string
+        displayName:
           type: string
       required:
         - provider
