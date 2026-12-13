@@ -33,6 +33,7 @@ import {
 } from "../../mcp/mcp-header-store.js";
 import {
   deleteMcpOAuthCredentials,
+  deleteMcpPreregisteredOAuthClient,
   hasMcpOAuthTokens,
 } from "../../mcp/mcp-oauth-provider.js";
 import {
@@ -623,6 +624,7 @@ async function handleMcpRemove({
     try {
       await Promise.all([
         deleteMcpOAuthCredentials(name),
+        deleteMcpPreregisteredOAuthClient(name),
         deleteMcpHeaders(name),
       ]);
     } catch {

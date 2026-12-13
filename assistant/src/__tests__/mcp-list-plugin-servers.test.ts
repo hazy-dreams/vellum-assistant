@@ -51,6 +51,7 @@ mock.module("../mcp/mcp-auth-state.js", () => ({
 mock.module("../mcp/mcp-oauth-provider.js", () => ({
   hasMcpOAuthTokens,
   deleteMcpOAuthCredentials: async () => ({ ok: true, failedKeys: [] }),
+  deleteMcpPreregisteredOAuthClient: async () => true,
 }));
 
 mock.module("../mcp/mcp-header-store.js", () => ({

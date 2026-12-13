@@ -17,6 +17,10 @@ const mockStartCallbackServer = mock(async () => {
   return { codePromise };
 });
 const mockStopCallbackServer = mock(() => {});
+const mockPreregisteredClient = mock(
+  async (): Promise<{ client_id: string; scope?: string } | undefined> =>
+    undefined,
+);
 
 mock.module("../mcp-oauth-provider.js", () => ({
   McpOAuthProvider: class {
@@ -31,6 +35,7 @@ mock.module("../mcp-oauth-provider.js", () => ({
     invalidateCredentials = mockInvalidateCredentials;
     startCallbackServer = mockStartCallbackServer;
     stopCallbackServer = mockStopCallbackServer;
+    preregisteredClient = mockPreregisteredClient;
   },
 }));
 
@@ -92,8 +97,16 @@ class FakeUnauthorizedError extends Error {
   }
 }
 
+const mockSdkAuth = mock(
+  async (
+    _provider: unknown,
+    _options: { serverUrl: string; scope?: string; authorizationCode?: string },
+  ): Promise<"AUTHORIZED" | "REDIRECT"> => "AUTHORIZED",
+);
+
 mock.module("@modelcontextprotocol/sdk/client/auth.js", () => ({
   UnauthorizedError: FakeUnauthorizedError,
+  auth: mockSdkAuth,
 }));
 
 const mockFinishAuth = mock(async (_code: string) => {});
@@ -142,6 +155,10 @@ function resetMocks() {
   mockInvalidateCredentials.mockClear();
   mockStartCallbackServer.mockClear();
   mockStopCallbackServer.mockClear();
+  mockPreregisteredClient.mockReset();
+  mockPreregisteredClient.mockImplementation(async () => undefined);
+  mockSdkAuth.mockReset();
+  mockSdkAuth.mockImplementation(async () => "AUTHORIZED");
   mockSetMcpAuthPending.mockClear();
   mockSetMcpAuthComplete.mockClear();
   mockSetMcpAuthError.mockClear();
@@ -310,5 +327,82 @@ describe("orchestrateMcpOAuthConnect", () => {
     expect(mockSetMcpAuthComplete).toHaveBeenCalled();
     expect(mockSetMcpAuthError).not.toHaveBeenCalled();
     expect(mockReloadMcpServers).toHaveBeenCalled();
+  });
+});
+
+describe("orchestrateMcpOAuthConnect with a pre-registered client", () => {
+  beforeEach(() => {
+    resetMocks();
+    mockConnectCallCount = 0;
+    mockPreregisteredClient.mockImplementation(async () => ({
+      client_id: "preregistered-id",
+      scope: "scope.read offline_access",
+    }));
+  });
+
+  afterEach(() => {
+    resetMocks();
+    mockConnectCallCount = 0;
+  });
+
+  test("starts the flow directly with the client's scopes", async () => {
+    // A server may answer unauthenticated requests, so a probe connection
+    // would succeed and the flow would never start.
+    mockSdkAuth.mockImplementation(async (_provider, options) => {
+      if (options.authorizationCode === undefined) {
+        capturedOnAuthorizationUrl?.("https://auth.example.com/preregistered");
+        return "REDIRECT";
+      }
+      return "AUTHORIZED";
+    });
+
+    const result = await orchestrateMcpOAuthConnect({
+      serverId: "google-mail",
+      transport: { url: "https://example.com/mcp", type: "streamable-http" },
+    });
+
+    expect(result.auth_url).toBe("https://auth.example.com/preregistered");
+    expect(mockConnectCallCount).toBe(0);
+    expect(mockSdkAuth.mock.calls[0][1]).toEqual({
+      serverUrl: "https://example.com/mcp",
+      scope: "scope.read offline_access",
+    });
+
+    deferredCodeResolve!("auth-code-pre");
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+    expect(mockSdkAuth.mock.calls[1][1]).toEqual({
+      serverUrl: "https://example.com/mcp",
+      scope: "scope.read offline_access",
+      authorizationCode: "auth-code-pre",
+    });
+    expect(mockFinishAuth).not.toHaveBeenCalled();
+    expect(mockSetMcpAuthComplete).toHaveBeenCalled();
+    expect(mockReloadMcpServers).toHaveBeenCalled();
+  });
+
+  test("reports already authenticated when the stored tokens still work", async () => {
+    const result = await orchestrateMcpOAuthConnect({
+      serverId: "google-mail",
+      transport: { url: "https://example.com/mcp", type: "streamable-http" },
+    });
+
+    expect(result).toEqual({ auth_url: "", already_authenticated: true });
+    expect(mockStopCallbackServer).toHaveBeenCalled();
+    expect(mockSetMcpAuthPending).not.toHaveBeenCalled();
+  });
+
+  test("abandons the callback when starting the flow fails", async () => {
+    mockSdkAuth.mockImplementation(async () => {
+      throw new Error("discovery failed");
+    });
+
+    await expect(
+      orchestrateMcpOAuthConnect({
+        serverId: "google-mail",
+        transport: { url: "https://example.com/mcp", type: "streamable-http" },
+      }),
+    ).rejects.toThrow("discovery failed");
+    expect(mockStopCallbackServer).toHaveBeenCalled();
   });
 });
