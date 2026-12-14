@@ -2087,20 +2087,14 @@ describe("Claude SDK root runtime regressions", () => {
     expect(f.interrupt).toHaveBeenCalledTimes(1);
   });
 
-  test("run guidance reaches Claude with the next tool batch, not history", async () => {
+  test("run guidance reaches Claude in the first prompt, not history", async () => {
+    let batchOutput: unknown;
     const f = transport(async function* ({ options }) {
       yield* toolFrames("guided");
       const client = await connect(options.mcpServers?.vellum);
       await authorize(options, "guided");
       await invoke(client, "guided");
-      expect(await checkpoint(options)).toEqual([
-        {
-          hookSpecificOutput: {
-            hookEventName: "PostToolBatch",
-            additionalContext: "Fixture wrap-up note",
-          },
-        },
-      ]);
+      batchOutput = await checkpoint(options);
       yield* textBlocks("guided-after", ["Status for the user"]);
       yield result();
     });
@@ -2108,6 +2102,12 @@ describe("Claude SDK root runtime regressions", () => {
     const output = await runClaudeSdkAgent(f.options);
     expect(output.error).toBeUndefined();
     expect(output.reason).toBe("no_tool_calls");
+    const first = JSON.stringify(f.prompts[0]);
+    expect(first).toContain("Complete the requested task");
+    expect(first.indexOf("Fixture wrap-up note")).toBeGreaterThan(
+      first.indexOf("Complete the requested task"),
+    );
+    expect(JSON.stringify(batchOutput)).not.toContain("Fixture wrap-up note");
     expect(JSON.stringify(output.history)).not.toContain(
       "Fixture wrap-up note",
     );

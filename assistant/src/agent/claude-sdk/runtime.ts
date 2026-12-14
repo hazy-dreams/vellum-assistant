@@ -85,7 +85,7 @@ export interface ClaudeSdkRunOptions {
   onToolsSent?: (tools: ToolDefinition[]) => void;
   /** Ends the run after a tool batch so the caller can compact the history. */
   shouldYieldForBudget?: (history: Message[]) => boolean;
-  /** Model-only note delivered with the next tool batch. */
+  /** Model-only note appended to the run's first prompt. */
   guidance?: string;
   /** The previous run of this turn paused for compaction; restart its request. */
   restartTurn?: boolean;
@@ -296,7 +296,7 @@ export async function runClaudeSdkAgent(
   const deferredCalls = new Set<string>();
   let syntheticCalls: ToolUseContent[] = [];
   let syntheticContext: string | undefined;
-  const modelOnlyContext: string[] = options.guidance ? [options.guidance] : [];
+  const modelOnlyContext: string[] = [];
   let guidanceAwaitingModel = false;
   const guidanceSignals: AbortSignal[] = [];
   const observeGuidanceContinuation = (): void => {
@@ -776,6 +776,7 @@ export async function runClaudeSdkAgent(
         promptMessages,
         session?.sessionId,
         session?.resume ? 0 : session?.currentTurnStart,
+        options.guidance,
       ),
     );
     const sdk =

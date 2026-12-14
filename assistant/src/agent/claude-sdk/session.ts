@@ -534,6 +534,7 @@ export async function prepareSdkPrompt(
   messages: Message[],
   sessionId?: string,
   currentTurnStart = lastRequestIndex(messages),
+  modelNote?: string,
 ): Promise<SDKUserMessage> {
   if (
     currentTurnStart < 0 ||
@@ -570,6 +571,9 @@ export async function prepareSdkPrompt(
         content.push(...contextBlocks([block], message.role));
       }
     }
+  }
+  if (modelNote) {
+    content.push({ type: "text", text: modelNote });
   }
   return {
     type: "user",
