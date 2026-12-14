@@ -23,6 +23,7 @@ describe("MemoryV3ConfigSchema", () => {
       replyQueryK: 12,
       spanQueryK: 0,
       relevanceCutoff: { needleFractionOfTop: 0.3, denseMarginFromTop: 0.08 },
+      shortMessageMaxWords: 3,
       finderSectionsPerPage: 3,
       selectorEnabled: true,
       selectorMaxPages: 10,
@@ -231,6 +232,19 @@ describe("MemoryV3ConfigSchema", () => {
     ).toBe(true);
     expect(() =>
       MemoryV3ConfigSchema.parse({ poolLog: { captureInput: "yes" } }),
+    ).toThrow();
+  });
+
+  test("shortMessageMaxWords accepts zero and rejects negative or fractional values", () => {
+    expect(
+      MemoryV3ConfigSchema.parse({ shortMessageMaxWords: 0 })
+        .shortMessageMaxWords,
+    ).toBe(0);
+    expect(() =>
+      MemoryV3ConfigSchema.parse({ shortMessageMaxWords: -1 }),
+    ).toThrow();
+    expect(() =>
+      MemoryV3ConfigSchema.parse({ shortMessageMaxWords: 2.5 }),
     ).toThrow();
   });
 

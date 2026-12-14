@@ -2765,3 +2765,84 @@ describe("orchestrate: relevance cutoff", () => {
     expect(scoreOf("topic-b")).toEqual({ kind: "meaning", value: 0.7 });
   });
 });
+
+describe("orchestrate: short-message rule", () => {
+  const PREVIOUS_REPLY = "previous reply mentioned cherry";
+
+  test("a message within the word limit is not searched; the reply pass still pools", async () => {
+    const lanes = await buildLanes();
+
+    const result = await orchestrate(
+      makeTurn(1, "go apple", PREVIOUS_REPLY),
+      depsOf(lanes, {
+        denseK: 100,
+        replyQueryK: 12,
+        shortMessageMaxWords: 3,
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(denseCalls).toEqual([{ query: PREVIOUS_REPLY, k: 12 }]);
+    expect(result.lanes.finder.map((c) => [c.slug, c.lane])).toEqual([
+      ["topic-b", "reply"],
+    ]);
+  });
+
+  test("a message over the word limit is searched as usual", async () => {
+    const lanes = await buildLanes();
+    const message = "what about the apple";
+
+    const result = await orchestrate(
+      makeTurn(1, message, PREVIOUS_REPLY),
+      depsOf(lanes, {
+        denseK: 100,
+        replyQueryK: 12,
+        shortMessageMaxWords: 3,
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(denseCalls.map((c) => c.query)).toEqual([message, PREVIOUS_REPLY]);
+    expect(result.lanes.finder.map((c) => [c.slug, c.lane])).toContainEqual([
+      "topic-a",
+      "needle",
+    ]);
+  });
+
+  test("shortMessageMaxWords 0 searches even a one-word message", async () => {
+    const lanes = await buildLanes();
+
+    const result = await orchestrate(
+      makeTurn(1, "apple"),
+      depsOf(lanes, {
+        denseK: 100,
+        shortMessageMaxWords: 0,
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(denseCalls.map((c) => c.query)).toEqual(["apple"]);
+    expect(result.lanes.finder.map((c) => c.slug)).toContain("topic-a");
+  });
+
+  test("the gate passes a short message open under its own reason", async () => {
+    const lanes = await buildLanes();
+    providerStub = selectProvider(["topic-b"]);
+
+    const result = await orchestrate(
+      makeTurn(1, "continue", PREVIOUS_REPLY),
+      depsOf(lanes, {
+        denseK: 100,
+        replyQueryK: 12,
+        shortMessageMaxWords: 3,
+        gateConfig: gateConfigOf(),
+      }),
+    );
+
+    expect(recordedGateEvents.map((e) => e.detail?.reason)).toEqual([
+      "short_message",
+    ]);
+    expect(selectCalls).toBe(1);
+    expect(result.selections.map((s) => s.slug)).toEqual(["topic-b"]);
+  });
+});
