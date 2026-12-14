@@ -547,14 +547,16 @@ export async function orchestrate(
   // the within-message form of the averaging the reply pass avoids across
   // speakers). A single-chunk message would just duplicate the full-message
   // dense query, so the pass needs at least two chunks to run.
-  const spanK = deps.spanQueryK ?? 0;
-  const spanChunks =
-    spanK > 0 && denseEnabled ? spanChunksOf(turn.currentMessage) : [];
-  const spanQueries = spanChunks.length >= 2 ? spanChunks : [];
   const shortMessageMaxWords = deps.shortMessageMaxWords ?? 0;
   const shortMessage =
     shortMessageMaxWords > 0 &&
     wordCount(turn.currentMessage) <= shortMessageMaxWords;
+  const spanK = deps.spanQueryK ?? 0;
+  const spanChunks =
+    spanK > 0 && denseEnabled && !shortMessage
+      ? spanChunksOf(turn.currentMessage)
+      : [];
+  const spanQueries = spanChunks.length >= 2 ? spanChunks : [];
   const [needled, densed, replyNeedled, replyDensed, spanDensed] =
     await timeLatencySubSpan("v3_lanes", "Memory search", () =>
       Promise.all([

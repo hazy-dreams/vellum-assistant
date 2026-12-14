@@ -2839,6 +2839,23 @@ describe("orchestrate: short-message rule", () => {
     ]);
   });
 
+  test("a short message seeds no span pass", async () => {
+    const lanes = await buildLanes();
+
+    const result = await orchestrate(
+      makeTurn(1, "Tell me about apples. Tell me about oranges."),
+      depsOf(lanes, {
+        denseK: 100,
+        spanQueryK: 7,
+        shortMessageMaxWords: 10,
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(denseCalls).toEqual([]);
+    expect(result.lanes.finder.map((c) => c.lane)).not.toContain("span");
+  });
+
   test("shortMessageMaxWords 0 searches even a one-word message", async () => {
     const lanes = await buildLanes();
 
