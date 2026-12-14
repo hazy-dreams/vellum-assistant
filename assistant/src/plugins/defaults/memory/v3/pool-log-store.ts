@@ -79,6 +79,12 @@ export interface PoolCandidateRecord {
    *  exactly when `section_title` is, and absent on rows written before the
    *  field existed. */
   section_key: string | null;
+  /** Raw score of the hit that pooled this finder line, on the scale
+   *  `score_kind` names (BM25F for `keyword`, cosine for `meaning`); null for
+   *  stable-prefix cards and unscored lanes (entity, rare, edge, learned),
+   *  and absent on rows written before the field existed. */
+  score: number | null;
+  score_kind: "keyword" | "meaning" | null;
   /** Whether the selector kept this line: for a finder line carrying a
    *  section, whether that section was selected; for a card or a
    *  section-less line, whether its page was kept at all. */
@@ -154,6 +160,8 @@ export function buildPoolRecord(result: OrchestrateResult): PoolRecord {
         lane: candidate.lane,
         section_title: null,
         section_key: null,
+        score: null,
+        score_kind: null,
         chosen: selected.has(candidate.slug),
       }),
     ),
@@ -164,6 +172,8 @@ export function buildPoolRecord(result: OrchestrateResult): PoolRecord {
         lane: candidate.lane,
         section_title: candidate.section?.title ?? null,
         section_key: key,
+        score: candidate.score?.value ?? null,
+        score_kind: candidate.score?.kind ?? null,
         chosen:
           key === null
             ? selected.has(candidate.slug)

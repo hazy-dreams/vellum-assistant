@@ -82,6 +82,7 @@ import { findTerm } from "./section-needle.js";
 import { sectionBody } from "./sections.js";
 import {
   type FinderLane,
+  type HitScore,
   type MemoryRoutingTurn,
   type Section,
   sectionKey,
@@ -160,6 +161,10 @@ export interface PoolCandidate {
   lane: FinderLane;
   section?: Section;
   terms?: string[];
+  /** The retrieval score of the hit that pooled this line; absent for lanes
+   *  that do not score (entity, rare, edge, learned). Recorded, never
+   *  rendered. */
+  score?: HitScore;
 }
 
 /** A stable-prefix candidate: the slug plus its pre-rendered FULL card

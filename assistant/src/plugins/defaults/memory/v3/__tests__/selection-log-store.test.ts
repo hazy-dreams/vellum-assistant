@@ -86,6 +86,8 @@ function candidate(
     lane,
     section_title: section?.title ?? null,
     section_key: section?.title ?? null,
+    score: null,
+    score_kind: null,
     chosen,
   };
 }

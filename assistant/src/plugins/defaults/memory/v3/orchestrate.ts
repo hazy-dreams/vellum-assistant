@@ -101,10 +101,16 @@ import {
   rareTermLane,
   type RareTermLaneOptions,
 } from "./rare-term-lane.js";
+import {
+  type RelevanceCutoff,
+  withinFractionOfTop,
+  withinMarginOfTop,
+} from "./relevance-cutoff.js";
 import type { SectionNeedle } from "./section-needle.js";
 import { spanChunksOf } from "./span-query.js";
 import {
   type FinderLane,
+  type HitScore,
   type MemoryRoutingTurn,
   type Section,
   type SectionIndex,
@@ -250,6 +256,12 @@ export interface OrchestrateDeps {
    *  the message yields fewer than two chunks (canonical value:
    *  `memory.v3.spanQueryK`). */
   spanQueryK?: number;
+  /** Relative score cutoffs for the current-message needle and dense hits
+   *  and each span chunk's dense hits, applied before they are pooled or
+   *  seed edge expansion. The injection gate scores the uncut hits. Omitted
+   *  pools every hit within the lane budgets (canonical value:
+   *  `memory.v3.relevanceCutoff`). */
+  relevanceCutoff?: RelevanceCutoff;
   /** Number of top needle+dense seeds expanded. When omitted, the edge lane's
    *  own default applies (canonical value: `memory.v3.edge.seedCount`). */
   edgeSeeds?: number;
@@ -313,6 +325,8 @@ export interface FinderCandidate {
   terms?: string[];
   descriptor: string;
   lane: FinderLane;
+  /** The score of the hit that pooled this line, for the pool record. */
+  score?: HitScore;
 }
 
 /**
@@ -568,6 +582,13 @@ export async function orchestrate(
   const liveDensed = densed.filter((hit) =>
     deps.sectionIndex.byArticle.has(hit.article),
   );
+  const cutoff = deps.relevanceCutoff;
+  const pooledNeedle = cutoff
+    ? withinFractionOfTop(needled, cutoff.needleFractionOfTop)
+    : needled;
+  const pooledDense = cutoff
+    ? withinMarginOfTop(liveDensed, cutoff.denseMarginFromTop)
+    : liveDensed;
 
   // `finder` accumulates the pool's dynamic tail: one entry per distinct
   // (article, matched section), in the needle → dense → reply → span →
@@ -626,6 +647,7 @@ export async function orchestrate(
     doc: number | undefined,
     lane: FinderLane,
     query: string,
+    score?: HitScore,
   ): void => {
     const section = doc === undefined ? undefined : sections[doc];
     poolLine(
@@ -636,10 +658,13 @@ export async function orchestrate(
             terms: deps.needle.topTerms(doc, query, SNIPPET_TERMS),
             descriptor: section.text,
             lane,
+            score,
           }
-        : { slug, descriptor: "", lane },
+        : { slug, descriptor: "", lane, score },
     );
   };
+  const keyword = (value: number): HitScore => ({ kind: "keyword", value });
+  const meaning = (value: number): HitScore => ({ kind: "meaning", value });
 
   // A rare-term hit is keyed on one query word, which is the line's only
   // snippet term and, through the lane, its tag.
@@ -665,26 +690,27 @@ export async function orchestrate(
   };
 
   // Step 1a: needle hits, `section` is an index into `sections`.
-  for (const hit of needled) {
-    addSectionHit(hit.article, hit.section, "needle", turn.currentMessage);
+  for (const hit of pooledNeedle) {
+    addSectionHit(
+      hit.article,
+      hit.section,
+      "needle",
+      turn.currentMessage,
+      keyword(hit.score),
+    );
   }
 
   // Step 1b: dense hits, `section` is the matched ORDINAL; resolve it to the
   // section's index via the section index. An ordinal the in-memory index
-  // does not hold yields a section-less candidate (blank descriptor).
-  for (const hit of densed) {
-    // A deleted page's points can linger in Qdrant; keep only live-index
-    // articles. The section index is rebuilt from `getPageIndex` at `initLanes`,
-    // so `byArticle` holds exactly the live pages (synthetic capability slugs
-    // included), only truly-deleted pages are dropped here.
-    if (!deps.sectionIndex.byArticle.has(hit.article)) {
-      continue;
-    }
+  // does not hold yields a section-less candidate (blank descriptor). Only
+  // live-index articles are pooled (`liveDensed`).
+  for (const hit of pooledDense) {
     addSectionHit(
       hit.article,
       sectionDocByOrdinal(deps.sectionIndex, hit.article, hit.section),
       "dense",
       turn.currentMessage,
+      meaning(hit.score),
     );
   }
 
@@ -693,7 +719,13 @@ export async function orchestrate(
   // reply-surfaced section tags `"reply"`; its snippet terms come from the
   // reply text it was scored against.
   for (const hit of replyNeedled) {
-    addSectionHit(hit.article, hit.section, "reply", replyQuery);
+    addSectionHit(
+      hit.article,
+      hit.section,
+      "reply",
+      replyQuery,
+      keyword(hit.score),
+    );
   }
   for (const hit of replyDensed) {
     if (!deps.sectionIndex.byArticle.has(hit.article)) {
@@ -704,6 +736,7 @@ export async function orchestrate(
       sectionDocByOrdinal(deps.sectionIndex, hit.article, hit.section),
       "reply",
       replyQuery,
+      meaning(hit.score),
     );
   }
 
@@ -717,7 +750,13 @@ export async function orchestrate(
   // Several chunks can hit one article on different sections; they are
   // pooled strongest cosine first, so chunk order never decides which
   // sections fill the page's cap.
-  const spanHits = spanDensed.flat().sort((a, c) => c.score - a.score);
+  const spanHits = spanDensed
+    .flatMap((chunkHits) =>
+      cutoff
+        ? withinMarginOfTop(chunkHits, cutoff.denseMarginFromTop)
+        : chunkHits,
+    )
+    .sort((a, c) => c.score - a.score);
   for (const hit of spanHits) {
     if (!deps.sectionIndex.byArticle.has(hit.article)) {
       continue;
@@ -727,6 +766,7 @@ export async function orchestrate(
       sectionDocByOrdinal(deps.sectionIndex, hit.article, hit.section),
       "span",
       turn.currentMessage,
+      meaning(hit.score),
     );
   }
 
@@ -1016,8 +1056,8 @@ export async function orchestrate(
   // `bestSection`'s text is kept only as the select-pool DESCRIPTOR fallback
   // for when the traversed edge carried no curated `links` description.
   const seeds = unique<Slug>([
-    ...needled.map((h) => h.article),
-    ...densed.map((h) => h.article),
+    ...pooledNeedle.map((h) => h.article),
+    ...pooledDense.map((h) => h.article),
   ]);
   const surfaced = edgeExpand(deps.edgeGraph, seeds, {
     seedCount: deps.edgeSeeds,
@@ -1078,6 +1118,7 @@ export async function orchestrate(
     lane: c.lane,
     section: c.section,
     terms: c.terms,
+    score: c.score,
     descriptor:
       c.descriptor.trim().length > 0
         ? c.descriptor

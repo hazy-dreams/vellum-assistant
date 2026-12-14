@@ -897,6 +897,7 @@ export async function observeTurn(
       rareTerm:
         v3.rareTerm.enabled && tuning.selectorEnabled ? v3.rareTerm : undefined,
       finderSectionsPerPage: v3.finderSectionsPerPage,
+      relevanceCutoff: v3.relevanceCutoff,
       replyQueryK: tuning.replyQueryK,
       spanQueryK: tuning.spanQueryK,
       edgeSeeds: tuning.edgeSeedCount,

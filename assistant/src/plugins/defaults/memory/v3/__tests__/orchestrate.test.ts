@@ -2604,3 +2604,164 @@ describe("selector infrastructure failure", () => {
     ).rejects.toThrow("no pre-rendered card");
   });
 });
+
+describe("orchestrate: relevance cutoff", () => {
+  const CUTOFF = { needleFractionOfTop: 0.3, denseMarginFromTop: 0.08 };
+
+  /** A needle whose scored query returns `hits` (article + score) on each
+   *  article's lead section, whatever the query. */
+  function scoredNeedle(
+    lanes: Lanes,
+    hits: Array<{ article: Slug; score: number }>,
+  ) {
+    const scored = hits.map(({ article, score }) => ({
+      article,
+      section: lanes.sectionIndex.byArticle.get(article)![0]!,
+      score,
+    }));
+    return {
+      ...lanes.needle,
+      queryScored: (query: string) => (query === "q" ? scored : []),
+    };
+  }
+
+  test("keyword hits under the fraction of the turn's best score stay out of the pool", async () => {
+    const lanes = await buildLanes();
+    const needle = scoredNeedle(lanes, [
+      { article: "topic-b", score: 10 },
+      { article: "topic-c", score: 3 },
+      { article: "topic-a", score: 2.9 },
+    ]);
+
+    const result = await orchestrate(
+      makeTurn(1, "q"),
+      depsOf(lanes, {
+        needle,
+        relevanceCutoff: CUTOFF,
+        selectorEnabled: false,
+        edgeCap: 0,
+      }),
+    );
+
+    expect(result.lanes.finder.map((c) => c.slug)).toEqual([
+      "topic-b",
+      "topic-c",
+    ]);
+  });
+
+  test("meaning hits further than the margin below the best hit stay out of the pool", async () => {
+    const lanes = await buildLanes();
+    denseHits = [
+      { article: "topic-b", section: 0, score: 0.8 },
+      { article: "topic-c", section: 0, score: 0.73 },
+      { article: "topic-d", section: 0, score: 0.71 },
+    ];
+
+    const result = await orchestrate(
+      makeTurn(1, "zzzz nomatch"),
+      depsOf(lanes, {
+        denseK: 100,
+        relevanceCutoff: CUTOFF,
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(result.lanes.finder.map((c) => c.slug)).toEqual([
+      "topic-b",
+      "topic-c",
+    ]);
+  });
+
+  test("the injection gate scores the uncut hits", async () => {
+    const lanes = await buildLanes();
+    // Below the 0.52 dense threshold, but a tight top-3 cluster above 0.47:
+    // only the full three hits make a dense_cluster pass.
+    denseHits = [
+      { article: "topic-b", section: 0, score: 0.5 },
+      { article: "topic-c", section: 0, score: 0.49 },
+      { article: "topic-d", section: 0, score: 0.48 },
+    ];
+
+    const result = await orchestrate(
+      makeTurn(1, "zzzz nomatch"),
+      depsOf(lanes, {
+        denseK: 100,
+        relevanceCutoff: { needleFractionOfTop: 0.3, denseMarginFromTop: 0.01 },
+        gateConfig: gateConfigOf(),
+        selectorEnabled: false,
+      }),
+    );
+
+    expect(recordedGateEvents[0]?.detail?.reason).toBe("dense_cluster");
+    expect(result.lanes.finder.map((c) => c.slug)).toEqual([
+      "topic-b",
+      "topic-c",
+    ]);
+  });
+
+  test("a cut hit does not seed edge expansion", async () => {
+    const lanes = await buildLanes();
+    // topic-a carries the curated edge to topic-d.
+    const needle = scoredNeedle(lanes, [
+      { article: "topic-b", score: 10 },
+      { article: "topic-a", score: 1 },
+    ]);
+    const deps = { needle, selectorEnabled: false };
+
+    const uncut = await orchestrate(makeTurn(1, "q"), depsOf(lanes, deps));
+    const cut = await orchestrate(
+      makeTurn(1, "q"),
+      depsOf(lanes, { ...deps, relevanceCutoff: CUTOFF }),
+    );
+
+    expect(uncut.lanes.finder.map((c) => [c.slug, c.lane])).toContainEqual([
+      "topic-d",
+      "edge",
+    ]);
+    expect(cut.lanes.finder.map((c) => c.slug)).toEqual(["topic-b"]);
+  });
+
+  test("each span chunk is cut against its own best hit", async () => {
+    const lanes = await buildLanes();
+    const chunk1 = "apple appears in the first sentence here.";
+    const chunk2 = "elderberry shows up in the second sentence.";
+    denseHitsByQuery.set(chunk1, [
+      { article: "topic-a", section: 1, score: 0.9 },
+      { article: "topic-b", section: 0, score: 0.5 },
+    ]);
+    denseHitsByQuery.set(chunk2, [
+      { article: "topic-d", section: 0, score: 0.4 },
+    ]);
+
+    const result = await orchestrate(
+      makeTurn(1, `${chunk1} ${chunk2}`),
+      depsOf(lanes, {
+        denseK: 100,
+        spanQueryK: 7,
+        relevanceCutoff: CUTOFF,
+        selectorEnabled: false,
+        edgeCap: 0,
+      }),
+    );
+
+    const slugs = result.lanes.finder.map((c) => c.slug);
+    expect(slugs).toContain("topic-d");
+    expect(slugs).not.toContain("topic-b");
+  });
+
+  test("pooled lines carry the score and scale of the hit that pooled them", async () => {
+    const lanes = await buildLanes();
+    denseHits = [{ article: "topic-b", section: 0, score: 0.7 }];
+
+    const result = await orchestrate(
+      makeTurn(1, "apple"),
+      depsOf(lanes, { denseK: 100, selectorEnabled: false, edgeCap: 0 }),
+    );
+
+    const scoreOf = (slug: Slug) =>
+      result.pool?.finder.find((c) => c.slug === slug)?.score;
+    expect(scoreOf("topic-a")?.kind).toBe("keyword");
+    expect(scoreOf("topic-a")?.value).toBeGreaterThan(0);
+    expect(scoreOf("topic-b")).toEqual({ kind: "meaning", value: 0.7 });
+  });
+});
