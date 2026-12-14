@@ -18,10 +18,8 @@ Juno's Vellum is a self-hosted fork of <a href="https://github.com/vellum-ai/vel
 
 ## How it differs from upstream
 
-- **Self-hosted only.** The Vellum-managed cloud (managed models, billing and credits, model presets) has been removed. Removing the rest (account login, teleport, managed speech and email) is in progress.
-- **Use the subscriptions you already have.** A Claude subscription runs through Claude Code ([details](assistant/docs/claude-subscription.md)), and a ChatGPT subscription works alongside API keys.
-- **Every profile is yours.** There are no built-in presets. Background jobs fall back to two helper settings, Smart and Fast, unless you pin a profile to a job yourself.
-- **iMessage.** Text your assistant from your phone ([setup](FORKING.md)).
+- **Self-hosted, on the subscriptions you already have.** That's the main focus. Run it on your own Mac with a Claude subscription through Claude Code ([details](assistant/docs/claude-subscription.md)) or the ChatGPT subscription you use for Codex. API keys still work too.
+- **iMessage.** Text your assistant from your phone, and approve its tool requests or get its alerts right in the thread ([setup](FORKING.md)).
 - **A macOS app that updates itself** from this repo's GitHub Releases, signed with the fork's own certificate instead of an Apple developer account.
 
 ## What it does
