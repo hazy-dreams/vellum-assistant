@@ -465,7 +465,11 @@ before they pool or seed edge expansion (`v3/relevance-cutoff.ts`): a needle
 hit must score a fraction of the turn's best needle score and a dense hit must
 sit within a cosine margin of its query's best, because raw BM25F scales with
 the query and the embedder's cosines crowd a narrow band. The injection gate
-scores the uncut hits, and the reply pass is not cut. The entity lane
+scores the uncut hits, and the reply pass is not cut. A message of at most
+`memory.v3.shortMessageMaxWords` words ("go", "continue") is not searched by
+needle or dense at all, so it seeds no span or edge pass and the gate passes
+it open as `short_message`; the reply pass, the stable prefix, and the entity
+and rare-term lanes still supply its candidates. The entity lane
 (`v3/entity-lane.ts`, `memory.v3.entity`) and the rare-term lane
 (`v3/rare-term-lane.ts`, `memory.v3.rareTerm`) key on one strong token rather
 than the whole message: a distinctive `## ` heading token the message names,

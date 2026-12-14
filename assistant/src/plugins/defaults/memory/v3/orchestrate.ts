@@ -262,6 +262,13 @@ export interface OrchestrateDeps {
    *  pools every hit within the lane budgets (canonical value:
    *  `memory.v3.relevanceCutoff`). */
   relevanceCutoff?: RelevanceCutoff;
+  /** A current message of at most this many words skips the needle and dense
+   *  queries over it (and so the span pass and edge expansion they seed):
+   *  a message like "go" or "continue" carries no retrievable topic, and the
+   *  reply-query pass over the previous assistant message finds what the turn
+   *  needs. The entity and rare-term lanes still run. `0` or omitted
+   *  disables the rule (canonical value: `memory.v3.shortMessageMaxWords`). */
+  shortMessageMaxWords?: number;
   /** Number of top needle+dense seeds expanded. When omitted, the edge lane's
    *  own default applies (canonical value: `memory.v3.edge.seedCount`). */
   edgeSeeds?: number;
@@ -540,15 +547,25 @@ export async function orchestrate(
   // the within-message form of the averaging the reply pass avoids across
   // speakers). A single-chunk message would just duplicate the full-message
   // dense query, so the pass needs at least two chunks to run.
+  const shortMessageMaxWords = deps.shortMessageMaxWords ?? 0;
+  const shortMessage =
+    shortMessageMaxWords > 0 &&
+    wordCount(turn.currentMessage) <= shortMessageMaxWords;
   const spanK = deps.spanQueryK ?? 0;
   const spanChunks =
-    spanK > 0 && denseEnabled ? spanChunksOf(turn.currentMessage) : [];
+    spanK > 0 && denseEnabled && !shortMessage
+      ? spanChunksOf(turn.currentMessage)
+      : [];
   const spanQueries = spanChunks.length >= 2 ? spanChunks : [];
   const [needled, densed, replyNeedled, replyDensed, spanDensed] =
     await timeLatencySubSpan("v3_lanes", "Memory search", () =>
       Promise.all([
-        Promise.resolve(deps.needle.queryScored(turn.currentMessage, needleK)),
-        denseEnabled
+        Promise.resolve(
+          shortMessage
+            ? []
+            : deps.needle.queryScored(turn.currentMessage, needleK),
+        ),
+        denseEnabled && !shortMessage
           ? denseLaneScored(deps.denseConfig, turn.currentMessage, denseK)
           : Promise.resolve([]),
         Promise.resolve(
@@ -922,7 +939,12 @@ export async function orchestrate(
     recordSelectionRun(selections.length, detail);
   };
   if (deps.gateConfig?.enabled) {
-    if (liveDensed.length === 0) {
+    if (shortMessage) {
+      // The message was never searched, so there are no scores to gate on;
+      // the reply pass alone feeds the selector.
+      gateOutcome = { reason: "short_message", pass: true };
+      recordGate({ pass: true, reason: "short_message", scored: false });
+    } else if (liveDensed.length === 0) {
       const reason = denseEnabled ? "dense_unavailable" : "dense_disabled";
       log.info(
         {
@@ -1156,6 +1178,10 @@ export async function orchestrate(
     ...(gateOutcome ? { gateReason: gateOutcome.reason } : {}),
     ...(failure ? { selectorFailure: failure } : {}),
   };
+}
+
+function wordCount(message: string): number {
+  return message.split(/\s+/).filter((word) => word.length > 0).length;
 }
 
 /**

@@ -458,6 +458,16 @@ export const MemoryV3ConfigSchema = z
     relevanceCutoff: MemoryV3RelevanceCutoffSchema.default(
       MemoryV3RelevanceCutoffSchema.parse({}),
     ),
+    shortMessageMaxWords: z
+      .number({ error: "memory.v3.shortMessageMaxWords must be a number" })
+      .int("memory.v3.shortMessageMaxWords must be an integer")
+      .nonnegative(
+        "memory.v3.shortMessageMaxWords must be a non-negative integer",
+      )
+      .default(3)
+      .describe(
+        'A user message of at most this many words (like "go" or "continue") skips the keyword (needle) and embedding (dense) searches over it, since it names no topic to retrieve on; the reply-query pass over the assistant\'s previous message, the fresh set, and the entity and rare-term lanes still supply candidates. 0 searches every message.',
+      ),
     finderSectionsPerPage: z
       .number({ error: "memory.v3.finderSectionsPerPage must be a number" })
       .int("memory.v3.finderSectionsPerPage must be an integer")

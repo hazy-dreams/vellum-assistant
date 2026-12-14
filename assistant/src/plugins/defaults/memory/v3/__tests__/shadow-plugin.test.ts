@@ -1531,6 +1531,14 @@ describe("memory-v3 engine", () => {
     });
   });
 
+  test("orchestrate receives the configured short-message word limit", async () => {
+    await observeTurn("conv-1", 0);
+    const deps = (
+      orchestrateSpy.mock.calls as unknown as unknown[][]
+    )[0]![1] as { shortMessageMaxWords?: unknown };
+    expect(deps.shortMessageMaxWords).toBe(3);
+  });
+
   test("learned-edge graph init is skipped when the configured cap is zero", async () => {
     await observeTurn("conv-1", 0);
 
