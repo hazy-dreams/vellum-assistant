@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  resolveCallSiteConfig,
   resolveShippedDefaultProfileKey,
   selectWinningProfile,
 } from "../config/llm-resolver.js";
@@ -82,6 +83,27 @@ describe("helper tier fallback", () => {
       profileName: "sonnet",
       source: "default",
     });
+  });
+
+  test("the fallback skips a verdict-only profile", () => {
+    const config = LLMSchema.parse({
+      profiles: {
+        judge: { source: "user", provider: "typesafe", model: "jev-latest" },
+        ...PROFILES,
+      },
+      profileOrder: ["judge", "sonnet"],
+    });
+    expect(selectWinningProfile("mainAgent", config)).toMatchObject({
+      profileName: "sonnet",
+      source: "default",
+    });
+  });
+
+  test("the helper tier never leaks into the resolved config", () => {
+    const config = llm({ activeProfile: "opus", fastHelperProfile: "haiku" });
+    const resolved = resolveCallSiteConfig("conversationTitle", config);
+    expect(resolved.model).toBe("haiku");
+    expect("helper" in resolved).toBe(false);
   });
 
   test("no profiles at all resolves to no winner", () => {

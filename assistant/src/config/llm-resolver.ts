@@ -9,6 +9,7 @@ import {
   CALL_SITE_DEFAULTS,
   HELPER_PROFILE_FIELDS,
 } from "./call-site-defaults.js";
+import { profileSupportsTextGeneration } from "./profile-text-generation.js";
 import {
   type LLMCallSite,
   LLMConfigBase,
@@ -241,12 +242,18 @@ export function selectWinningProfile(
       };
     }
   }
-  // Anchor: the first usable profile in picker order, so a workspace with any
-  // working profile always resolves.
+  // Anchor: the first usable text-producing profile in picker order, so a
+  // workspace with any working chat profile always resolves. A verdict-only
+  // model (TypeSafe/Jev) is never picked implicitly.
+  const profiles = llm.profiles ?? {};
   for (const name of new Set([
     ...(llm.profileOrder ?? []),
-    ...Object.keys(llm.profiles ?? {}),
+    ...Object.keys(profiles),
   ])) {
+    const named = profiles[name];
+    if (named == null || !profileSupportsTextGeneration(named, profiles)) {
+      continue;
+    }
     const anchor = usableEntry(name, llm, opts, () => undefined);
     if (anchor) {
       return {
@@ -423,6 +430,7 @@ export function composeCallSiteTweak(
   const shippedLayer = workspace == null ? (shipped ?? {}) : shippedTuning;
   const {
     profile: _siteProfile,
+    helper: _siteHelper,
     logitBias: _siteBias,
     ...tweak
   } = deepMerge(shippedLayer, workspace ?? {});

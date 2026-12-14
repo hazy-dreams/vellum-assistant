@@ -131,6 +131,49 @@ describe("163-retire-default-profiles migration", () => {
     expect(LLMSchema.safeParse(llm).success).toBe(true);
   });
 
+  test("carries a stub's topP override onto the converted profile", async () => {
+    writeConfig({
+      llm: {
+        defaultProvider: { provider: "anthropic" },
+        activeProfile: "balanced",
+        profiles: { balanced: { source: "managed", topP: 0.5 } },
+      },
+    });
+    await migration.run(workspaceDir);
+    const profiles = readLlm().profiles as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(profiles.balanced).toMatchObject({ source: "user", topP: 0.5 });
+  });
+
+  test("a preset named in a saved workflow script survives", async () => {
+    mkdirSync(join(workspaceDir, "workflows", "digest"), { recursive: true });
+    writeFileSync(
+      join(workspaceDir, "workflows", "digest", "workflow.ts"),
+      'await leaf("summarize", { profile: "cost-optimized" });\n',
+    );
+    writeConfig({
+      llm: {
+        defaultProvider: { provider: "anthropic" },
+        profiles: {
+          "cost-optimized": { source: "managed" },
+          balanced: { source: "managed" },
+        },
+      },
+    });
+    await migration.run(workspaceDir);
+    const profiles = readLlm().profiles as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(Object.keys(profiles)).toEqual(["cost-optimized"]);
+    expect(profiles["cost-optimized"]).toMatchObject({
+      source: "user",
+      provider: "anthropic",
+    });
+  });
+
   test("keeps a user-owned profile that shadows a reserved name", async () => {
     writeConfig({
       llm: {

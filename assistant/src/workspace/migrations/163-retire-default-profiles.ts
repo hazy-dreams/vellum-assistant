@@ -1,4 +1,10 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 
@@ -737,6 +743,9 @@ export const retireDefaultProfilesMigration: WorkspaceMigration = {
     for (const name of await readDbPins(dbPath)) {
       referenced.add(name);
     }
+    for (const name of workflowProfileRefs(join(workspaceDir, "workflows"))) {
+      referenced.add(name);
+    }
     let changed = false;
     for (const name of retiring) {
       const body =
@@ -755,8 +764,10 @@ export const retireDefaultProfilesMigration: WorkspaceMigration = {
       ) {
         converted.provider_connection = connectionName;
       }
-      for (const overlay of ["label", "status"] as const) {
-        if (typeof stub[overlay] === "string") {
+      // The workspace-owned fields the catalog resolver layered over a
+      // default's body, kept by key presence so a stored null survives.
+      for (const overlay of ["label", "status", "topP"] as const) {
+        if (overlay in stub) {
           converted[overlay] = stub[overlay];
         }
       }
@@ -835,6 +846,53 @@ function intentColumn(
     return "chatgpt";
   }
   return provider in INTENT_BODIES ? provider : null;
+}
+
+/**
+ * Reserved names quoted anywhere in a saved workflow script. Scripts pass
+ * profiles to `agent`/`leaf` as string literals, and a leaf naming a missing
+ * profile fails, so any quoted reserved name keeps its preset alive. A false
+ * positive only keeps an editable profile the user can delete.
+ */
+function workflowProfileRefs(dir: string): Set<string> {
+  const found = new Set<string>();
+  const scan = (path: string, depth: number): void => {
+    let entries;
+    try {
+      entries = readdirSync(path, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const child = join(path, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 2 && entry.name !== "node_modules") {
+          scan(child, depth + 1);
+        }
+        continue;
+      }
+      if (!/\.(ts|js|mjs)$/.test(entry.name)) {
+        continue;
+      }
+      let text: string;
+      try {
+        text = readFileSync(child, "utf-8");
+      } catch {
+        continue;
+      }
+      for (const name of RESERVED_PROFILE_NAMES) {
+        if (
+          text.includes(`"${name}"`) ||
+          text.includes(`'${name}'`) ||
+          text.includes(`\`${name}\``)
+        ) {
+          found.add(name);
+        }
+      }
+    }
+  };
+  scan(dir, 0);
+  return found;
 }
 
 function collectReferences(
