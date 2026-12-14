@@ -31,7 +31,6 @@ afterAll(() => {
   mock.restore();
 });
 
-import { resolveCallSiteConfig } from "../llm-resolver.js";
 import { invalidateConfigCache, loadConfig } from "../loader.js";
 
 function writeConfig(obj: unknown): void {
@@ -75,24 +74,6 @@ describe("config recovery prunes call-site overrides emptied by a strip", () => 
       rmSync(CONFIG_PATH, { force: true });
     }
     invalidateConfigCache();
-  });
-
-  test("an undefined call-site profile ref falls back to the shipped default, not the active profile", () => {
-    // The `.profile` ref is invalid (no such profile), so schema recovery
-    // strips it. Before the fix this left `callSites.memoryV3SelectL2 = {}`,
-    // which the resolver treats as a present override and so skips the shipped
-    // `{profile:"balanced"}` default — silently resolving to the active profile.
-    writeConfig(baseLlm({ memoryV3SelectL2: { profile: "ghost-profile" } }));
-
-    const config = loadConfig();
-
-    // The emptied call-site entry must be pruned entirely, not left as `{}`.
-    expect(config.llm.callSites?.memoryV3SelectL2).toBeUndefined();
-
-    // Resolution now lands on the shipped call-site default (balanced), not the
-    // active profile ("active-model"), which is what the bug produced.
-    const resolved = resolveCallSiteConfig("memoryV3SelectL2", config.llm);
-    expect(resolved.model).toBe("balanced-model");
   });
 
   test("a valid sibling call-site override survives while the invalid one is pruned", () => {

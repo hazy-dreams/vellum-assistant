@@ -1,5 +1,5 @@
-import { getConversationProfilesForProvider } from "./default-profile-catalog.js";
 import { getConfigReadOnly } from "./loader.js";
+import { getConversationProfiles } from "./profile-text-generation.js";
 
 /**
  * Validate an inference-profile key against the effective profile catalog
@@ -17,10 +17,7 @@ export function validateInferenceProfileKey(profile: string): string | null {
     return "inferenceProfile must be a non-empty string";
   }
   const llm = getConfigReadOnly().llm;
-  const profiles = getConversationProfilesForProvider(
-    llm?.profiles,
-    llm?.defaultProvider ?? null,
-  );
+  const profiles = getConversationProfiles(llm?.profiles);
   const entry = profiles[profile];
   if (entry === undefined) {
     const available = Object.keys(profiles).sort();

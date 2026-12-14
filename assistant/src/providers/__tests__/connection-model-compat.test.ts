@@ -26,7 +26,6 @@ import type { Auth } from "../inference/auth.js";
 // ---------------------------------------------------------------------------
 
 const apiKeyAuth: Auth = { type: "api_key", credential: "credential/x" };
-const platformAuth: Auth = { type: "platform" };
 const oauthAuth: Auth = {
   type: "oauth_subscription",
   credential: "credential/x",
@@ -37,11 +36,6 @@ describe("isConnectionCompatibleWithModel", () => {
     const conn = { auth: apiKeyAuth };
     expect(isConnectionCompatibleWithModel(conn, "gpt-5")).toBe(true);
     expect(isConnectionCompatibleWithModel(conn, "gpt-5.4")).toBe(true);
-  });
-
-  test("platform connection is compatible with any model", () => {
-    const conn = { auth: platformAuth };
-    expect(isConnectionCompatibleWithModel(conn, "gpt-5.4-nano")).toBe(true);
   });
 
   test("oauth_subscription connection is incompatible with a non-Codex model", () => {

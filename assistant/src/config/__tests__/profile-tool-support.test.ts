@@ -39,12 +39,6 @@ describe("profileSupportsTools", () => {
     );
   });
 
-  test("verdicts a catalog default profile through the code catalog", () => {
-    // `balanced` carries no workspace body, so the answer has to come from the
-    // resolved default-profile catalog rather than `llm.profiles`.
-    expect(profileSupportsTools("balanced", configWithProfiles({}))).toBe(true);
-  });
-
   test("reports false for a mix whose every arm is catalog-denied", () => {
     const config = configWithProfiles({
       "no-tools": { provider: "openrouter", model: "minimax/minimax-01" },

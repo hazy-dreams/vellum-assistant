@@ -16,6 +16,7 @@ import { setConfig } from "./helpers/set-config.js";
 // pin, say) can re-seed the whole block and restore this baseline afterwards.
 const BASE_LLM_CONFIG = {
   profiles: {
+    ...NAMED_TEST_PROFILES,
     disabled: { status: "disabled" },
     frontier: {},
     "no-tool-model": {
@@ -110,6 +111,7 @@ import { executeSubagentMessage } from "../tools/subagent/message.js";
 import { executeSubagentRead } from "../tools/subagent/read.js";
 import { executeSubagentSpawn } from "../tools/subagent/spawn.js";
 import { executeSubagentStatus } from "../tools/subagent/status.js";
+import { NAMED_TEST_PROFILES } from "./helpers/named-profiles.js";
 
 // The tools fall back to the durable table for a subagent the manager does not
 // hold, so every executor here reaches it. Idempotent; the table may already

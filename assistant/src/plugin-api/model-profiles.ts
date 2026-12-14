@@ -1,7 +1,7 @@
-import { getConversationProfilesForProvider } from "../config/default-profile-catalog.js";
 import { getConfig } from "../config/loader.js";
 import { isDispatchableProfile } from "../config/profile-dispatchability.js";
 import { orderProfileKeys } from "../config/profile-order.js";
+import { getConversationProfiles } from "../config/profile-text-generation.js";
 import type { ModelProfileInfo } from "./types.js";
 
 /**
@@ -22,10 +22,7 @@ import type { ModelProfileInfo } from "./types.js";
 export function getModelProfiles(): ModelProfileInfo[] {
   const { llm } = getConfig();
   const { activeProfile } = llm;
-  const profiles = getConversationProfilesForProvider(
-    llm.profiles,
-    llm.defaultProvider ?? null,
-  );
+  const profiles = getConversationProfiles(llm.profiles);
   const result: ModelProfileInfo[] = [];
   for (const key of orderProfileKeys(profiles, llm.profileOrder)) {
     const entry = profiles[key];

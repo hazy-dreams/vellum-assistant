@@ -18,7 +18,6 @@ import {
   resolveAppSource,
 } from "../apps/app-store.js";
 import { type ChannelId, parseInterfaceId } from "../channels/types.js";
-import { resolveDefaultProfileForProvider } from "../config/default-profile-catalog.js";
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
 import { isMemoryV3Live } from "../config/memory-v3-gate.js";
@@ -259,11 +258,7 @@ export function resolveTurnModelProfileLabel(
   if (modelProfileNoticeKey == null) {
     return null;
   }
-  const profileEntry = resolveDefaultProfileForProvider(
-    llm.profiles,
-    modelProfileNoticeKey,
-    llm.defaultProvider ?? null,
-  );
+  const profileEntry = llm.profiles?.[modelProfileNoticeKey];
   const resolved = resolveCallSiteConfig(callSite, llm, {
     overrideProfile: modelProfileNoticeKey,
     selectionSeed,

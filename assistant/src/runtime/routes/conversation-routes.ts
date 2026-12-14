@@ -42,9 +42,9 @@ import {
   supportsHostProxy,
 } from "../../channels/types.js";
 import { isAssistantFeatureFlagEnabled } from "../../config/assistant-feature-flags.js";
-import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
+import { getConversationProfiles } from "../../config/profile-text-generation.js";
 import { isModeSessionRecoveryHealthy } from "../../config/session-groups-gate.js";
 import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
@@ -1768,10 +1768,7 @@ export async function handleSendMessage(
     const { llm } = getConfig();
     // The conversation view: a sticky pin runs the main agent's turns, so a
     // profile whose model returns verdicts rather than text is not offered.
-    const profiles = getConversationProfilesForProvider(
-      llm.profiles,
-      llm.defaultProvider ?? null,
-    );
+    const profiles = getConversationProfiles(llm.profiles);
     if (
       !Object.prototype.hasOwnProperty.call(profiles, requestedInferenceProfile)
     ) {

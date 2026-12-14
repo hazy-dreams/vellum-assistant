@@ -208,24 +208,6 @@ describe("AnthropicProvider — semantic reason stamping", () => {
       reason: "insufficient_credits",
     },
     {
-      name: "free-tier daily-limit body code → free_tier_daily_limit_reached (before insufficient_credits)",
-      error: new FakeAPIError(
-        402,
-        '{"code":"free_tier_daily_limit_reached","detail":"free usage"}',
-        anthropicBody("invalid_request_error"),
-      ),
-      reason: "free_tier_daily_limit_reached",
-    },
-    {
-      name: "daily-limit body code → daily_limit_reached (before insufficient_credits)",
-      error: new FakeAPIError(
-        402,
-        '{"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
-        anthropicBody("invalid_request_error"),
-      ),
-      reason: "daily_limit_reached",
-    },
-    {
       name: "5xx → server_error",
       error: new FakeAPIError(503, "internal", anthropicBody("api_error")),
       reason: "server_error",

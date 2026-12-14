@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { catalogModelSupportsText } from "../providers/model-catalog.js";
+import type { ProfileEntry } from "./schemas/llm.js";
 
 const ProfileReferenceSchema = z
   .object({
@@ -52,4 +53,16 @@ export function profileSupportsTextGeneration(
 
 export function nonTextConversationProfileMessage(profileName: string): string {
   return `Profile "${profileName}" uses a model that returns structured answers rather than chat text, so it cannot be the conversation model.`;
+}
+
+/** The profiles that can serve a chat turn: every profile that produces text. */
+export function getConversationProfiles(
+  profiles: Record<string, ProfileEntry> | undefined,
+): Record<string, ProfileEntry> {
+  const all = profiles ?? {};
+  return Object.fromEntries(
+    Object.entries(all).filter(([, entry]) =>
+      profileSupportsTextGeneration(entry, all),
+    ),
+  );
 }

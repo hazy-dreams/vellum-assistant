@@ -147,6 +147,7 @@ import {
   clearHubClients,
   registerHubClient,
 } from "../../__tests__/helpers/hub-clients.js";
+import { NAMED_TEST_PROFILES } from "../../__tests__/helpers/named-profiles.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { PreparedModelCall } from "../../agent/loop.js";
 import { selectWinningProfile } from "../../config/llm-resolver.js";
@@ -3235,7 +3236,7 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
 
   afterEach(() => {
     unresolvableProviderNames.clear();
-    setConfig("llm", {});
+    setConfig("llm", { profiles: NAMED_TEST_PROFILES });
     setConfig("rateLimit", {});
   });
 
@@ -3301,7 +3302,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
     // `callAgent`'s chain never consults `llm.activeProfile`, so without the
     // pin the hand-off would land on the site's shipped default while the
     // same conversation's typed turns run on the user's pick.
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const runOptions = await runOptionsFor({});
 
@@ -3313,7 +3317,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("starts warming the finalized request without awaiting it", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
     const runOptions = await runOptionsFor({});
     const warmPromptCache = mock(() => new Promise<void>(() => {}));
     fakeConversation.warmPromptCache = warmPromptCache;
@@ -3351,7 +3358,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("reports the conversation profile selected for the handoff", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
     const onEscalationTargetResolved = mock();
 
     const runOptions = await runOptionsFor({
@@ -3369,6 +3379,7 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
     setConfig("llm", {
       activeProfile: "voice-mix",
       profiles: {
+        ...NAMED_TEST_PROFILES,
         "voice-mix": {
           mix: [
             { profile: "quality-optimized", weight: 1 },
@@ -3456,7 +3467,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("reports a profile selected by final pre-model routing", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
     const onEscalationTargetResolved = mock();
 
     const runOptions = await runOptionsFor({
@@ -3471,7 +3485,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("the conversation's own pin wins over the workspace selection", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const runOptions = await runOptionsFor({
       inferenceProfile: "cost-optimized",
@@ -3482,7 +3499,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("a lapsed conversation pin falls back to the workspace selection", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const runOptions = await runOptionsFor({
       inferenceProfile: "cost-optimized",
@@ -3493,7 +3513,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("only the escalated leg follows the conversation", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const frontDoor = await runOptionsFor({
       turn: { routingLeg: "front-door" },
@@ -3510,7 +3533,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
     // The escalated leg is the tool-capable brain of the call. Images reach a
     // text-only model as image-fallback captions, never by swapping the leg
     // onto the latency-class profile.
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const runOptions = await runOptionsFor({ messages: PHOTO_HISTORY });
 
@@ -3526,6 +3552,7 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
     setConfig("llm", {
       activeProfile: "voice-mix",
       profiles: {
+        ...NAMED_TEST_PROFILES,
         "voice-mix": {
           mix: [
             { profile: "quality-optimized", weight: 1 },
@@ -3550,7 +3577,10 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
   });
 
   test("an explicit routing pin wins over the conversation profile", async () => {
-    setConfig("llm", { activeProfile: "quality-optimized" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "quality-optimized",
+    });
 
     const runOptions = await runOptionsFor({
       turn: { overrideProfile: "balanced" },
@@ -3563,6 +3593,7 @@ describe("startVoiceTurn escalated-leg profile pin", () => {
     setConfig("llm", {
       activeProfile: "stale-mix",
       profiles: {
+        ...NAMED_TEST_PROFILES,
         "stale-a": {
           provider: "deleted-connection-a",
           model: "model-a",

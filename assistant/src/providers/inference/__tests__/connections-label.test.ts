@@ -11,8 +11,6 @@ import * as schema from "../../../persistence/schema/index.js";
 import {
   createConnection,
   getConnection,
-  listConnections,
-  seedCanonicalConnections,
   updateConnection,
 } from "../connections.js";
 
@@ -40,7 +38,7 @@ describe("connection CRUD label defaults", () => {
     const result = createConnection(db, {
       name: "my-conn",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -53,7 +51,7 @@ describe("connection CRUD label defaults", () => {
     const result = createConnection(db, {
       name: "labeled-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
       label: "My OpenAI",
     });
     expect(result.ok).toBe(true);
@@ -67,7 +65,7 @@ describe("connection CRUD label defaults", () => {
     createConnection(db, {
       name: "get-me",
       provider: "gemini",
-      auth: { type: "platform" },
+      auth: { type: "none" },
       label: "Gemini Pro",
     });
 
@@ -81,67 +79,17 @@ describe("connection CRUD label defaults", () => {
     createConnection(db, {
       name: "clear-label",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
       label: "Old Label",
     });
 
     const result = updateConnection(db, "clear-label", {
-      auth: { type: "platform" },
+      auth: { type: "none" },
       label: null,
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.connection.label).toBeNull();
     }
-  });
-});
-
-describe("seedCanonicalConnections labels", () => {
-  test("first boot seeds the default label on the vellum connection", () => {
-    const db = bootDb();
-    seedCanonicalConnections(db);
-
-    const conns = listConnections(db);
-    const byName = Object.fromEntries(conns.map((c) => [c.name, c]));
-
-    expect(byName["vellum"]?.label).toBe("Vellum");
-  });
-
-  test("second boot preserves user-customized label", () => {
-    const db = bootDb();
-    seedCanonicalConnections(db);
-
-    // User customizes the label.
-    updateConnection(db, "vellum", {
-      auth: { type: "platform" },
-      label: "Work Vellum",
-    });
-
-    // Reboot.
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "vellum");
-    expect(conn?.label).toBe("Work Vellum");
-  });
-
-  test("backfill fills null label on subsequent boot", () => {
-    const db = bootDb();
-    seedCanonicalConnections(db);
-
-    // User clears the label (PATCH label: null).
-    updateConnection(db, "vellum", {
-      auth: { type: "platform" },
-      label: null,
-    });
-
-    // Subsequent boots refill it — there's no distinction between "user
-    // explicitly cleared" and "pre-seed row that never had one". Treating
-    // both as "fill with default" is intentional; users who want a blank
-    // label aren't a real cohort and we'd rather guarantee the default is
-    // present for everyone.
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "vellum");
-    expect(conn?.label).toBe("Vellum");
   });
 });

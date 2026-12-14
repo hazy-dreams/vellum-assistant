@@ -61,7 +61,6 @@ import { AssistantConfigSchema } from "../../config/schema.js";
 import { getSchemaAtPath } from "../../config/schema-utils.js";
 import { AutoArchiveConfigSchema } from "../../config/schemas/conversations.js";
 import {
-  collectFallbackProfileIssues,
   DefaultProviderSchema,
   LLMConfigBase,
   LLMConfigFragment,
@@ -126,13 +125,9 @@ import { ROUTING_IDENTITY_PROVIDERS } from "../../providers/inference/auth.js";
 import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
 import {
   createConnection,
-  getConnection,
-  LEGACY_MANAGED_CONNECTION_NAMES,
   listConnections,
-  VELLUM_MANAGED_CONNECTION_NAME,
 } from "../../providers/inference/connections.js";
 import { initializeProviders } from "../../providers/registry.js";
-import { MANAGED_ROUTABLE_PROVIDERS } from "../../providers/vellum-model-routing.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { validateAllowlistFile } from "../../security/secret-allowlist.js";
 import {
@@ -172,15 +167,6 @@ type LlmContextRouteResult = Omit<LlmContextNormalizationResult, "summary"> & {
   summary?: LlmContextSummaryResponse;
 };
 
-import {
-  CODE_OWNED_PROFILE_NAMES,
-  getEffectiveProfilesForProvider,
-  getUserSelectableProfilesForProvider,
-  INVARIANT_PROFILE_NAMES,
-  MANAGED_PROFILE_NAMES,
-  resolveDefaultProfileForProvider,
-} from "../../config/default-profile-catalog.js";
-import { DEFAULT_PROFILE_KEYS } from "../../config/default-profile-names.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 
 const RESERVED_PROFILE_NAMES = new Set([
@@ -260,13 +246,6 @@ function replaceInferenceProfileConfig(
   const nextProfile: Record<string, unknown> = { ...existingProfile };
   for (const key of INFERENCE_PROFILE_UI_KEYS) {
     delete nextProfile[key];
-  }
-  // Converting a profile to a mix is an explicit replacement: a mix carries
-  // no model route of its own to fall back from, so an existing
-  // `fallbackProfile` pointer is dropped rather than preserved alongside
-  // `mix` (a combination `LLMSchema` rejects on the next full reload).
-  if (fragment.mix != null) {
-    delete nextProfile.fallbackProfile;
   }
   const fragmentTopLevel = { ...fragment };
   delete fragmentTopLevel.contextWindow;
@@ -732,7 +711,6 @@ function nestPath(path: string, value: unknown): unknown {
 
 const WireProfileEntry = ProfileEntry.extend({
   supportsVision: z.boolean().optional(),
-  invariant: z.boolean().optional(),
 })
   .passthrough()
   .meta({ id: "ProfileEntry" });
@@ -946,7 +924,6 @@ function handleGetConfig() {
     const config = applyContextDefaultsToRawConfig(loadRawConfig());
     overlayWorkspaceMcpForConfigRead(config);
     sanitizeMcpTransportHeadersForSettingsRead(config);
-    overlayEffectiveProfilesForWire(config);
     enrichProfilesForWire(config);
     overlayChatSettingsForWire(config);
     return config;
@@ -975,42 +952,6 @@ function overlayChatSettingsForWire(config: unknown): void {
     newMessageEnabled: effective.notifications.newMessageEnabled,
     allAlertsEnabled: effective.notifications.allAlertsEnabled,
   };
-}
-
-/**
- * Replace `llm.profiles` in an outgoing config response with the effective
- * profile view (code-catalog default bodies + workspace overlays). Default
- * profile CONTENT is code-owned and the workspace holds at most a thin stub,
- * but clients (settings UI, sticky-profile pickers) need the full bodies to
- * render labels/models — so the wire view materializes them, resolved through
- * `llm.defaultProvider`'s column of the intent × provider matrix so a BYO
- * install sees the provider/model that actually dispatches. Wire-only:
- * `normalizeManagedProfileWrites` reduces echoed bodies back to the
- * workspace-owned fields on the write paths, so a `config get` →
- * `config set` round-trip never persists catalog content — the two must
- * resolve through the same column or honest round-trips are rejected.
- *
- * `defaultProvider` deliberately comes from the parsed config, not the raw
- * object this function mutates: the schema's `.catch(undefined)` shields the
- * matrix lookup from an invalid persisted value, which a raw read would feed
- * straight into resolution. The raw profiles and the cached parse cannot
- * disagree on `defaultProvider` — every write path that touches it
- * invalidates the config cache.
- */
-function overlayEffectiveProfilesForWire(config: unknown): void {
-  const root = readPlainObject(config);
-  if (!root) {
-    return;
-  }
-  const existingLlm = readPlainObject(root.llm);
-  const llm = existingLlm ?? {};
-  if (!existingLlm) {
-    root.llm = llm;
-  }
-  llm.profiles = getUserSelectableProfilesForProvider(
-    readPlainObject(llm.profiles) as Record<string, ProfileEntry> | undefined,
-    getConfig().llm.defaultProvider ?? null,
-  );
 }
 
 /**
@@ -1045,129 +986,6 @@ function stripWireOnlyProfileKeys(patch: unknown): void {
 }
 
 /**
- * Normalize managed default-profile entries in a config-write fragment, in
- * place, so a `config get` → write round-trip of the enriched wire view is a
- * no-op while genuine edit attempts still reach the invariant guard's
- * precise rejections:
- *
- * - A default name backed by a user-source on-disk entry is a legacy shadow
- *   and stays fully editable — left untouched here.
- * - Echo-stripping: any field whose incoming value equals the current
- *   effective (wire) value is deleted from the fragment — it is catalog
- *   content the client read from us, not user input. Values that DIFFER stay
- *   in the fragment for {@link assertInvariantProfilesPreserved} to reject
- *   (or, for `status`, to judge as the one legal transition).
- * - A default name with NO on-disk entry is catalog-owned: after
- *   echo-stripping, any remaining content field, a `disabled` status, or a
- *   non-managed `source` is rejected — default names cannot be newly
- *   shadowed or given content. A clean echo reduces to a no-op
- *   `{source: "managed"}` stub.
- *
- * Entries are mutated (never replaced) so the normalization also reaches
- * `handleSetConfig`'s `raw` write, which shares object references with the
- * inspected patch shape.
- */
-export function normalizeManagedProfileWrites(patch: unknown): void {
-  const root = readPlainObject(patch);
-  const llm = readPlainObject(root?.llm);
-  const profiles = readPlainObject(llm?.profiles);
-  if (!profiles) {
-    return;
-  }
-
-  const currentProfiles = readPlainObject(
-    readPlainObject(loadRawConfig().llm)?.profiles,
-  ) as Record<string, ProfileEntry> | undefined;
-
-  for (const name of Object.keys(profiles)) {
-    if (!MANAGED_PROFILE_NAMES.has(name)) {
-      continue;
-    }
-    const entry = readPlainObject(profiles[name]);
-    if (!entry) {
-      continue;
-    }
-
-    const current = readPlainObject(currentProfiles?.[name]);
-    if (current && current.source !== "managed") {
-      // Legacy user-owned shadow: fully editable, normal custom-profile rules.
-      continue;
-    }
-
-    // Must resolve through the same provider column as
-    // `overlayEffectiveProfilesForWire`, or an echo of the wire view would
-    // not match `effective` and an honest round-trip would be rejected.
-    const effective = readPlainObject(
-      resolveDefaultProfileForProvider(
-        currentProfiles,
-        name,
-        getConfig().llm.defaultProvider ?? null,
-      ),
-    );
-    for (const key of Object.keys(entry)) {
-      if (key === "source" || key === "status") {
-        continue;
-      }
-      const matchesEffective =
-        effective != null &&
-        key in effective &&
-        isDeepStrictEqual(entry[key], effective[key]);
-      if (current == null || !(key in current)) {
-        // Not on disk: a value matching the wire view is a client echo of
-        // catalog content — drop it. Anything else stays for the guard.
-        if (matchesEffective) {
-          delete entry[key];
-        }
-        continue;
-      }
-      // The key exists on disk (a frozen overlay field, or stale content an
-      // overlay persisted). Deleting it would read as a key removal on a
-      // full-entry SET, so instead: an echo of the wire value that differs
-      // from disk is pinned back to the on-disk value (no change for the
-      // guard to reject); everything else is left for the guard's
-      // frozen-field comparison.
-      if (matchesEffective && !isDeepStrictEqual(entry[key], current[key])) {
-        entry[key] = current[key];
-      }
-    }
-
-    if (current) {
-      // Existing stub: the guard compares the merged result against it and
-      // rejects everything but the status re-enable.
-      if (entry.source === undefined) {
-        entry.source = "managed";
-      }
-      continue;
-    }
-
-    // No on-disk entry: the name is catalog-owned. Nothing but a clean echo
-    // (which reduced to source/status above) may pass.
-    if ("source" in entry && entry.source !== "managed") {
-      throw new BadRequestError(
-        `Cannot create profile "${name}" — the name is reserved for a code-defined default profile.`,
-      );
-    }
-    if (
-      "status" in entry &&
-      entry.status != null &&
-      entry.status !== "active"
-    ) {
-      throw new BadRequestError(`Cannot disable managed profile "${name}".`);
-    }
-    const residual = Object.keys(entry).filter(
-      (key) => key !== "source" && key !== "status",
-    );
-    if (residual.length > 0) {
-      throw new BadRequestError(
-        `Cannot edit managed profile "${name}" fields [${residual.join(", ")}]. ` +
-          `Managed profiles are read-only; duplicate to a custom profile to customize.`,
-      );
-    }
-    entry.source = "managed";
-  }
-}
-
-/**
  * Annotate each profile in `config.llm.profiles` with wire-only flags
  * (`WIRE_ONLY_PROFILE_KEYS`) — never persisted to disk:
  *
@@ -1175,11 +993,6 @@ export function normalizeManagedProfileWrites(patch: unknown): void {
  *   `inputModalities.image` override winning when set. Unknown (provider,
  *   model) pairs with no override default to `true` (fail-open) so image
  *   upload remains available for custom / unlisted models.
- * - `invariant`: `true` for managed-source entries of the managed profile
- *   names (`INVARIANT_PROFILE_NAMES`); absent otherwise. Source-gated to
- *   match `assertInvariantProfilesPreserved` — a user-owned profile sharing
- *   a managed name is fully editable, so it must render as a normal custom
- *   profile.
  */
 function enrichProfilesForWire(config: unknown): void {
   const root = readPlainObject(config);
@@ -1195,13 +1008,10 @@ function enrichProfilesForWire(config: unknown): void {
     return;
   }
 
-  for (const [name, profile] of Object.entries(profiles)) {
+  for (const profile of Object.values(profiles)) {
     const entry = readPlainObject(profile);
     if (!entry) {
       continue;
-    }
-    if (INVARIANT_PROFILE_NAMES.has(name) && entry.source === "managed") {
-      entry.invariant = true;
     }
     const provider = entry.provider;
     const model = entry.model;
@@ -1251,134 +1061,6 @@ function handleGetConfigSchema({ queryParams = {} }: RouteHandlerArgs) {
   };
 }
 
-export function rejectManagedProfileDeletion(
-  body: Record<string, unknown>,
-): void {
-  const llm = asMutablePlainObject(body.llm);
-  if (!llm) {
-    return;
-  }
-  if ("profiles" in llm && llm.profiles === null) {
-    throw new BadRequestError(
-      "Cannot null llm.profiles — managed profiles would be deleted.",
-    );
-  }
-  const profiles = asMutablePlainObject(llm.profiles);
-  if (!profiles) {
-    return;
-  }
-  const existingProfiles = asMutablePlainObject(getConfig().llm.profiles) ?? {};
-  for (const name of Object.keys(profiles)) {
-    if (profiles[name] !== null || !MANAGED_PROFILE_NAMES.has(name)) {
-      continue;
-    }
-    // Only block deletion when the on-disk entry is Vellum-managed. A
-    // user-owned profile sharing a managed name carries a non-managed `source`
-    // and is freely deletable.
-    const existing = asMutablePlainObject(existingProfiles[name]);
-    if (existing?.source === "managed") {
-      throw new BadRequestError(`Cannot delete managed profile "${name}".`);
-    }
-  }
-}
-
-/**
- * Enforce the managed-profile invariants at the config-write choke point.
- *
- * Protects the thin managed stubs (`INVARIANT_PROFILE_NAMES`) that live in
- * workspace config. Default profile CONTENT is code-owned and only exists on
- * the wire, so the guard's job is the stub itself: it checks entries present
- * in the OLD config, and `normalizeManagedProfileWrites` reduces incoming
- * managed entries to the workspace-owned fields before this comparison runs.
- *
- * Invariance is gated on managed ownership: a name is enforced only when the
- * OLD entry's `source` is `"managed"`. A user-owned profile sharing a
- * managed name stays fully editable and deletable — for os-beta that state
- * is real and supported, because the flag-gated reconcile refuses to
- * overwrite a same-named user profile.
- *
- * For each invariant name where the OLD raw config carries a managed-source
- * plain-object entry at `llm.profiles[name]`:
- *
- * - The NEW raw config must still carry a plain-object entry at the same
- *   path — deletion, non-object overwrite, and subtree replacement are all
- *   rejected by this single check, regardless of route.
- * - `status` is one-directional: effective status is
- *   `entry.status !== "disabled"` (absence/null = active). An active managed
- *   profile can never be disabled; a changed `status` must be `"active"`,
- *   `null`, or absent — re-enabling a disabled profile. Any other value is
- *   rejected.
- * - Wire-only keys (`WIRE_ONLY_PROFILE_KEYS`) are ignored on both sides:
- *   incoming writes have them stripped, but configs persisted before the
- *   strip existed may still carry them on disk, and treating that stale key
- *   as a removed field would reject every round-trip write until reboot
- *   reseeds the profile.
- * - Every other field is frozen: any changed, added, or removed key across
- *   the union of both entries' keys (except `status` and the wire-only keys)
- *   is rejected. A pre-existing on-disk override (e.g. `topP`) is preserved
- *   but frozen — it passes the guard only while it doesn't change.
- */
-function assertInvariantProfilesPreserved(
-  oldRaw: Record<string, unknown>,
-  newRaw: Record<string, unknown>,
-): void {
-  const oldProfiles = asMutablePlainObject(
-    asMutablePlainObject(oldRaw.llm)?.profiles,
-  );
-  if (!oldProfiles) {
-    return;
-  }
-  const newProfiles = asMutablePlainObject(
-    asMutablePlainObject(newRaw.llm)?.profiles,
-  );
-
-  for (const name of INVARIANT_PROFILE_NAMES) {
-    const oldEntry = asMutablePlainObject(oldProfiles[name]);
-    if (!oldEntry) {
-      continue;
-    }
-    if (oldEntry.source !== "managed") {
-      continue;
-    }
-
-    const newEntry = newProfiles
-      ? asMutablePlainObject(newProfiles[name])
-      : null;
-    if (!newEntry) {
-      throw new BadRequestError(
-        `Cannot delete or replace managed profile "${name}". Managed profiles are read-only.`,
-      );
-    }
-
-    if (!isDeepStrictEqual(oldEntry.status, newEntry.status)) {
-      if (newEntry.status === "disabled") {
-        throw new BadRequestError(`Cannot disable managed profile "${name}".`);
-      }
-      if (newEntry.status !== "active" && newEntry.status != null) {
-        throw new BadRequestError(
-          `Cannot set status ${JSON.stringify(newEntry.status)} on managed profile "${name}". ` +
-            `Only re-enabling (status "active") is allowed.`,
-        );
-      }
-    }
-
-    const changedKeys = [
-      ...new Set([...Object.keys(oldEntry), ...Object.keys(newEntry)]),
-    ].filter(
-      (key) =>
-        key !== "status" &&
-        !WIRE_ONLY_PROFILE_KEYS.has(key) &&
-        !isDeepStrictEqual(oldEntry[key], newEntry[key]),
-    );
-    if (changedKeys.length > 0) {
-      throw new BadRequestError(
-        `Cannot edit managed profile "${name}" fields [${changedKeys.join(", ")}]. ` +
-          `Managed profiles are read-only; duplicate to a custom profile to customize.`,
-      );
-    }
-  }
-}
-
 /**
  * Custom profiles persist as complete overrides: any user-source, non-mix
  * profile entry this write creates or changes is completed against the
@@ -1411,13 +1093,7 @@ function completeChangedCustomProfiles(
     if (!parsedEntry.success) {
       continue;
     }
-    // `source: "managed"` is only meaningful on catalog-owned names. On any
-    // other name it would skip completion (and read as a locked entry), so a
-    // body claiming it is normalized to user-owned before completing.
-    const entryData =
-      parsedEntry.data.source === "managed" && !MANAGED_PROFILE_NAMES.has(name)
-        ? { ...parsedEntry.data, source: "user" as const }
-        : parsedEntry.data;
+    const entryData = parsedEntry.data;
     // Merge the completed known fields over the original raw entry at every
     // depth: `safeParse` strips keys the schema doesn't know (top-level and
     // inside nested objects like `contextWindow`), and dropping them here
@@ -1520,28 +1196,6 @@ function assertRoutableIdentityEntries(
   }
 }
 
-/**
- * Reject writes that would persist unsupported `fallbackProfile` metadata.
- * Automatic fallbacks are code-owned for managed default profiles. The write
- * paths save raw config without a full-schema parse, so this check keeps a
- * custom pointer from reaching disk. It runs unconditionally so an existing
- * hand-edited pointer blocks unrelated rewrites until the user clears it with
- * `null`.
- */
-function assertCodeOwnedFallbackProfiles(raw: Record<string, unknown>): void {
-  const llm = readPlainObject(raw.llm);
-  const profiles = readPlainObject(llm?.profiles);
-  // The sibling `llm.defaultProvider` decides whether the managed backups are
-  // valid fallback targets: they resolve on the managed column alone.
-  const issues = collectFallbackProfileIssues(
-    profiles ?? undefined,
-    llm?.defaultProvider,
-  );
-  if (issues.length > 0) {
-    throw new BadRequestError(issues.map((issue) => issue.message).join(" "));
-  }
-}
-
 export async function commitConfigWrite(
   raw: Record<string, unknown>,
   opLabel: string,
@@ -1556,9 +1210,7 @@ export async function commitConfigWrite(
     throw new BadRequestError(chatSettings.error.message);
   }
   completeChangedCustomProfiles(preWrite, raw);
-  assertInvariantProfilesPreserved(preWrite, raw);
   assertRoutableIdentityEntries(preWrite, raw);
-  assertCodeOwnedFallbackProfiles(raw);
 
   // Suppress the file-watcher callback for the duration of the debounce
   // window. Without this, the ConfigWatcher detects the config.json write
@@ -1673,8 +1325,6 @@ async function handlePatchConfig({ body }: RouteHandlerArgs) {
     throw new BadRequestError(chatSettings.error.message);
   }
   stripWireOnlyProfileKeys(body);
-  normalizeManagedProfileWrites(body);
-  rejectManagedProfileDeletion(body as Record<string, unknown>);
   rejectMcpTransportHeaderWrite(body);
   stripMcpFromConfigWrite(body as Record<string, unknown>);
 
@@ -1742,54 +1392,23 @@ async function handleSetConfig({ body }: RouteHandlerArgs) {
   ) {
     return { ok: true };
   }
-  // Build the equivalent patch shape so the managed-profile guard can
-  // inspect the touched subtree. `setNestedValue` places `value` into
+  // Build the equivalent patch shape so the write guards can inspect the
+  // touched subtree. `setNestedValue` places `value` into
   // `patchShape` by reference, so stripping wire-only profile keys here
   // also strips the object written to `raw` below.
   const patchShape: Record<string, unknown> = {};
   setNestedValue(patchShape, path, value);
   stripWireOnlyProfileKeys(patchShape);
-  normalizeManagedProfileWrites(patchShape);
-  rejectManagedProfileDeletion(patchShape);
   rejectMcpConfigSetPath(path, value);
   rejectMcpTransportHeaderWrite(patchShape);
 
   const raw = loadRawConfig();
-  // A SET below the entry level (`llm.profiles.<name>.<leaf>`) writes the
-  // primitive leaf directly into `raw`, bypassing the by-reference
-  // normalization above — creating an entry for a managed-owned name would
-  // leave it source-less, and a source-less entry reads as a user shadow
-  // that blocks the catalog body. Stamp the managed marker onto the written
-  // entry when the name was absent or managed-owned before this write.
-  const managedEntryName =
-    pathSegments[0] === "llm" &&
-    pathSegments[1] === "profiles" &&
-    pathSegments.length >= 3 &&
-    MANAGED_PROFILE_NAMES.has(pathSegments[2]!)
-      ? pathSegments[2]!
-      : undefined;
-  const priorManagedEntry = managedEntryName
-    ? readPlainObject(
-        readPlainObject(readPlainObject(raw.llm)?.profiles)?.[managedEntryName],
-      )
-    : undefined;
   // `assistant config set ingress.publicBaseUrl <url>`, what the webhook
   // diagnostics tell users to run, retargets ingress like the settings route.
   if (path === "ingress.publicBaseUrl") {
     dropTunnelRecordsForNewUrl(readPlainObject(raw.ingress), value);
   }
   setNestedValue(raw, path, value);
-  if (
-    managedEntryName &&
-    (priorManagedEntry == null || priorManagedEntry.source === "managed")
-  ) {
-    const written = readPlainObject(
-      readPlainObject(readPlainObject(raw.llm)?.profiles)?.[managedEntryName],
-    );
-    if (written && written.source === undefined) {
-      written.source = "managed";
-    }
-  }
   scrubNulledAcpAgentLeaves(raw);
   // A SET can create `services.stt` with a leaf like `language` and no
   // `provider`, which SttServiceSchema requires whenever the block exists;
@@ -1859,65 +1478,6 @@ async function handleReplaceInferenceProfile({
     const detail = parsed.error.issues.map((issue) => issue.message).join("; ");
     throw new BadRequestError(`Invalid profile fragment: ${detail}`);
   }
-  // A managed name with no existing entry stays protected so users can't
-  // shadow a seeded managed profile. An existing entry carrying a non-managed
-  // `source` is user-owned and remains fully editable.
-  const existingProfile = asMutablePlainObject(
-    getConfig().llm.profiles?.[name],
-  );
-  const isManaged =
-    MANAGED_PROFILE_NAMES.has(name) &&
-    (existingProfile == null || existingProfile.source === "managed");
-  if (CODE_OWNED_PROFILE_NAMES.has(name)) {
-    // A code-owned profile resolves from the catalog whatever the workspace
-    // holds, so even a status re-enable would persist a stub that never
-    // governs anything. Reject the write rather than accept a silent no-op.
-    // Checked ahead of the availability gate below so the code-owned backups,
-    // which are always available yet are not `DEFAULT_PROFILE_KEYS` members,
-    // report why the write is refused rather than claiming they do not exist.
-    throw new BadRequestError(
-      `Profile "${name}" is code-owned and cannot be edited. ` +
-        `Duplicate it to a custom profile to customize.`,
-    );
-  }
-  // A flag-gated managed name (`os-beta`) with no materialized entry cannot
-  // be patched: it only resolves while the flag reconcile has created its
-  // stub, so writing status here would persist an entry that fights the
-  // reconcile. The always-available defaults are catalog-owned even when
-  // absent — a status re-enable on them just creates the thin stub.
-  if (
-    MANAGED_PROFILE_NAMES.has(name) &&
-    existingProfile == null &&
-    !(DEFAULT_PROFILE_KEYS as readonly string[]).includes(name)
-  ) {
-    throw new BadRequestError(
-      `Profile "${name}" is not currently available and cannot be edited.`,
-    );
-  }
-  if (isManaged) {
-    // Managed profiles are daemon-seeded and read-only — the commit guard
-    // (`assertInvariantProfilesPreserved`) rejects every write to them
-    // except re-enabling a disabled profile. Enforce the same contract up
-    // front: the only body a managed PUT accepts is a pure status re-enable
-    // (`{status: "active"}`, or `{status: null}` to clear back to
-    // active-by-absence). Rejecting here keeps the error message ahead of
-    // any side effects and mirrors the guard's wording.
-    const requestedKeys = Object.keys(parsed.data);
-    const isStatusReenable =
-      requestedKeys.length === 1 &&
-      requestedKeys[0] === "status" &&
-      (parsed.data.status === "active" || parsed.data.status === null);
-    if (!isStatusReenable) {
-      const disallowed = requestedKeys.filter((k) => k !== "status");
-      const detail =
-        disallowed.length > 0 ? ` fields [${disallowed.join(", ")}]` : "";
-      throw new BadRequestError(
-        `Cannot edit managed profile "${name}"${detail}. ` +
-          `Managed profiles are read-only (a disabled profile can be re-enabled); ` +
-          `duplicate to a custom profile to customize.`,
-      );
-    }
-  }
   // Mix profiles reference other profiles by name. `ProfileEntry.safeParse`
   // above validates the fragment in isolation, so the cross-profile integrity
   // rules `LLMSchema.superRefine` enforces on full-config load (every arm
@@ -1943,10 +1503,7 @@ async function handleReplaceInferenceProfile({
     // Validate arms against the effective view (matches the resolver and
     // `LLMSchema.superRefine`), not the raw workspace record.
     const { llm: parsedLlm } = getConfig();
-    const existingProfiles = getEffectiveProfilesForProvider(
-      parsedLlm.profiles,
-      parsedLlm.defaultProvider ?? null,
-    );
+    const existingProfiles = parsedLlm.profiles ?? {};
     parsed.data.mix.forEach((arm, index) => {
       if (arm.profile === name) {
         throw new BadRequestError(
@@ -1965,97 +1522,25 @@ async function handleReplaceInferenceProfile({
         );
       }
     });
-    // A fallback target must stay a standard profile: converting one to a
-    // mix would leave another profile's fallbackProfile pointing at a mix,
-    // which `LLMSchema.superRefine` rejects on the next full reparse.
-    for (const [otherName, other] of Object.entries(existingProfiles)) {
-      if (otherName !== name && other?.fallbackProfile === name) {
-        throw new BadRequestError(
-          `Profile "${otherName}" declares profile "${name}" as its fallbackProfile; a fallback must be a standard profile, so "${name}" cannot become a mix.`,
-        );
-      }
-    }
-  }
-
-  // `fallbackProfile` references another profile by name. As with `mix`, the
-  // cross-profile integrity rules `LLMSchema.superRefine` enforces on
-  // full-config load (target exists, no self-reference, target is not a mix,
-  // single hop) must be checked here against the live profile set; otherwise
-  // a dangling or chained pointer would persist and break the next full
-  // config reparse.
-  if (parsed.data.fallbackProfile != null) {
-    const fallback = parsed.data.fallbackProfile;
-    if (fallback === name) {
-      throw new BadRequestError(
-        `Profile "${name}" cannot declare itself as its fallbackProfile.`,
-      );
-    }
-    const { llm: parsedLlm } = getConfig();
-    const existingProfiles = getEffectiveProfilesForProvider(
-      parsedLlm.profiles,
-      parsedLlm.defaultProvider ?? null,
-    );
-    const target = existingProfiles[fallback];
-    if (target == null) {
-      throw new BadRequestError(
-        `Profile "${name}" declares fallbackProfile "${fallback}" which is not defined.`,
-      );
-    }
-    if (target.mix != null) {
-      throw new BadRequestError(
-        `Profile "${name}" declares fallbackProfile "${fallback}" which is a mix profile; a fallback must be a standard profile.`,
-      );
-    }
-    if (target.fallbackProfile != null) {
-      throw new BadRequestError(
-        `Profile "${name}" declares fallbackProfile "${fallback}" which sets its own fallbackProfile; fallback is a single hop, chains are not allowed.`,
-      );
-    }
-    for (const [otherName, other] of Object.entries(existingProfiles)) {
-      if (otherName !== name && other?.fallbackProfile === name) {
-        throw new BadRequestError(
-          `Profile "${otherName}" already declares profile "${name}" as its fallbackProfile; fallback is a single hop, chains are not allowed.`,
-        );
-      }
-    }
   }
 
   // When the UI sends provider but no provider_connection, derive the connection
   // now so the config deep-merge doesn't inherit a stale connection from the
-  // default layer. Managed entries are excluded: the managed gate above
-  // already rejected any provider-carrying fragment, so their only surviving
-  // body is a status re-enable, which derives no connection. A user-owned
-  // profile sharing a managed name is fully editable, so it takes the
-  // derivation like any other custom profile.
+  // default layer.
   const fragment = parsed.data as Record<string, unknown>;
   // Routing identities resolve their connection per-request from the
-  // provider value; deriving one here would stamp the canonical vellum row
-  // ("vellum" is its stored provider) or create a junk "<identity>-personal"
-  // connection for chatgpt.
+  // provider value; deriving one here would create a junk
+  // "<identity>-personal" connection for chatgpt.
   if (
-    !isManaged &&
     fragment.provider &&
     !fragment.provider_connection &&
     !ROUTING_IDENTITY_PROVIDERS.has(fragment.provider as string)
   ) {
     const provider = fragment.provider as string;
     const db = getDb();
-    // Exclude the orphaned legacy `*-managed` rows: they may still linger in
-    // provider_connections on upgraded workspaces (hidden from the list route
-    // until a follow-up migration deletes them). Auto-binding to one would keep
-    // the profile stale and break it once those rows are removed.
-    const [active] = listConnections(db, { provider }).filter(
-      (c) => !LEGACY_MANAGED_CONNECTION_NAMES.has(c.name),
-    );
+    const [active] = listConnections(db, { provider });
     if (active) {
       fragment.provider_connection = active.name;
-    } else if (
-      MANAGED_ROUTABLE_PROVIDERS.has(provider) &&
-      getConnection(db, VELLUM_MANAGED_CONNECTION_NAME)
-    ) {
-      // Managed-routable providers are served by the single Vellum-managed
-      // connection; prefer it over lazily creating a personal connection.
-      fragment.provider_connection = VELLUM_MANAGED_CONNECTION_NAME;
     } else if (!PROVIDERS_REQUIRING_BASE_URL_AND_MODELS.has(provider)) {
       const connectionName = `${provider}-personal`;
       const isKeyless = provider === "ollama";
@@ -2076,64 +1561,17 @@ async function handleReplaceInferenceProfile({
   }
 
   const raw = loadRawConfig();
-  if (isManaged) {
-    // Partial overlay: keep every existing key intact, only apply the status
-    // re-enable (the sole body the managed gate above admits). Using
-    // `replaceInferenceProfileConfig` here would wipe the seed-owned fields
-    // (provider, model, advanced params) because that function assumes the
-    // body carries the full UI surface.
-    applyManagedProfileReenable(raw, name, fragment.status as "active" | null);
-  } else {
-    replaceInferenceProfileConfig(raw, name, fragment);
-  }
+  replaceInferenceProfileConfig(raw, name, fragment);
   // Route through `commitConfigWrite` so profile edits flow through the
   // post-write side effects shared with `handlePatchConfig` /
   // `handleSetConfig`: file-watcher suppression so the in-process reload
   // doesn't race the explicit reinit, embedding backend cache clear,
   // in-process `getConfig` cache invalidation, and provider registry
-  // reinitialization. `status: "disabled"` on a managed profile (and any
-  // `provider` / `model` / `provider_connection` change on a custom
-  // profile) must take effect immediately rather than waiting for the
+  // reinitialization. A `status`, `provider`, `model` or
+  // `provider_connection` change must take effect immediately rather than waiting for the
   // next watcher tick.
   await commitConfigWrite(raw, "replace inference profile");
   return { ok: true };
-}
-
-/**
- * Apply the disabled→active re-enable to a managed profile entry, preserving
- * every other field already on disk (provider, model, advanced params, etc).
- * `status: "active"` sets the key; `null` clears it (active-by-absence).
- */
-function applyManagedProfileReenable(
-  raw: Record<string, unknown>,
-  name: string,
-  status: "active" | null,
-): void {
-  const existingLlm = asMutablePlainObject(raw.llm);
-  const llm = existingLlm ?? {};
-  if (!existingLlm) {
-    raw.llm = llm;
-  }
-
-  const existingProfiles = asMutablePlainObject(llm.profiles);
-  const profiles = existingProfiles ?? {};
-  if (!existingProfiles) {
-    llm.profiles = profiles;
-  }
-
-  const nextProfile: Record<string, unknown> = {
-    ...(asMutablePlainObject(profiles[name]) ?? {}),
-  };
-  // Only reached for managed-owned names (the route's managed gate), so a
-  // freshly created stub must carry the managed marker the effective view
-  // and write guards key on.
-  nextProfile.source = "managed";
-  if (status === null) {
-    delete nextProfile.status;
-  } else {
-    nextProfile.status = status;
-  }
-  profiles[name] = nextProfile;
 }
 
 async function handleSearchConversations({

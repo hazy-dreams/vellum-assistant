@@ -7,9 +7,8 @@
  * The verdict is advisory and classified by which object the user should fix
  * (this profile vs its provider connection), using the semantic
  * `ProviderErrorReason` the provider adapters stamp at their throw sites.
- * Managed and routing-identity profiles are never probed: their pins are
- * hand-validated, and a probe there would spend managed credits on every
- * save.
+ * Routing-identity profiles (ChatGPT subscription) are never probed: a
+ * probe there would spend subscription quota on every save.
  */
 
 import type { ResolutionFallbackReason } from "../../config/llm-resolver.js";
@@ -18,7 +17,6 @@ import {
   selectWinningProfile,
 } from "../../config/llm-resolver.js";
 import { getConfigReadOnly } from "../../config/loader.js";
-import { getDb } from "../../persistence/db-connection.js";
 import { ProviderError, type ProviderErrorReason } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
 import { dispatchProviderResolvable } from "../connection-resolution.js";
@@ -28,7 +26,6 @@ import {
   userMessage,
 } from "../provider-send-message.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "./auth.js";
-import { getConnection, MANAGED_CONNECTION_NAMES } from "./connections.js";
 import { PROBE_TIMEOUT_MS } from "./endpoint-probe.js";
 
 const log = getLogger("inference-profile-probe");
@@ -56,8 +53,6 @@ export interface ProfileCheck {
 const PROVIDER_BLAME_REASONS: ReadonlySet<ProviderErrorReason> = new Set([
   "invalid_credentials",
   "insufficient_credits",
-  "daily_limit_reached",
-  "free_tier_daily_limit_reached",
   "network_error",
   "server_error",
 ]);
@@ -119,15 +114,15 @@ function checkMessage(check: {
 /**
  * Probe a saved profile with one minimal request. Returns `null` when there
  * is no verdict to give: the profile does not exist or is disabled, it rides
- * a managed or routing-identity route (probing would bill managed credits),
- * or the probe timed out without an answer.
+ * a routing-identity route (probing would spend subscription quota), or the
+ * probe timed out without an answer.
  */
 export async function probeInferenceProfile(
   name: string,
 ): Promise<ProfileCheck | null> {
   const { llm } = getConfigReadOnly();
   const entry = llm.profiles?.[name] as Record<string, unknown> | undefined;
-  if (!entry || entry.status === "disabled" || entry.source === "managed") {
+  if (!entry || entry.status === "disabled") {
     return null;
   }
 
@@ -161,11 +156,11 @@ export async function probeInferenceProfile(
     };
   }
 
-  // Billing guards run on the fully resolved call-site config — the same
-  // composition dispatch consumes (mix arm expanded, call-site overrides
-  // applied) — so neither a mix nor an `llm.callSites.inference` provider
-  // tweak can route the probe onto a managed or platform-billed path the
-  // stored entry hid. Same seed as the dispatch below, so the judged arm is
+  // The routing-identity guard runs on the fully resolved call-site config,
+  // the same composition dispatch consumes (mix arm expanded, call-site
+  // overrides applied), so neither a mix nor an `llm.callSites.inference`
+  // provider tweak can route the probe onto a subscription the stored entry
+  // hid. Same seed as the dispatch below, so the judged arm is
   // the dispatched arm.
   const resolved = resolveCallSiteConfig("inference", llm, {
     overrideProfile: name,
@@ -176,21 +171,6 @@ export async function probeInferenceProfile(
     return null;
   }
   const connection = resolved.provider_connection ?? (provider || undefined);
-  // Canonical managed names always dispatch platform-billed: routing ignores
-  // a user-owned row that merely claims such a name
-  // (tryResolveProviderForConnectionName), so the name gates the probe
-  // regardless of the row's stored auth.
-  if (connection && MANAGED_CONNECTION_NAMES.has(connection)) {
-    return null;
-  }
-  // A legacy profile can declare a concrete provider while staying bound to
-  // a platform-billed connection row; the row's auth is the billing fact, so
-  // it gates the probe too.
-  const boundRow = connection ? getConnection(getDb(), connection) : null;
-  if (boundRow?.auth.type === "platform") {
-    return null;
-  }
-
   const timeout = createTimeout(PROBE_TIMEOUT_MS);
   try {
     const providerInstance = await getConfiguredProvider("inference", {
@@ -207,20 +187,6 @@ export async function probeInferenceProfile(
         connection,
         message: checkMessage({ blame: "provider", detail, connection }),
       };
-    }
-    // Final billing gate on the route dispatch ACTUALLY resolved: a profile
-    // without a binding gets its row auto-selected inside
-    // getConfiguredProvider, so only the stamped attribution names the row
-    // this request would sign with.
-    const route = providerInstance.routeAttribution;
-    if (route?.isManagedRoute) {
-      return null;
-    }
-    const routedRow = route?.connectionName
-      ? getConnection(getDb(), route.connectionName)
-      : null;
-    if (routedRow?.auth.type === "platform") {
-      return null;
     }
     await providerInstance.sendMessage(
       [userMessage("Reply with only the word OK.")],

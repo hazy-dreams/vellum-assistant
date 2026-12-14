@@ -4,8 +4,6 @@ import { getOllamaBaseUrlEnv } from "../../config/env.js";
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
 import { isMemoryEnabled } from "../../config/memory-v3-gate.js";
 import type { AssistantConfig } from "../../config/types.js";
-import { PLATFORM_PROVIDER_META } from "../../providers/platform-proxy/constants.js";
-import { resolveManagedProxyContext } from "../../providers/platform-proxy/context.js";
 import { getProviderKeyAsync } from "../../security/secure-keys.js";
 import { getLogger } from "../../util/logger.js";
 import {
@@ -521,37 +519,6 @@ function getCustomEmbeddingBackend(
   );
 }
 
-/**
- * Build (or reuse) the managed-proxy Gemini backend, or return undefined
- * when the managed proxy prerequisites (platform URL + assistant API key)
- * are not satisfied.
- */
-async function tryGetManagedGeminiBackend(
-  config: AssistantConfig,
-): Promise<EmbeddingBackend | undefined> {
-  const proxyCtx = await resolveManagedProxyContext();
-  const meta = PLATFORM_PROVIDER_META["gemini"];
-  if (!proxyCtx.enabled || !meta?.managed || !meta.proxyPath) {
-    return undefined;
-  }
-  const managedBaseUrl = `${proxyCtx.platformBaseUrl}${meta.proxyPath}`;
-  return getCachedOrCreate(
-    "gemini",
-    config.memory.embeddings.geminiModel,
-    () =>
-      new GeminiEmbeddingBackend(
-        proxyCtx.assistantApiKey,
-        config.memory.embeddings.geminiModel,
-        {
-          taskType: config.memory.embeddings.geminiTaskType,
-          dimensions: config.memory.embeddings.geminiDimensions ?? 3072,
-          managedBaseUrl,
-        },
-      ),
-    [...geminiCacheExtras(config), "managed"],
-  );
-}
-
 export interface EmbeddingBackendSelection {
   backend: EmbeddingBackend | null;
   reason: string | null;
@@ -607,16 +574,6 @@ export async function selectEmbeddingBackend(
     };
   }
 
-  // When managed proxy prerequisites are satisfied, insert managed-proxy Gemini
-  // at the front of the auto chain so platform assistants use Vellum-managed
-  // Gemini embeddings.
-  if (requested === "auto" || requested === "gemini") {
-    const managed = await tryGetManagedGeminiBackend(config);
-    if (managed) {
-      return { backend: managed, reason: null };
-    }
-  }
-
   // Auto order: local → openai → gemini → ollama
   const order: EmbeddingProviderName[] =
     requested === "auto"
@@ -670,18 +627,12 @@ export async function selectEmbeddingBackend(
       case "gemini": {
         const geminiKey = await getProviderKeyAsync("gemini");
         if (!geminiKey) {
-          // Check managed cache variant first so a warm managed backend
-          // survives transient proxy-context blips, then non-managed.
-          const cached =
-            getCached("gemini", config.memory.embeddings.geminiModel, [
-              ...geminiCacheExtras(config),
-              "managed",
-            ]) ??
-            getCached(
-              "gemini",
-              config.memory.embeddings.geminiModel,
-              geminiCacheExtras(config),
-            );
+          // Preserve cached backend on transient credential-store failures.
+          const cached = getCached(
+            "gemini",
+            config.memory.embeddings.geminiModel,
+            geminiCacheExtras(config),
+          );
           if (cached) {
             return { backend: cached, reason: null };
           }
@@ -817,7 +768,7 @@ export async function isEmbeddingDimensionAvailable(
   }
 
   // Probe the exact backend chain `embedWithBackend` would try (primary +
-  // auto-mode fallbacks + the managed→direct Gemini fallback) via the shared
+  // auto-mode fallbacks) via the shared
   // assembler, so this preflight can never be more pessimistic than the real
   // embed path. Dense recall stays available if ANY backend in the chain
   // produces the committed dimension. `resolveBackendDimension` memoizes per
@@ -897,8 +848,7 @@ export class EmbeddingBackendUnavailableError extends Error {
 /**
  * Assemble the ordered backend chain {@link embedWithBackend} will try for a
  * given primary selection: the primary, then (in `auto` mode, non-Gemini
- * primary) the configured fallbacks, then a direct-key Gemini fallback when the
- * primary is managed-proxy Gemini. This is the single source of truth for the
+ * primary) the configured fallbacks. This is the single source of truth for the
  * fallback chain, shared with the dimension-availability preflight
  * ({@link isEmbeddingDimensionAvailable}) so the preflight cannot diverge from
  * what the real embed path attempts.
@@ -915,17 +865,6 @@ async function assembleEmbeddingBackends(
     primary.provider !== "gemini"
       ? await selectFallbackBackends(config, primary.provider)
       : [];
-
-  // A managed-proxy Gemini primary can fail at the proxy (e.g. a stale or
-  // revoked platform credential) while a valid direct Gemini key sits in the
-  // credential store. The provider chain above never includes Gemini when
-  // Gemini IS the primary, so without this the direct key would never be tried.
-  if (primary instanceof GeminiEmbeddingBackend && primary.managed) {
-    const geminiKey = await getProviderKeyAsync("gemini");
-    if (geminiKey) {
-      fallbacks.push(getDirectGeminiBackend(config, geminiKey));
-    }
-  }
 
   return [primary, ...fallbacks];
 }
@@ -1133,26 +1072,14 @@ async function selectFallbackBackends(
         if (geminiKey) {
           backends.push(getDirectGeminiBackend(config, geminiKey));
         } else {
-          // Try managed proxy Gemini as fallback when no direct key exists.
-          const managed = await tryGetManagedGeminiBackend(config);
-          if (managed) {
-            backends.push(managed);
-          } else {
-            // Check managed cache variant first, then non-managed, so a warm
-            // managed backend survives transient proxy-context blips.
-            const cached =
-              getCached("gemini", config.memory.embeddings.geminiModel, [
-                ...geminiCacheExtras(config),
-                "managed",
-              ]) ??
-              getCached(
-                "gemini",
-                config.memory.embeddings.geminiModel,
-                geminiCacheExtras(config),
-              );
-            if (cached) {
-              backends.push(cached);
-            }
+          // Preserve cached backend on transient credential-store failures.
+          const cached = getCached(
+            "gemini",
+            config.memory.embeddings.geminiModel,
+            geminiCacheExtras(config),
+          );
+          if (cached) {
+            backends.push(cached);
           }
         }
         break;

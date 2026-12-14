@@ -20,7 +20,6 @@ import {
   deleteConnection,
   getConnection,
   listConnections,
-  seedCanonicalConnections,
   updateConnection,
 } from "../inference/connections.js";
 
@@ -51,44 +50,6 @@ describe("migrateCreateProviderConnections", () => {
       name: string;
     }[];
     expect(Array.isArray(rows)).toBe(true);
-  });
-
-  test("seedCanonicalConnections seeds the provider-agnostic vellum connection", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
-    const vellum = getConnection(db, "vellum");
-    expect(vellum).not.toBeNull();
-    expect(vellum?.provider).toBe("vellum");
-    expect(vellum?.auth.type).toBe("platform");
-    // Derived from MANAGED_CONNECTION_NAMES → write-protected at the route layer.
-    expect(vellum?.isManaged).toBe(true);
-  });
-
-  test("seedCanonicalConnections is idempotent", () => {
-    const { db } = setupDb();
-    // Run twice — should not throw or create duplicate vellum rows.
-    seedCanonicalConnections(db);
-    seedCanonicalConnections(db);
-    const managed = listConnections(db, { provider: "vellum" });
-    expect(managed.filter((c) => c.name === "vellum").length).toBe(1);
-  });
-
-  test("seedCanonicalConnections does not clobber a user connection named vellum", () => {
-    const { db } = setupDb();
-    // `vellum` was not reserved before consolidation, so an install may already
-    // have a BYOK connection keyed `vellum`. Seeding must not rewrite it to the
-    // platform-auth sentinel.
-    createConnection(db, {
-      name: "vellum",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
-
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "vellum");
-    expect(conn?.provider).toBe("anthropic");
-    expect(conn?.auth.type).toBe("api_key");
   });
 });
 
@@ -132,12 +93,12 @@ describe("Connection CRUD", () => {
     createConnection(db, {
       name: "dup-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const result = createConnection(db, {
       name: "dup-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     expect(result.ok).toBe(false);
     if (result.ok) {
@@ -167,7 +128,7 @@ describe("Connection CRUD", () => {
     createConnection(db, {
       name: "updatable",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const result = updateConnection(db, "updatable", {
       auth: { type: "api_key", credential: "credential/anthropic/api_key" },
@@ -184,12 +145,12 @@ describe("Connection CRUD", () => {
   test("updateConnection: provider correction rides an auth rewrite", () => {
     // The ChatGPT sign-in flow stamps provider "openai" when it writes
     // subscription auth, so a claiming row with another provider cannot
-    // strand the fresh token behind derived platform auth.
+    // strand the fresh token behind the old row auth.
     const { db } = setupDb();
     createConnection(db, {
       name: "chatgpt-subscription",
-      provider: "vellum",
-      auth: { type: "platform" },
+      provider: "ollama",
+      auth: { type: "none" },
     });
     const result = updateConnection(db, "chatgpt-subscription", {
       auth: {
@@ -236,7 +197,7 @@ describe("Connection CRUD", () => {
     createConnection(db, {
       name: "to-delete",
       provider: "gemini",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const result = deleteConnection(db, "to-delete");
     expect(result.ok).toBe(true);
@@ -258,7 +219,7 @@ describe("Connection CRUD", () => {
     createConnection(db, {
       name: "referenced",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const result = deleteConnection(db, "referenced", {
       force: false,
@@ -280,7 +241,7 @@ describe("Connection CRUD", () => {
     createConnection(db, {
       name: "force-delete",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const result = deleteConnection(db, "force-delete", {
       force: true,
@@ -305,11 +266,6 @@ describe("AuthSchema", () => {
 
     const bad = AuthSchema.safeParse({ type: "api_key" }); // missing credential
     expect(bad.success).toBe(false);
-  });
-
-  test("platform variant has no extra fields", () => {
-    const ok = AuthSchema.safeParse({ type: "platform" });
-    expect(ok.success).toBe(true);
   });
 
   test("none variant parses", () => {
@@ -338,11 +294,11 @@ describe("Mix-and-match: two profiles, same provider, different connections", ()
     const { db } = setupDb();
 
     // Two connections for the same provider with distinct auth resolve
-    // independently: one platform-auth, one personal api_key.
+    // independently: one keyless, one personal api_key.
     createConnection(db, {
-      name: "anthropic-platform",
+      name: "anthropic-keyless",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     createConnection(db, {
       name: "anthropic-personal",
@@ -350,23 +306,21 @@ describe("Mix-and-match: two profiles, same provider, different connections", ()
       auth: { type: "api_key", credential: "credential/anthropic/api_key" },
     });
 
-    expect(getConnection(db, "anthropic-platform")?.auth.type).toBe("platform");
+    expect(getConnection(db, "anthropic-keyless")?.auth.type).toBe("none");
     expect(getConnection(db, "anthropic-personal")?.auth.type).toBe("api_key");
 
     // Both connections exist for the same provider.
     const anthropicConns = listConnections(db, { provider: "anthropic" });
     const names = anthropicConns.map((c) => c.name);
-    expect(names).toContain("anthropic-platform");
+    expect(names).toContain("anthropic-keyless");
     expect(names).toContain("anthropic-personal");
 
     // Auth is distinct per connection.
-    const platform = anthropicConns.find(
-      (c) => c.name === "anthropic-platform",
-    );
+    const keyless = anthropicConns.find((c) => c.name === "anthropic-keyless");
     const personal = anthropicConns.find(
       (c) => c.name === "anthropic-personal",
     );
-    expect(platform?.auth.type).toBe("platform");
+    expect(keyless?.auth.type).toBe("none");
     expect(personal?.auth.type).toBe("api_key");
   });
 });

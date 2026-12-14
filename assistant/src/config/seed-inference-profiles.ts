@@ -3,32 +3,22 @@ import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../providers/inference/
 import {
   createConnection,
   getConnection,
-  MANAGED_CONNECTION_NAMES,
 } from "../providers/inference/connections.js";
 import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 import { credentialKey } from "../security/credential-key.js";
 import { getLogger } from "../util/logger.js";
-import {
-  getEffectiveProfilesForProvider,
-  MANAGED_PROFILE_NAMES,
-  MANAGED_PROFILE_TEMPLATES,
-} from "./default-profile-catalog.js";
+import { resolveDefaultConnectionName } from "./default-provider-resolution.js";
 import { loadRawConfig, saveRawConfig } from "./loader.js";
 import { isDispatchableProfile } from "./profile-dispatchability.js";
-import {
-  type DefaultProviderConfig,
-  isDefaultProviderChoice,
-  type ProfileEntry,
-} from "./schemas/llm.js";
+import { isDefaultProviderChoice } from "./schemas/llm.js";
 
 const log = getLogger("seed-inference-profiles");
 
-export const OS_BETA_FEATURE_FLAG_KEY = "os-beta";
-
 const MIX_MIN_ARMS = 2;
+const FALLBACK_HATCH_PROVIDER = "anthropic";
+export const STARTER_PROFILE_NAME = "default";
 
 export type SeedInferenceProfilesOptions = {
-  preserveActiveProfile?: boolean;
   /** True when a hatch overlay was consumed this startup. */
   isHatch?: boolean;
   /** DB handle for creating user provider connections at hatch time. */
@@ -36,25 +26,14 @@ export type SeedInferenceProfilesOptions = {
 };
 
 /**
- * Seed inference profiles into the workspace config.
+ * Boot-time profile bookkeeping.
  *
- * Runs on every daemon startup. Default profile CONTENT is code-owned
- * (`default-profile-catalog.ts`) and resolves through the effective view
- * whether or not `llm.profiles` carries an entry, so nothing here writes
- * default bodies. Three responsibilities remain:
- *
- * 1. **Personal provider connection**: a BYOK hatch creates the
- *    `<provider>-personal` connection backed by the user's API key in CES.
- *    The BYOK columns of the intent × provider matrix stamp exactly that
- *    connection name (via `resolveDefaultConnectionName`), so the default
- *    profiles dispatch through it.
- *
- * 2. **`llm.defaultProvider`**: written once at hatch time, mirroring the
- *    platform/managed/BYOK decision, and never overwritten afterward. The
- *    default profiles resolve through this provider's matrix column.
- *
- * 3. **Active/advisor profile resolution**: hatches activate `balanced`;
- *    boots repair dangling or disabled selections.
+ * At hatch: creates the personal connection for the hatch provider, records
+ * it as `llm.defaultProvider`, and, when the workspace has no profiles yet,
+ * writes a starter profile on that provider's catalog default model and
+ * makes it active. On every boot: prunes profiles that cannot dispatch,
+ * drops selections naming a missing profile, keeps `profileOrder` in sync
+ * with `llm.profiles`, and tags untagged profiles as user-owned.
  */
 export function seedInferenceProfiles(
   options: SeedInferenceProfilesOptions = {},
@@ -71,162 +50,38 @@ export function seedInferenceProfiles(
   }
   const profiles = llm.profiles as Record<string, Record<string, unknown>>;
 
-  const isPlatform =
-    process.env.IS_PLATFORM === "true" || process.env.IS_PLATFORM === "1";
-
-  // A hatch overlay that explicitly selected a managed connection routes the
-  // default provider through vellum rather than the entered BYOK key.
-  const hatchSelectedManagedConnection = didHatchSelectManagedConnection(
-    llm,
-    profiles,
-    options,
-  );
-
-  // 1. Personal provider connection: only at hatch time for off-platform
-  //    installations, backed by the user's API key in CES. The BYOK columns
-  //    of the intent × provider matrix stamp `<provider>-personal` (via
-  //    `resolveDefaultConnectionName`), so the connection must exist for the
-  //    default profiles to dispatch.
-  let usableHatchProvider: string | undefined;
-  if (options.isHatch && !isPlatform) {
-    const hatchProvider = readString(readObject(llm.default)?.provider);
-    if (
-      hatchProvider &&
-      hatchProvider !== "ollama" &&
-      !PROVIDERS_REQUIRING_BASE_URL_AND_MODELS.has(hatchProvider)
-    ) {
-      usableHatchProvider = hatchProvider;
-      // Same predicate `resolveHatchDefaultProvider` applies below: a
-      // provider can pass the connection gate (key stored, personal
-      // connection created) yet not qualify as a default-provider choice
-      // (e.g. litellm, whose catalog defaultModel is empty). Surface that
-      // divergence here, at the point the connection is still created.
-      if (!isDefaultProviderChoice(hatchProvider)) {
-        log.warn(
-          { provider: hatchProvider },
-          "Hatch provider key stored and personal connection created, but the provider cannot back the default profiles; llm.defaultProvider will fall back to anthropic",
-        );
-      }
-      const userConnectionName = `${hatchProvider}-personal`;
-
-      if (options.db && !getConnection(options.db, userConnectionName)) {
-        const credName = credentialKey(hatchProvider, "api_key");
-        const result = createConnection(options.db, {
-          name: userConnectionName,
-          provider: hatchProvider,
-          auth: { type: "api_key", credential: credName },
-          label: personalConnectionLabel(hatchProvider),
-        });
-        if (!result.ok) {
-          log.warn(
-            { provider: hatchProvider, error: result.error },
-            "Failed to create personal connection during hatch seeding",
-          );
-        }
-      }
-    }
-  }
-
-  // 2. Default provider: hatch only, never overwritten once set. Always
-  //    populated — even dangling, so later resolution can prompt the user
-  //    for a key explainably rather than hitting an unset branch.
-  if (options.isHatch && readObject(llm.defaultProvider) === null) {
-    llm.defaultProvider = {
-      provider: resolveHatchDefaultProvider(
-        isPlatform,
-        hatchSelectedManagedConnection,
-        usableHatchProvider,
-      ),
-    };
+  if (options.isHatch) {
+    seedHatchProvider(llm, profiles, options.db);
   }
 
   pruneNonDispatchableProfiles(llm, profiles);
 
-  // Profile lookups below go through the effective view: a default profile
-  // resolves from the code catalog whether or not the workspace carries a
-  // stub for it, and a stub contributes only its status/label overlays.
-  // Resolved against `llm.defaultProvider` so the managed backups count as
-  // available only on the managed column, matching what the schema accepts
-  // as a reference: an `activeProfile` naming a backup on a BYOK install is
-  // then repaired here rather than preserved as a dangling selection.
-  const effectiveProfiles = getEffectiveProfilesForProvider(
-    profiles as Record<string, ProfileEntry>,
-    seedResolutionDefaultProvider(llm),
-  ) as Record<string, Record<string, unknown>>;
-
-  // Active profile resolution.
-  const requestedActiveProfile = readString(llm.activeProfile);
-  const requestedActiveEntry =
-    requestedActiveProfile !== undefined
-      ? readObject(effectiveProfiles[requestedActiveProfile])
-      : null;
-  const requestedActiveExists = requestedActiveEntry !== null;
-  const shouldPreserveActiveProfile =
-    options.preserveActiveProfile === true && requestedActiveExists;
-
-  if (!shouldPreserveActiveProfile) {
-    if (options.isHatch || !requestedActiveExists) {
-      llm.activeProfile = "balanced";
+  for (const field of [
+    "activeProfile",
+    "advisorProfile",
+    "smartHelperProfile",
+    "fastHelperProfile",
+  ]) {
+    const name = readString(llm[field]);
+    if (name !== undefined && profiles[name] == null) {
+      delete llm[field];
     }
   }
 
-  // Advisor profile: defaults to the strongest active managed default.
-  const requestedAdvisorProfile = readString(llm.advisorProfile);
-  const requestedAdvisorEntry =
-    requestedAdvisorProfile !== undefined
-      ? readObject(effectiveProfiles[requestedAdvisorProfile])
-      : null;
-  const requestedAdvisorIsDisabledManaged =
-    requestedAdvisorEntry?.source === "managed" &&
-    requestedAdvisorEntry.status === "disabled";
-  if (
-    requestedAdvisorProfile === undefined ||
-    requestedAdvisorIsDisabledManaged
-  ) {
-    const defaultAdvisorProfile = firstActiveManagedProfile(effectiveProfiles, [
-      "quality-optimized",
-      "balanced",
-      "cost-optimized",
-    ]);
-    if (defaultAdvisorProfile) {
-      llm.advisorProfile = defaultAdvisorProfile;
-    } else if (requestedAdvisorIsDisabledManaged) {
-      delete llm.advisorProfile;
-    }
-  }
-
-  // Profile ordering: ensure all seeded profiles appear in the order array.
-  // A managed key absent from a workspace's order is placed next to the
-  // sibling that precedes it in the catalog rather than appended, so the
-  // managed profiles stay grouped in catalog order even on a workspace whose
-  // order already lists custom profiles. Entries already in the order keep
-  // their relative positions, so a user arrangement survives.
-  const profileOrder = Array.isArray(llm.profileOrder)
-    ? (llm.profileOrder as string[])
+  const order = Array.isArray(llm.profileOrder)
+    ? (llm.profileOrder as unknown[]).filter(
+        (name): name is string =>
+          typeof name === "string" && profiles[name] != null,
+      )
     : [];
-  const managedNames = Object.keys(MANAGED_PROFILE_TEMPLATES);
-  for (const [index, name] of managedNames.entries()) {
-    if (profileOrder.includes(name)) {
-      continue;
-    }
-    const anchor = managedNames
-      .slice(0, index)
-      .reverse()
-      .map((sibling) => profileOrder.indexOf(sibling))
-      .find((position) => position >= 0);
-    if (anchor === undefined) {
-      profileOrder.push(name);
-    } else {
-      profileOrder.splice(anchor + 1, 0, name);
+  for (const name of Object.keys(profiles)) {
+    if (!order.includes(name)) {
+      order.push(name);
     }
   }
-  llm.profileOrder = profileOrder;
+  llm.profileOrder = order;
 
-  // Tag any remaining profiles without a source as user-created.
-  for (const [name, profile] of Object.entries(profiles)) {
-    if (MANAGED_PROFILE_NAMES.has(name)) {
-      continue;
-    }
+  for (const profile of Object.values(profiles)) {
     if (
       profile != null &&
       typeof profile === "object" &&
@@ -239,50 +94,72 @@ export function seedInferenceProfiles(
   saveRawConfig(config);
 }
 
-/**
- * The `llm.defaultProvider` to resolve the effective catalog against, read
- * from RAW config. Only a value the matrix can implement is used: a
- * hand-edited or legacy provider outside `DEFAULT_PROVIDER_CHOICES` has no
- * column and no verified intent resolution, so materializing against it
- * could throw and fail the whole boot seed. Such a value falls back to
- * `null`, which resolves the managed column.
- */
-function seedResolutionDefaultProvider(
+function seedHatchProvider(
   llm: Record<string, unknown>,
-): DefaultProviderConfig | null {
-  const raw = readObject(llm.defaultProvider);
-  const provider = readString(raw?.provider);
-  if (provider === undefined || !isDefaultProviderChoice(provider)) {
-    return null;
-  }
-  const connectionName = readString(raw?.connectionName);
-  return { provider, ...(connectionName ? { connectionName } : {}) };
-}
+  profiles: Record<string, Record<string, unknown>>,
+  db: DrizzleDb | undefined,
+): void {
+  const hatchProvider = readString(readObject(llm.default)?.provider);
+  const usable =
+    hatchProvider !== undefined &&
+    hatchProvider !== "ollama" &&
+    !PROVIDERS_REQUIRING_BASE_URL_AND_MODELS.has(hatchProvider);
 
-export function readObject(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
+  if (usable) {
+    const connectionName = `${hatchProvider}-personal`;
+    if (db && !getConnection(db, connectionName)) {
+      const result = createConnection(db, {
+        name: connectionName,
+        provider: hatchProvider,
+        auth: {
+          type: "api_key",
+          credential: credentialKey(hatchProvider, "api_key"),
+        },
+        label: personalConnectionLabel(hatchProvider),
+      });
+      if (!result.ok) {
+        log.warn(
+          { provider: hatchProvider, error: result.error },
+          "Failed to create personal connection during hatch seeding",
+        );
+      }
+    }
+  }
 
-function resolveHatchDefaultProvider(
-  isPlatform: boolean,
-  selectedManagedConnection: boolean,
-  hatchProvider: string | undefined,
-): string {
-  // Platform mode and an explicit managed-connection selection both route
-  // through vellum.
-  if (isPlatform || selectedManagedConnection) {
-    return "vellum";
+  if (readObject(llm.defaultProvider) === null) {
+    let provider = FALLBACK_HATCH_PROVIDER;
+    if (usable && isDefaultProviderChoice(hatchProvider)) {
+      provider = hatchProvider;
+    } else {
+      log.warn(
+        { provider: hatchProvider ?? null },
+        "Hatch provider cannot back a starter profile; falling back to anthropic",
+      );
+    }
+    llm.defaultProvider = { provider };
   }
-  if (hatchProvider !== undefined && isDefaultProviderChoice(hatchProvider)) {
-    return hatchProvider;
+
+  if (Object.keys(profiles).length > 0) {
+    return;
   }
-  log.warn(
-    { provider: hatchProvider ?? null },
-    "Hatch provider cannot back the default profiles; falling back to anthropic",
-  );
-  return "anthropic";
+  const defaultProvider = readObject(llm.defaultProvider);
+  const provider = readString(defaultProvider?.provider);
+  const model = PROVIDER_CATALOG.find((p) => p.id === provider)?.defaultModel;
+  if (provider === undefined || !model) {
+    return;
+  }
+  const connectionName = readString(defaultProvider?.connectionName);
+  profiles[STARTER_PROFILE_NAME] = {
+    source: "user",
+    label: "Default",
+    provider,
+    provider_connection: resolveDefaultConnectionName({
+      provider,
+      ...(connectionName ? { connectionName } : {}),
+    }),
+    model,
+  };
+  llm.activeProfile = STARTER_PROFILE_NAME;
 }
 
 function pruneNonDispatchableProfiles(
@@ -291,12 +168,6 @@ function pruneNonDispatchableProfiles(
 ): void {
   const removed = new Set<string>();
   for (const [name, profile] of Object.entries(profiles)) {
-    // Thin managed stubs carry no model/mix by design — their content is
-    // code-owned, so dispatchability is judged on the catalog body, never
-    // the stub. Only workspace-owned profiles are pruned.
-    if (MANAGED_PROFILE_NAMES.has(name) && profile.source === "managed") {
-      continue;
-    }
     if (!isDispatchableProfile(profile)) {
       delete profiles[name];
       removed.add(name);
@@ -374,54 +245,10 @@ function readString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function firstActiveManagedProfile(
-  profiles: Record<string, Record<string, unknown>>,
-  names: string[],
-): string | undefined {
-  for (const name of names) {
-    const profile = readObject(profiles[name]);
-    if (profile?.source === "managed" && profile.status !== "disabled") {
-      return name;
-    }
-  }
-  return undefined;
-}
-
-function didHatchSelectManagedConnection(
-  llm: Record<string, unknown>,
-  profiles: Record<string, Record<string, unknown>>,
-  options: SeedInferenceProfilesOptions,
-): boolean {
-  if (!options.isHatch || options.preserveActiveProfile !== true) {
-    return false;
-  }
-
-  const activeProfile = readString(llm.activeProfile);
-  if (!activeProfile) {
-    return false;
-  }
-
-  const activeProfileEntry = readObject(profiles[activeProfile]);
-  if (
-    activeProfileEntry &&
-    Object.prototype.hasOwnProperty.call(
-      activeProfileEntry,
-      "provider_connection",
-    )
-  ) {
-    const explicitConnection = readString(
-      activeProfileEntry.provider_connection,
-    );
-    return (
-      explicitConnection !== undefined &&
-      MANAGED_CONNECTION_NAMES.has(explicitConnection)
-    );
-  }
-
-  // A default-profile name with no explicit connection selects the managed
-  // route: the vellum column IS the managed column, and its profiles route
-  // through the canonical vellum row.
-  return MANAGED_PROFILE_TEMPLATES[activeProfile] !== undefined;
+function readObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /**

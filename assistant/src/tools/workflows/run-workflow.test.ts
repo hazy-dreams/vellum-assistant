@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { NAMED_TEST_PROFILES } from "../../__tests__/helpers/named-profiles.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 
 // Silence the logger everywhere this graph reaches.
@@ -73,7 +74,10 @@ beforeEach(() => {
   // `manage_workflows list_profiles` reads the workspace active profile via
   // loadConfig(); the effective profile names always include the code-catalog
   // defaults, so only the active-profile selection needs seeding.
-  setConfig("llm", { activeProfile: "balanced" });
+  setConfig("llm", {
+    profiles: NAMED_TEST_PROFILES,
+    activeProfile: "balanced",
+  });
   startThrows = null;
   lastStartArgs = null;
   resumeThrows = null;

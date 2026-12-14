@@ -18,7 +18,6 @@ import {
   getPlatformAssistantId,
   setPlatformBaseUrl,
 } from "../../config/env.js";
-import { getConfig } from "../../config/loader.js";
 import { maybeDefaultSpeechToManaged } from "../../config/managed-speech-defaults.js";
 import { getCesClient } from "../../credential-execution/ces-runtime.js";
 import type { CesClient } from "../../credential-execution/client.js";
@@ -27,9 +26,6 @@ import {
   scrubStoredCredentialFromTranscripts,
 } from "../../daemon/credential-transcript-scrub.js";
 import { syncManualTokenConnection } from "../../oauth/manual-token-connection.js";
-import { syncAvatarToPlatform } from "../../platform/sync-avatar.js";
-import { syncWorkspaceIdentityToPlatform } from "../../platform/sync-identity.js";
-import { maybeReseedCapabilitiesAfterManagedCredential } from "../../plugins/defaults/memory/substrate/boot-maintenance.js";
 import { validateAnthropicApiKey } from "../../providers/anthropic/client.js";
 import { validateAtlasCloudApiKey } from "../../providers/atlascloud/client.js";
 import { validateBasetenApiKey } from "../../providers/baseten/client.js";
@@ -372,10 +368,6 @@ async function handleAddSecret({ body }: RouteHandlerArgs) {
         }
         if (isPlatformManagedCredential(service, field)) {
           await refreshProvidersAfterSecretChange();
-          // Close the first-boot race where the startup capability seed ran before
-          // the managed embedding credential was provisioned, leaving skill/CLI
-          // pages unseeded until restart. Detached, must not block the response.
-          void maybeReseedCapabilitiesAfterManagedCredential(getConfig());
           if (field === "assistant_api_key") {
             await notifyCesOfAssistantApiKeyUpdate(value, getCesClient());
           }
@@ -388,11 +380,6 @@ async function handleAddSecret({ body }: RouteHandlerArgs) {
           // that set; the hook no-ops until the connection is complete.
           // Detached, must not block the response.
           void maybeDefaultSpeechToManaged();
-          // Same last-write-wins shape: the startup syncs no-op before live
-          // registration, so re-enqueue them here. Both dedup and no-op until
-          // the client and assistant id exist.
-          syncWorkspaceIdentityToPlatform();
-          syncAvatarToPlatform();
         }
         log.info({ service, field }, "Credential added via HTTP");
         return { success: true, type, name };
@@ -457,7 +444,8 @@ async function handleReadSecret({ body }: RouteHandlerArgs) {
   try {
     let accountKey: string;
     let prefetchedResult:
-      Awaited<ReturnType<typeof getSecureKeyResultAsync>> | undefined;
+      | Awaited<ReturnType<typeof getSecureKeyResultAsync>>
+      | undefined;
 
     if (type === "api_key") {
       if (

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { getUserSelectableProfilesForProvider } from "../../config/default-profile-catalog.js";
 import {
   resolveDefaultProfileKey,
   resolveShippedDefaultProfileKey,
@@ -75,10 +74,7 @@ export type LlmProfilesListResult = z.infer<
 
 async function handleListProfiles(): Promise<LlmProfilesListResult> {
   const { llm } = loadConfig();
-  const profiles = getUserSelectableProfilesForProvider(
-    llm?.profiles,
-    llm?.defaultProvider ?? null,
-  );
+  const profiles = llm?.profiles ?? {};
   return {
     profiles: Object.keys(profiles).sort(),
     activeProfile:

@@ -73,7 +73,7 @@ export async function testInferenceConnection(
   const resolved = await resolveAuth(connection.auth, connection.provider, {
     baseUrl: connection.baseUrl,
   });
-  if (!resolved.ok || resolved.resolved.kind === "runtime_proxy") {
+  if (!resolved.ok) {
     return null;
   }
   const authHeaders =

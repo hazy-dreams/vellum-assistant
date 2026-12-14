@@ -53,8 +53,10 @@ import {
 } from "../schedule/schedule-store.js";
 import { UserError } from "../util/errors.js";
 import { getWorkspacePluginsDir } from "../util/platform.js";
-
+import { NAMED_TEST_PROFILES } from "./helpers/named-profiles.js";
+import { setConfig } from "./helpers/set-config.js";
 await initializeDb();
+setConfig("llm", { profiles: NAMED_TEST_PROFILES });
 
 /** Access the underlying bun:sqlite Database for raw parameterized queries. */
 function getRawDb(): import("bun:sqlite").Database {

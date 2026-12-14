@@ -338,21 +338,6 @@ describe("ProviderCommitMessageGenerator", () => {
   // 13. Routing identity — no provider API key exists under an identity name;
   // the preflight skips it because resolution already verified the
   // connection credential.
-  test("routing identity (vellum) — skips the API-key preflight", async () => {
-    mockSecureKeys = {};
-    resolvedProvider = {
-      provider: mockProvider,
-      configuredProviderName: "vellum",
-    };
-    const commitMsg = "fix: managed-route commit";
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(commitMsg));
-    const gen = getCommitMessageGenerator();
-    const result = await gen.generateCommitMessage(baseContext, {
-      changedFiles: baseContext.changedFiles,
-    });
-    expect(result.source).toBe("llm");
-    expect(result.message).toBe(commitMsg);
-  });
 
   // 14. Entry-routed profile — the row's own credential signed resolution,
   // so no generic per-vendor key needs to exist for the preflight to pass.

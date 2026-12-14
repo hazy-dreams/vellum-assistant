@@ -339,21 +339,6 @@ describe("resolveSlash /model — inference profile switcher", () => {
     expect(result.message).toBe("Already using profile `balanced` (Balanced).");
   });
 
-  test("`/model` with no workspace profiles lists the code-catalog defaults", async () => {
-    writeFixtureConfig({
-      llm: { profiles: {}, profileOrder: [] },
-    });
-    const result = await resolveSlash("/model");
-    expect(result.kind).toBe("unknown");
-    if (result.kind !== "unknown") {
-      throw new Error("expected unknown kind");
-    }
-    expect(result.message).toContain("Inference profiles:");
-    expect(result.message).toContain("`balanced`");
-    expect(result.message).toContain("`quality-optimized`");
-    expect(result.message).toContain("`cost-optimized`");
-  });
-
   test("`/model <name>` trims surrounding whitespace from the argument", async () => {
     const result = await resolveSlash("/model   cost-optimized  ");
     expect(result.kind).toBe("unknown");

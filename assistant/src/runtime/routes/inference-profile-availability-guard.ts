@@ -15,8 +15,6 @@
 
 import { ROUTING_IDENTITY_PROVIDERS } from "../../providers/inference/auth.js";
 import type { ConnectionAvailability } from "../../providers/inference/connection-availability.js";
-import { vellumConnectionAvailability } from "../../providers/inference/connection-availability.js";
-import { getManagedUpstream } from "../../providers/vellum-model-routing.js";
 
 /**
  * How the caller should repair the selection. `create`/`update` describe an
@@ -52,20 +50,6 @@ export function verifyProfileCommand(name: string): string {
   return `assistant inference send --profile ${shellQuote(name)} "Reply with OK"`;
 }
 
-function managedAlternative(model: string, repair: ProfileRepairHint): string {
-  const served =
-    "this model is served by your signed-in Vellum-managed route (no API key needed)";
-  const quotedModel = shellQuote(model);
-  switch (repair.kind) {
-    case "create":
-      return `Recreate with --provider vellum --model ${quotedModel} — ${served}.`;
-    case "update":
-      return `Update it with --provider vellum --model ${quotedModel} — ${served}.`;
-    case "repoint":
-      return `Repoint it first with "assistant inference profiles update ${shellQuote(repair.profileName)} --provider vellum --model ${quotedModel}" — ${served}.`;
-  }
-}
-
 const PROMPT_FOR_KEY = (provider: string): string =>
   `"assistant credentials prompt --service ${provider} --field api_key" ` +
   `(secure inline collection — never ask for the key in chat)`;
@@ -88,18 +72,15 @@ function byoSequence(provider: string): string {
 }
 
 /**
- * Build the repair guidance for an unavailable selection: the exact
- * Vellum-managed alternative when the model is managed-routable and the
- * managed route is usable; otherwise key collection alone when a connection
+ * Build the repair guidance for an unavailable selection: key collection
+ * alone when a connection
  * already exists and only its credential is missing, or the full
  * bring-your-own-key sequence when there is no connection at all.
  */
-async function repairGuidance(
+function repairGuidance(
   provider: string,
-  model: string | undefined,
-  repair: ProfileRepairHint,
   status: ConnectionAvailability["status"],
-): Promise<string> {
+): string {
   // An incomplete profile has no connection to diagnose: the repair is
   // finishing the profile itself. Its `provider` may also be absent, which
   // the branches below would interpolate as the string "undefined".
@@ -108,12 +89,6 @@ async function repairGuidance(
   }
   if (ROUTING_IDENTITY_PROVIDERS.has(provider)) {
     return `Sign in to the "${provider}" route in Settings → Models & Services, or pick a profile backed by a provider API key, then retry.`;
-  }
-  if (model && getManagedUpstream(model) !== null) {
-    const managed = await vellumConnectionAvailability();
-    if (managed.status === "ok") {
-      return managedAlternative(model, repair);
-    }
   }
   if (status === "missing_credential") {
     return storeMissingKey(provider);
@@ -125,24 +100,22 @@ async function repairGuidance(
  * Agent-legible explanation of why a profile cannot serve requests, followed
  * by the repair path and (for in-flight writes) the escape hatch.
  */
-export async function describeUnavailableProfile({
+export function describeUnavailableProfile({
   availability,
   provider,
-  model,
   repair,
   escapeHatch,
 }: {
   availability: ConnectionAvailability;
   provider: string;
-  model?: string;
   repair: ProfileRepairHint;
   /** Whether the caller accepts `allowUnavailable` to force the write. */
   escapeHatch: boolean;
-}): Promise<string> {
+}): string {
   const parts = [
     availability.message ??
       `Provider "${provider}" cannot serve requests (${availability.status}).`,
-    await repairGuidance(provider, model, repair, availability.status),
+    repairGuidance(provider, availability.status),
   ];
   if (escapeHatch) {
     parts.push(

@@ -10,13 +10,15 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  BACKUP_PROFILE_KEYS,
-  DEFAULT_PROFILE_KEYS,
-} from "../config/default-profile-names.js";
-import { LLMSchema } from "../config/schemas/llm.js";
+// Frozen copies of the reserved names migration 147 protects.
+const DEFAULT_PROFILE_KEYS = [
+  "balanced",
+  "quality-optimized",
+  "cost-optimized",
+  "latency-optimized",
+] as const;
+const BACKUP_PROFILE_KEYS = DEFAULT_PROFILE_KEYS.map((key) => `${key}-backup`);
 import { renameCollidingBackupProfileNamesMigration } from "../workspace/migrations/147-rename-colliding-backup-profile-names.js";
-import { stripUnsupportedFallbackProfilesMigration } from "../workspace/migrations/148-strip-unsupported-fallback-profiles.js";
 import { WORKSPACE_MIGRATIONS } from "../workspace/migrations/registry.js";
 import {
   loadCheckpoints,
@@ -159,71 +161,6 @@ describe("147-rename-colliding-backup-profile-names migration", () => {
       "balanced-backup-custom",
       "blend",
     ]);
-  });
-
-  test("the code-owned backup is available under the reserved name afterwards", async () => {
-    writeConfig({
-      llm: {
-        defaultProvider: { provider: "vellum" },
-        profiles: {
-          "balanced-backup": {
-            source: "user",
-            provider: "anthropic",
-            model: "claude-opus-4-7",
-          },
-        },
-        activeProfile: "balanced-backup",
-      },
-    });
-
-    await renameCollidingBackupProfileNamesMigration.run(workspaceDir);
-
-    const llm = readConfig().llm;
-    // The reserved key is free, so it resolves to the code-owned backup body
-    // rather than the user's profile, and the user's selection still points
-    // at their own profile.
-    expect(llm.profiles["balanced-backup"]).toBeUndefined();
-    expect(llm.activeProfile).toBe("balanced-backup-custom");
-    // A reference to the now-free reserved key remains valid on the managed
-    // column, which is what the schema's always-available set encodes.
-    const parsed = LLMSchema.safeParse({
-      ...llm,
-      activeProfile: "balanced-backup",
-    });
-    expect(parsed.success).toBe(true);
-  });
-
-  test("the 147-to-148 migration sequence parses under LLMSchema", async () => {
-    writeConfig({
-      llm: {
-        defaultProvider: { provider: "vellum" },
-        profiles: {
-          "cost-optimized-backup": {
-            source: "user",
-            provider: "anthropic",
-            model: "claude-opus-4-7",
-          },
-          scratch: {
-            source: "user",
-            fallbackProfile: "cost-optimized-backup",
-          },
-        },
-        profileOrder: ["cost-optimized-backup", "scratch"],
-        activeProfile: "cost-optimized-backup",
-        callSites: { recall: { profile: "cost-optimized-backup" } },
-      },
-    });
-
-    await renameCollidingBackupProfileNamesMigration.run(workspaceDir);
-    await stripUnsupportedFallbackProfilesMigration.run(workspaceDir);
-
-    const migrated = readConfig().llm;
-    const parsed = LLMSchema.safeParse(migrated);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.activeProfile).toBe("cost-optimized-backup-custom");
-    }
-    expect(migrated.profiles.scratch.fallbackProfile).toBeUndefined();
   });
 
   test("renames every colliding key and keeps suffixing past taken names", async () => {

@@ -21,20 +21,18 @@
  *      free to treat null as "no provider available" and fall back to
  *      a graceful no-op (e.g. rollup producer skips, satellite throw
  *      with their own actionable message).
- *   4. Transient failures inside the resolver (managed-proxy context
- *      lookup, credential read I/O) are caught and treated like a soft
+ *   4. Transient failures inside the resolver (credential read
+ *      I/O) are caught and treated like a soft
  *      credential issue (return null). A transient blip should not take
  *      a conversation offline.
  */
 
-import { getIsPlatform } from "../config/env-registry.js";
 import {
   resolveCallSiteConfig,
   selectWinningProfile,
 } from "../config/llm-resolver.js";
 import { unknownLlmProviderIssue } from "../config/schemas/llm.js";
 import { getDb } from "../persistence/db-connection.js";
-import { credentialKey } from "../security/credential-key.js";
 import { ProviderNotConfiguredError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import {
@@ -45,12 +43,7 @@ import {
   ROUTING_IDENTITY_PROVIDERS,
   VALID_CONNECTION_PROVIDERS,
 } from "./inference/auth.js";
-import {
-  canonicalVellumConnection,
-  getConnection,
-  listConnections,
-} from "./inference/connections.js";
-import { resolveManagedProxyContext } from "./platform-proxy/context.js";
+import { getConnection, listConnections } from "./inference/connections.js";
 import { checkCredentialPresence } from "./provider-availability.js";
 import { dispatchProviderResolvable } from "./provider-resolvability.js";
 import type { ProvidersConfig } from "./registry.js";
@@ -60,12 +53,6 @@ import {
   resolveRoutingIdentity,
 } from "./routing-identity.js";
 import type { Provider } from "./types.js";
-import {
-  getManagedUpstream,
-  isVellumManagedConnection,
-  MANAGED_ROUTABLE_PROVIDERS,
-  VELLUM_MANAGED_CONNECTION_NAME,
-} from "./vellum-model-routing.js";
 
 export { ConnectionResolutionError, resolveRoutingIdentity };
 export { dispatchProviderResolvable } from "./provider-resolvability.js";
@@ -130,7 +117,6 @@ export function writableProfileProviderIssue(provider: string): string | null {
  */
 export function expectedVendorProvider(
   provider: string | undefined,
-  model: string | undefined,
 ): string | undefined {
   if (!provider) {
     return undefined;
@@ -138,7 +124,7 @@ export function expectedVendorProvider(
   if (VALID_CONNECTION_PROVIDERS.includes(provider)) {
     return provider;
   }
-  return resolveEntryProviderKind(provider, model) ?? undefined;
+  return resolveEntryProviderKind(provider) ?? undefined;
 }
 
 /**
@@ -148,17 +134,11 @@ export function expectedVendorProvider(
  * best-effort so capability probes can share dispatch's translation
  * without replaying its async resolution.
  */
-export function connectionProviderKind(
-  connectionName: string,
-  model: string | undefined,
-): string | null {
+export function connectionProviderKind(connectionName: string): string | null {
   try {
     const row = getConnection(getDb(), connectionName);
     if (!row) {
       return null;
-    }
-    if (isVellumManagedConnection(row)) {
-      return model ? getManagedUpstream(model) : null;
     }
     if (row.provider === "chatgpt") {
       return "openai";
@@ -175,29 +155,24 @@ export function connectionProviderKind(
  */
 export function resolveEntryProviderKind(
   provider: string | undefined,
-  model: string | undefined,
 ): string | null {
   const entryName = resolveEntryConnectionName(provider);
-  return entryName ? connectionProviderKind(entryName, model) : null;
+  return entryName ? connectionProviderKind(entryName) : null;
 }
 
 /**
  * The catalog provider whose model limits judge a profile's (provider,
  * model) pair: routing identities translate to their concrete upstream
- * (chatgpt serves the OpenAI catalog; a vellum profile's bare native model
- * names its managed owner), and an entry-name label resolves to its row's
+ * (chatgpt serves the OpenAI catalog), and an entry-name label resolves to its row's
  * dispatchable kind. Null when no upstream is derivable (the pair stays
  * unjudged). Shared by the profile-route budget validation and profile
  * materialization so the two cannot drift.
  */
-export function catalogProviderForProfile(
-  provider: string,
-  model: string,
-): string | null {
+export function catalogProviderForProfile(provider: string): string | null {
   if (ROUTING_IDENTITY_PROVIDERS.has(provider)) {
-    return provider === "chatgpt" ? "openai" : getManagedUpstream(model);
+    return "openai";
   }
-  return resolveEntryProviderKind(provider, model) ?? provider;
+  return resolveEntryProviderKind(provider) ?? provider;
 }
 
 /**
@@ -212,7 +187,7 @@ export function catalogProviderForProfile(
  *
  * Returns null on soft credential issues:
  *   - `resolveProviderFromConnection` returned null (credential missing
- *     from vault, platform auth unavailable, adapter creation failure).
+ *     from vault, adapter creation failure).
  *   - The resolver threw a transient failure (caught and downgraded to
  *     null). Callers handle null as "no provider available right now".
  *
@@ -234,7 +209,6 @@ export async function tryResolveProviderForConnectionName(
   // identity's canonical connection row and derived upstream before any
   // lookup. The stored connectionName is overridden — an identity has
   // exactly one authoritative row.
-  const declaredProvider = expectedProvider;
   const identity = resolveRoutingIdentity(expectedProvider, model);
   if (identity) {
     connectionName = identity.connectionName;
@@ -258,73 +232,23 @@ export async function tryResolveProviderForConnectionName(
       `provider_connection "${connectionName}" not found in DB — check your config or run the boot-time backfill`,
     );
   }
-  // Any route through the canonical connection name is platform-billed, so it
-  // resolves on platform auth and ignores a user-owned row claiming that name
-  // (boot seeding refuses to overwrite such a row, so these installs have no
-  // canonical row at all). Keyed on the name rather than the declared
-  // provider: a call-site tweak pinning a concrete upstream over a managed
-  // profile keeps the managed connection while replacing the provider
-  // (`llm-resolver.ts`), and that route is platform-billed just the same.
-  if (
-    connectionName === VELLUM_MANAGED_CONNECTION_NAME &&
-    !isVellumManagedConnection(connection)
-  ) {
-    const provider = await resolveThroughPlatform(
-      config,
-      expectedProvider ?? declaredProvider,
-      model,
-    );
-    return attachProviderRoute(provider, canonicalVellumConnection());
-  }
-  // The provider-agnostic Vellum-managed connection carries only the `vellum`
-  // sentinel, so the usual `connection.provider === expectedProvider` equality
-  // never holds. It routes by the resolving profile's declared provider
-  // instead (threaded as `providerOverride` below), which must be present AND
-  // one of the managed-routable upstreams — the platform proxy can only serve
-  // those. A `vellum` connection paired with a non-managed provider
-  // (openrouter/ollama/openai-compatible/…) is a genuine misconfiguration: it
-  // falls through to the mismatch recovery/error path below rather than routing
-  // as platform auth, which would otherwise fail as a soft miss and silently
-  // fall back to the default provider.
-  const isVellum = isVellumManagedConnection(connection);
-  if (isVellum && !expectedProvider) {
-    // An entry-name route carries no declared provider (the label is the
-    // row's name, not a vendor); a vellum-kind row derives its upstream
-    // from the model, same as the vellum identity itself.
-    expectedProvider = model
-      ? (getManagedUpstream(model) ?? undefined)
-      : undefined;
-    if (!expectedProvider) {
-      throw new ConnectionResolutionError(
-        connectionName,
-        "provider_mismatch",
-        `provider_connection "${connectionName}" is the provider-agnostic Vellum-managed connection but the resolving profile declared no provider — set the profile's provider so the upstream can be selected`,
-      );
-    }
-  }
-  const isVellumRoute =
-    isVellum &&
-    !!expectedProvider &&
-    MANAGED_ROUTABLE_PROVIDERS.has(expectedProvider);
   // The ChatGPT-subscription row stores the "chatgpt" routing identity in
   // its provider column, so the equality never holds for its openai
   // upstream. The identity dispatches with the upstream threaded as
-  // `providerOverride`, mirroring the vellum sentinel; the upstream is
-  // always openai (`resolveRoutingIdentity`). Any other declared provider
+  // `providerOverride`; the upstream is always openai (`resolveRoutingIdentity`). Any other declared provider
   // on a chatgpt row is a genuine mismatch and falls through below.
   const isChatgptRoute =
     connection.provider === "chatgpt" &&
     (expectedProvider === undefined || expectedProvider === "openai");
   if (
-    !isVellumRoute &&
     !isChatgptRoute &&
     expectedProvider &&
     connection.provider !== expectedProvider
   ) {
     // Mismatch usually means the config deep-merge inherited a stale
     // provider_connection from a lower layer (e.g. profile sets a BYOK
-    // provider with "Any active" but the default layer's
-    // "anthropic-managed" leaked through). Try to find an active connection
+    // provider with "Any active" but the default layer's connection leaked
+    // through). Try to find an active connection
     // for the expected provider before giving up.
     let resolved = false;
     let mismatchCandidates:
@@ -371,7 +295,7 @@ export async function tryResolveProviderForConnectionName(
     }
   }
   // `resolveProviderFromConnection` reaches into auth resolution (credential
-  // reads, managed-proxy context). A transient failure there is a soft
+  // reads). A transient failure there is a soft
   // miss — log and return null so the caller can treat it the same as
   // "no usable credentials". Hard config errors are thrown above; this
   // catch is specifically for in-flight failures that should not take
@@ -379,11 +303,7 @@ export async function tryResolveProviderForConnectionName(
   try {
     const provider = await resolveProviderFromConnection(connection, config, {
       model,
-      providerOverride: isVellumRoute
-        ? expectedProvider
-        : isChatgptRoute
-          ? "openai"
-          : undefined,
+      providerOverride: isChatgptRoute ? "openai" : undefined,
     });
     return attachProviderRoute(provider, connection);
   } catch (err) {
@@ -414,80 +334,9 @@ function attachProviderRoute(
   connection: { name: string; provider: string; auth: { type: string } },
 ): Provider | null {
   if (provider) {
-    provider.routeAttribution = {
-      connectionName: connection.name,
-      isManagedRoute: isVellumManagedConnection(connection),
-    };
+    provider.routeAttribution = { connectionName: connection.name };
   }
   return provider;
-}
-
-/**
- * Whether a route through this connection name is Vellum-managed
- * (platform-billed), for callers that hold only the name. Returns undefined
- * when the row can't be read, so the caller can fall back rather than assert
- * a BYOK route it never confirmed.
- *
- * The canonical name is always managed: a user-owned row claiming it is
- * ignored and the route resolves through platform auth regardless (see
- * `tryResolveProviderForConnectionName`).
- */
-export function isManagedConnectionRoute(
-  connectionName: string,
-): boolean | undefined {
-  if (connectionName === VELLUM_MANAGED_CONNECTION_NAME) {
-    return true;
-  }
-  let connection;
-  try {
-    connection = getConnection(getDb(), connectionName);
-  } catch {
-    return undefined;
-  }
-  return connection ? isVellumManagedConnection(connection) : undefined;
-}
-
-/**
- * Resolve a managed route through platform auth without reading a connection
- * row. Used when the canonical `vellum` row is claimed by a user-owned
- * connection, so the row boot seeding would have written does not exist.
- */
-async function resolveThroughPlatform(
-  config: ProvidersConfig,
-  upstream: string | undefined,
-  model: string | undefined,
-): Promise<Provider | null> {
-  if (!upstream || !MANAGED_ROUTABLE_PROVIDERS.has(upstream)) {
-    return null;
-  }
-  log.info(
-    { upstream, model },
-    "Vellum-managed route resolved through platform auth: a user-owned connection claims the canonical connection name",
-  );
-  try {
-    return await resolveProviderFromConnection(
-      canonicalVellumConnection(),
-      config,
-      { model, providerOverride: upstream },
-    );
-  } catch (err) {
-    if (err instanceof ConnectionResolutionError) {
-      throw err;
-    }
-    if (
-      err instanceof Error &&
-      /unresolved routing identity/.test(err.message)
-    ) {
-      throw new ConnectionResolutionError(
-        VELLUM_MANAGED_CONNECTION_NAME,
-        "adapter_unavailable",
-        err.message,
-        { cause: err, model },
-      );
-    }
-    log.warn({ err }, "Platform fallback auth resolution failed transiently");
-    return null;
-  }
 }
 
 /**
@@ -588,7 +437,7 @@ export async function resolveDefaultProvider(
   return tryResolveProviderForConnectionName(
     connectionName,
     config,
-    expectedVendorProvider(resolved.provider, resolved.model),
+    expectedVendorProvider(resolved.provider),
     resolved.model,
   );
 }
@@ -599,12 +448,9 @@ export async function resolveDefaultProvider(
  * connection, and fix when it provably cannot:
  *
  *   - connection row missing (`not_found`)
- *   - connection bound to a different provider (`provider_mismatch`), with
- *     the provider-agnostic Vellum-managed exception for managed-routable
- *     providers
+ *   - connection bound to a different provider (`provider_mismatch`)
  *   - API-key/subscription credential absent from the vault
  *     (`missing_credential`)
- *   - platform auth without a platform login (`platform_unauthenticated`)
  *   - model not servable by the connection (`model_incompatible`)
  *
  * Returns silently when the config is healthy AND when it is indeterminate:
@@ -621,8 +467,7 @@ export async function preflightResolvedConfig(
   attribution: { profileName?: string } = {},
 ): Promise<void> {
   // Routing identities preflight through their canonical row and derived
-  // upstream; an unroutable vellum model throws here — it is statically
-  // detectable, exactly what preflight exists to surface.
+  // upstream.
   const identity = resolveRoutingIdentity(resolved.provider, resolved.model);
   // An entry-name provider IS the connection name, and the row's kind is
   // what the checks below judge against (same translation dispatch uses).
@@ -635,7 +480,7 @@ export async function preflightResolvedConfig(
   const provider = identity
     ? identity.expectedProvider
     : entryName
-      ? (connectionProviderKind(entryName, resolved.model) ?? resolved.provider)
+      ? (connectionProviderKind(entryName) ?? resolved.provider)
       : resolved.provider;
   const connectionName =
     identity?.connectionName ?? resolved.provider_connection ?? entryName;
@@ -663,67 +508,6 @@ export async function preflightResolvedConfig(
       `provider_connection "${connectionName}" does not exist — add a connection for provider "${resolved.provider}" or pick a different default in Settings`,
       errorOptions,
     );
-  }
-  // Dispatch routes anything through the canonical name on platform auth, so
-  // preflight judges the platform rather than a claiming row's credentials.
-  if (
-    connectionName === VELLUM_MANAGED_CONNECTION_NAME &&
-    !isVellumManagedConnection(connection)
-  ) {
-    connection = canonicalVellumConnection();
-  }
-
-  if (isVellumManagedConnection(connection)) {
-    if (!MANAGED_ROUTABLE_PROVIDERS.has(provider)) {
-      throw new ConnectionResolutionError(
-        connectionName,
-        "provider_mismatch",
-        `provider_connection "${connectionName}" is the Vellum-managed connection, which cannot serve provider "${provider}"`,
-        errorOptions,
-      );
-    }
-    const presence = await platformLoginPresence();
-    if (presence === "ok") {
-      return;
-    }
-    if (getIsPlatform()) {
-      // A platform-managed assistant cannot present a login screen or switch
-      // providers, so the login-or-switch wording never fits. An unreachable
-      // store is transient and recovers on its own, so it reads as a retry. A
-      // reachable but empty store can only be fixed by re-provisioning the
-      // credential platform-side.
-      if (presence === "indeterminate") {
-        throw new ConnectionResolutionError(
-          connectionName,
-          "platform_unauthenticated",
-          "The assistant's platform credentials are temporarily unavailable; retrying automatically.",
-          errorOptions,
-        );
-      }
-      log.error(
-        {
-          connectionName,
-          model: resolved.model,
-          profileName: attribution.profileName,
-        },
-        "Managed platform credential is missing and must be re-provisioned",
-      );
-      throw new ConnectionResolutionError(
-        connectionName,
-        "platform_unauthenticated",
-        "This assistant's platform credential is missing and must be re-provisioned on the Vellum platform.",
-        errorOptions,
-      );
-    }
-    if (presence === "unauthenticated") {
-      throw new ConnectionResolutionError(
-        connectionName,
-        "platform_unauthenticated",
-        `provider_connection "${connectionName}" routes through the Vellum platform, but no platform login is available — log in or pick a different provider`,
-        errorOptions,
-      );
-    }
-    return;
   }
   // The ChatGPT-subscription row stores the "chatgpt" identity while its
   // upstream is openai; the credential-presence switch below is the right
@@ -758,45 +542,9 @@ export async function preflightResolvedConfig(
         errorOptions,
       );
     }
-    case "platform": {
-      if ((await platformLoginPresence()) === "unauthenticated") {
-        throw new ConnectionResolutionError(
-          connectionName,
-          "platform_unauthenticated",
-          `provider_connection "${connectionName}" uses platform auth, but no platform login is available — log in to use it`,
-          errorOptions,
-        );
-      }
-      return;
-    }
     default:
       return;
   }
-}
-
-/**
- * Platform-login state with the credential-store-outage case kept distinct:
- * `resolveManagedProxyContext` collapses an unreachable key read into
- * "no key", which must not be reported as a logout. A missing platform base
- * URL is definitively unauthenticated (it is config, not a credential read).
- */
-async function platformLoginPresence(): Promise<
-  "ok" | "unauthenticated" | "indeterminate"
-> {
-  const ctx = await resolveManagedProxyContext();
-  if (ctx.enabled) {
-    return "ok";
-  }
-  if (!ctx.platformBaseUrl) {
-    return "unauthenticated";
-  }
-  const presence = await checkCredentialPresence(
-    credentialKey("vellum", "assistant_api_key"),
-  );
-  if (presence === "present") {
-    return "ok";
-  }
-  return presence === "indeterminate" ? "indeterminate" : "unauthenticated";
 }
 
 /**

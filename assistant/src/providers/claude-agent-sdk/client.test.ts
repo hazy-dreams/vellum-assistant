@@ -337,39 +337,6 @@ describe("Claude subscription auxiliary provider", () => {
     ).rejects.toThrow("invalid structured tool decision");
   });
 
-  test("accepts real memory router and pool-selector cache hints through retry normalization", async () => {
-    setConfig("llm", { defaultProvider: { provider: "claude-agent-sdk" } });
-    const router = fixture([
-      success({ structured_output: { ids: ["page-123"] } }),
-    ]);
-    await new RetryProvider(router.provider).sendMessage(messages, {
-      tools: [tool],
-      config: {
-        callSite: "memoryRouter",
-        conversationId: "conv-123",
-        tool_choice: { type: "tool", name: tool.name },
-        disableTurnStartCache: true,
-        cacheTtl: "1h",
-      },
-    });
-    expect(router.calls[0].options.model).toBe("haiku");
-    expect(router.calls[0].options.thinking).toBeUndefined();
-    expect(router.calls[0].options.effort).toBe("low");
-    const pool = fixture();
-    await new RetryProvider(pool.provider).sendMessage(messages, {
-      config: {
-        callSite: "memoryV3SelectL2",
-        conversationId: "conv-123",
-        selectionSeed: "conv-123",
-        disableTurnStartCache: true,
-      },
-    });
-    expect(pool.calls[0].options.model).toBe("sonnet");
-    expect(pool.calls[0].options.effort).toBe("low");
-    expect(pool.calls[0].options.thinking).toBeUndefined();
-    setConfig("llm", {});
-  });
-
   test("enforces real stop sequences before text events", async () => {
     setConfig("llm", { defaultProvider: { provider: "claude-agent-sdk" } });
     const f = fixture([

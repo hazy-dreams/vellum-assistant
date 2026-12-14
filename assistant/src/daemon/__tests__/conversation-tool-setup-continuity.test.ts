@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
 import {
   asConversation,
   mockChannelCapabilities,
 } from "../../__tests__/helpers/mock-conversation.js";
-import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
 import { getConfig } from "../../config/loader.js";
 import type { Message, ToolDefinition } from "../../providers/types.js";
 import type { Conversation } from "../conversation.js";
@@ -33,9 +33,9 @@ const { ToolApprovalHandler } =
   await import("../../tools/tool-approval-handler.js");
 const { ClaudeSdkSessionStore, createSdkSessionFingerprint, prepareSdkPrompt } =
   await import("../../agent/claude-sdk/session.js");
-import type { ToolExecutor } from "../../tools/executor.js";
 import type { PermissionPrompter } from "../../permissions/prompter.js";
 import type { SecretPrompter } from "../../permissions/secret-prompter.js";
+import type { ToolExecutor } from "../../tools/executor.js";
 import type { ToolContext } from "../../tools/types.js";
 
 const names = [

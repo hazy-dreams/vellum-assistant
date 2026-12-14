@@ -264,13 +264,12 @@ describe("SendMessageOptions.config.overrideProfile", () => {
     const altProvider = makeThrowingProvider("openai", providerError);
     altProvider.routeAttribution = {
       connectionName: "openai-recovered",
-      isManagedRoute: false,
     };
     const wrapped = new CallSiteRoutingProvider(
       defaultProvider,
       async (connectionName) =>
         connectionName === "openai-conn" ? altProvider : null,
-      { connectionName: "vellum", isManagedRoute: true },
+      { connectionName: "vellum" },
     );
 
     await expect(
@@ -281,7 +280,6 @@ describe("SendMessageOptions.config.overrideProfile", () => {
     expect(providerError.routeAttribution).toEqual({
       connectionName: "openai-recovered",
       profileName: "fast",
-      isManagedRoute: false,
     });
   });
 
@@ -305,7 +303,6 @@ describe("SendMessageOptions.config.overrideProfile", () => {
     const defaultProvider = makeThrowingProvider("anthropic", providerError);
     defaultProvider.routeAttribution = {
       connectionName: "anthropic-default",
-      isManagedRoute: false,
     };
     const wrapped = new CallSiteRoutingProvider(
       defaultProvider,
@@ -321,7 +318,6 @@ describe("SendMessageOptions.config.overrideProfile", () => {
     expect(providerError.routeAttribution).toEqual({
       connectionName: "anthropic-default",
       profileName: "fast",
-      isManagedRoute: false,
     });
   });
 

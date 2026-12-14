@@ -3,7 +3,6 @@
  *
  * Resolution rules:
  *   - api_key              → fetch credential from vault → inject as bearer header
- *   - platform             → build managed proxy URL and fetch the platform API key
  *   - none                 → pass through with no auth headers
  *   - oauth_subscription   → fetch OAuth token from vault (with auto-refresh) → inject as bearer header
  *   - service_account      → sign JWT and exchange for bearer token at token_uri (Google Vertex AI)
@@ -11,10 +10,6 @@
 
 import { getSecureKeyAsync } from "../../security/secure-keys.js";
 import { getLogger } from "../../util/logger.js";
-import {
-  buildManagedBaseUrl,
-  resolveManagedProxyContext,
-} from "../platform-proxy/context.js";
 import {
   type Auth,
   PROVIDERS_ALLOWING_CUSTOM_BASE_URL,
@@ -25,7 +20,7 @@ const log = getLogger("resolve-auth");
 
 export type ResolveAuthError =
   | { code: "credential_not_found"; credential: string }
-  | { code: "platform_unavailable" }
+  | { code: "token_exchange_failed" }
   | { code: "not_implemented"; authType: string };
 
 export async function resolveAuth(
@@ -63,22 +58,6 @@ export async function resolveAuth(
           kind: "header",
           headers: { Authorization: `Bearer ${value}` },
           ...(safeBaseUrl ? { baseUrl: safeBaseUrl } : {}),
-        },
-      };
-    }
-
-    case "platform": {
-      const managedBaseUrl = await buildManagedBaseUrl(provider);
-      if (!managedBaseUrl) {
-        return { ok: false, error: { code: "platform_unavailable" } };
-      }
-      const ctx = await resolveManagedProxyContext();
-      return {
-        ok: true,
-        resolved: {
-          kind: "header",
-          headers: { Authorization: `Bearer ${ctx.assistantApiKey}` },
-          baseUrl: managedBaseUrl,
         },
       };
     }
@@ -125,7 +104,7 @@ export async function resolveAuth(
       const result = await getValidServiceAccountToken(auth.credential);
       if (!result.ok) {
         if (result.reason === "exchange_failed") {
-          return { ok: false, error: { code: "platform_unavailable" } };
+          return { ok: false, error: { code: "token_exchange_failed" } };
         }
         // not_found or invalid_config: the credential needs to be supplied or fixed.
         return {

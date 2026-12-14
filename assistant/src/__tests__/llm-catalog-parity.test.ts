@@ -10,7 +10,6 @@ import {
   PROVIDER_CATALOG,
   supportsForcedToolChoiceWithThinking,
 } from "../providers/model-catalog.js";
-import { PLATFORM_PROVIDER_META } from "../providers/platform-proxy/constants.js";
 import { resolvePricing, resolvePricingForUsage } from "../util/pricing.js";
 
 /**
@@ -137,27 +136,11 @@ describe("LLM catalog parity: daemon vs client", () => {
       expect(clientEntry.setupHint).toBe(daemonEntry.setupHint);
       expect(clientEntry.envVar).toBe(daemonEntry.envVar);
       expect(clientEntry.apiKeyPlaceholder).toBe(daemonEntry.apiKeyPlaceholder);
-      expect(clientEntry.supportsPlatformAuth).toBe(
-        daemonEntry.supportsPlatformAuth,
-      );
       expect(clientEntry.featureFlag).toBe(daemonEntry.featureFlag);
       expect(clientEntry.credentialsGuide).toEqual(
         daemonEntry.credentialsGuide,
       );
       expect(clientEntry.defaultModel).toBe(daemonEntry.defaultModel);
-    }
-  });
-
-  test("supportsPlatformAuth mirrors PLATFORM_PROVIDER_META", () => {
-    // The catalog field is derived from PLATFORM_PROVIDER_META at build
-    // time. This test guards against future hand-edits to model-catalog.ts
-    // that would let the two drift. Adding a provider to PLATFORM_PROVIDER_META
-    // must auto-propagate; flipping `managed: true` to `false` (or vice
-    // versa) must propagate too.
-    for (const entry of PROVIDER_CATALOG) {
-      const expectedSupportsManagedAuth =
-        PLATFORM_PROVIDER_META[entry.id]?.managed === true;
-      expect(entry.supportsPlatformAuth).toBe(expectedSupportsManagedAuth);
     }
   });
 
@@ -235,10 +218,6 @@ describe("LLM catalog parity: daemon vs client", () => {
 
   test("jev-latest opts out of chat text generation", () => {
     expect(catalogModelSupportsText("typesafe", "jev-latest")).toBe(false);
-    // A managed Jev profile is configured as `vellum`; the routing identity
-    // owns no catalog models, so the lookup must judge by the catalog owner.
-    expect(catalogModelSupportsText("vellum", "jev-latest")).toBe(false);
-    expect(catalogModelSupportsText("vellum", "claude-opus-5")).toBe(true);
     expect(catalogModelSupportsText("anthropic", "claude-opus-4-8")).toBe(true);
     expect(catalogModelSupportsText("openai-compatible", "local-model")).toBe(
       true,

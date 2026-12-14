@@ -26,10 +26,6 @@ mock.module("../registry.js", () => ({
 
 // ── Imports (after mocks) ───────────────────────────────────────────────────
 
-import { CODE_DEFAULT_PROFILE_ENTRIES } from "../../config/default-profile-catalog.js";
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { resetSubagentAttributionCacheForTests } from "../../usage/subagent-attribution.js";
 import { RetryProvider } from "../retry.js";
 import type {
   Message,
@@ -241,115 +237,9 @@ describe("RetryProvider — callSite resolution", () => {
     expect(config.conversationId).toBeUndefined();
   });
 
-  test("attaches sanitized stable attribution headers only when enabled", async () => {
-    setLlmConfig({
-      profiles: {
-        "conversation-profile": {
-          provider: "anthropic",
-          model: "claude-profile",
-          source: "user",
-        },
-      },
-      callSites: {
-        memoryRetrieval: {
-          provider: "openai",
-        },
-      },
-    });
-
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider("openai", (options) => {
-        seen = options;
-      }),
-      { forwardUsageAttributionHeaders: true },
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: {
-        callSite: "memoryRetrieval",
-        overrideProfile: "conversation-profile",
-      },
-    });
-
-    const config = seen?.config as Record<string, unknown>;
-    expect(config.usageAttributionHeaders).toEqual({
-      "X-Vellum-LLM-Call-Site": "memoryRetrieval",
-      "X-Vellum-Inference-Profile": "conversation-profile",
-      "X-Vellum-Inference-Profile-Source": "conversation",
-      "X-Vellum-Resolved-Provider": "openai",
-      "X-Vellum-Resolved-Model": "claude-profile",
-    });
-    expect(
-      (config.usageAttributionHeaders as Record<string, string>)[
-        "X-Vellum-LLM-Call-Site-Label"
-      ],
-    ).toBeUndefined();
-  });
-
   // Delegated-work attribution on the authoritative billing path. Every
   // subagent variety shares `llm_call_site = "subagentSpawn"`, so these two
   // orthogonal headers are what let rated usage be decomposed by variety.
-  test("forwards subagent role and spawn mode headers for a subagent conversation", async () => {
-    await initializeDb();
-    resetSubagentAttributionCacheForTests();
-    getDb().run(
-      `INSERT INTO conversations (id, conversation_type, created_at, updated_at, subagent_role, subagent_spawn_mode)
-       VALUES ('conv-retry-advisor', 'background', 1000, 1000, 'advisor', 'advisor_consult')`,
-    );
-    setLlmConfig({
-      callSites: { subagentSpawn: { provider: "openai", model: "gpt-sub" } },
-    });
-
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider("openai", (options) => {
-        seen = options;
-      }),
-      { forwardUsageAttributionHeaders: true },
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: {
-        callSite: "subagentSpawn",
-        conversationId: "conv-retry-advisor",
-      },
-    });
-
-    const headers = (seen?.config as Record<string, unknown>)
-      .usageAttributionHeaders as Record<string, string>;
-    expect(headers["X-Vellum-Subagent-Role"]).toBe("advisor");
-    expect(headers["X-Vellum-Subagent-Spawn-Mode"]).toBe("advisor_consult");
-  });
-
-  test("omits subagent headers for a conversation that is not a subagent", async () => {
-    await initializeDb();
-    resetSubagentAttributionCacheForTests();
-    getDb().run(
-      `INSERT INTO conversations (id, conversation_type, created_at, updated_at)
-       VALUES ('conv-retry-plain', 'standard', 1000, 1000)`,
-    );
-    setLlmConfig({
-      callSites: { subagentSpawn: { provider: "openai", model: "gpt-sub" } },
-    });
-
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider("openai", (options) => {
-        seen = options;
-      }),
-      { forwardUsageAttributionHeaders: true },
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: { callSite: "subagentSpawn", conversationId: "conv-retry-plain" },
-    });
-
-    const headers = (seen?.config as Record<string, unknown>)
-      .usageAttributionHeaders as Record<string, string>;
-    expect(headers["X-Vellum-Subagent-Role"]).toBeUndefined();
-    expect(headers["X-Vellum-Subagent-Spawn-Mode"]).toBeUndefined();
-  });
 
   test("omits attribution headers by default for direct provider transports", async () => {
     setLlmConfig({
@@ -375,95 +265,6 @@ describe("RetryProvider — callSite resolution", () => {
     const config = seen?.config as Record<string, unknown>;
     expect(config.usageAttributionHeaders).toBeUndefined();
     expect(config.callSite).toBeUndefined();
-  });
-
-  test("omits profile source attribution header when no profile is applied", async () => {
-    // `vision` has no default profile intent, so with no override/site pin the
-    // winner is the code-owned anchor — no named profile applies and the
-    // profile/source headers must be omitted.
-    setLlmConfig({
-      callSites: {
-        vision: {
-          provider: "openai",
-          model: "gpt-default",
-        },
-      },
-    });
-
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider("openai", (options) => {
-        seen = options;
-      }),
-      { forwardUsageAttributionHeaders: true },
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: { callSite: "vision" },
-    });
-
-    const config = seen?.config as Record<string, unknown>;
-    expect(config.usageAttributionHeaders).toEqual({
-      "X-Vellum-LLM-Call-Site": "vision",
-      "X-Vellum-Resolved-Provider": "openai",
-      "X-Vellum-Resolved-Model": "gpt-default",
-    });
-  });
-
-  test("falls back to the call site's default profile when llm.callSites[id] is absent", async () => {
-    // No `callSites.memoryRetrieval` entry and no workspace profiles: the
-    // winner is the call site's default profile intent (`cost-optimized`)
-    // resolved from the code-owned catalog.
-    setLlmConfig({});
-
-    const expected = CODE_DEFAULT_PROFILE_ENTRIES["cost-optimized"];
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider(expected.provider as string, (options) => {
-        seen = options;
-      }),
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: { callSite: "memoryRetrieval" },
-    });
-
-    const config = seen?.config as Record<string, unknown>;
-    expect(config.model).toBe(expected.model as string);
-    expect(config.max_tokens).toBe(expected.maxTokens as number);
-  });
-
-  test("latency-sensitive live-voice call sites reach OpenAI with reasoning off", async () => {
-    // The `latency-optimized` pin's whole value is time-to-first-token, and on
-    // an OpenAI upstream that depends entirely on disabled thinking being
-    // encoded as `effort: "none"`. OpenAI-compatible APIs reason by default
-    // when the field is absent, which pushes first-token past the verdict
-    // deadline the profile exists to beat.
-    //
-    // The profile declares `provider: "vellum"` (the provider-agnostic managed
-    // sentinel) and the real upstream comes from the model id, so the stub is
-    // named for that resolved upstream rather than the sentinel, matching what
-    // `createAdapterFromConnection` builds for a managed route.
-    setLlmConfig({});
-
-    const expected = CODE_DEFAULT_PROFILE_ENTRIES["latency-optimized"];
-    for (const callSite of [
-      "voiceFrontDoor",
-      "voiceProgressNarration",
-    ] as const) {
-      let seen: SendMessageOptions | undefined;
-      const wrapped = new RetryProvider(
-        makeProvider("openai", (options) => {
-          seen = options;
-        }),
-      );
-
-      await wrapped.sendMessage(DUMMY_MESSAGES, { config: { callSite } });
-
-      const config = seen?.config as Record<string, unknown>;
-      expect(config.model).toBe(expected.model as string);
-      expect(config.effort).toBe("none");
-    }
   });
 
   test("memory-v3 selection does not inherit high effort", async () => {
@@ -1451,39 +1252,6 @@ describe("RetryProvider — no callSite (pre-resolved config passes through)", (
     expect(config.max_tokens).toBe(1234);
     expect(config.model).not.toBe("MUST-NOT-LEAK");
     expect(config.model).not.toBe("ALSO-MUST-NOT-LEAK");
-  });
-
-  test("does not forward caller-supplied attribution headers without callSite", async () => {
-    setLlmConfig({
-      profiles: {
-        "leak-check": {
-          source: "user",
-          provider: "anthropic",
-          model: "MUST-NOT-LEAK",
-        },
-      },
-      activeProfile: "leak-check",
-    });
-
-    let seen: SendMessageOptions | undefined;
-    const wrapped = new RetryProvider(
-      makeProvider("anthropic", (options) => {
-        seen = options;
-      }),
-    );
-
-    await wrapped.sendMessage(DUMMY_MESSAGES, {
-      config: {
-        model: "explicit-model",
-        usageAttributionHeaders: {
-          "X-Vellum-LLM-Call-Site": "injected",
-        },
-      },
-    });
-
-    const config = seen?.config as Record<string, unknown>;
-    expect(config.model).toBe("explicit-model");
-    expect(config.usageAttributionHeaders).toBeUndefined();
   });
 });
 

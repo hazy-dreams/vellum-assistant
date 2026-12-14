@@ -1,16 +1,15 @@
 /**
  * Route definitions for inference provider connection CRUD.
  *
- * GET    /v1/inference/provider-connections          — list all connections (optional ?provider= filter)
- * GET    /v1/inference/provider-connections/:name    — single connection by name
- * POST   /v1/inference/provider-connections          — create a new connection
- * PATCH  /v1/inference/provider-connections/:name    — update auth/label (cannot rename or change provider; auth is locked to platform for managed connections)
- * DELETE /v1/inference/provider-connections/:name    — delete (rejects if profiles or call sites reference it; rejects outright for managed connections)
+ * GET    /v1/inference/provider-connections: list all connections (optional ?provider= filter)
+ * GET    /v1/inference/provider-connections/:name: single connection by name
+ * POST   /v1/inference/provider-connections: create a new connection
+ * PATCH  /v1/inference/provider-connections/:name: update auth/label (cannot rename or change provider)
+ * DELETE /v1/inference/provider-connections/:name: delete (rejects if profiles or call sites reference it)
  */
 
 import { z } from "zod";
 
-import { getEffectiveProfilesForProvider } from "../../config/default-profile-catalog.js";
 import {
   getDefaultProviderFromConfig,
   resolveDefaultConnectionName,
@@ -36,9 +35,7 @@ import {
   createConnection,
   deleteConnection,
   getConnection,
-  LEGACY_MANAGED_CONNECTION_NAMES,
   listConnections,
-  MANAGED_CONNECTION_NAMES,
   updateConnection,
 } from "../../providers/inference/connections.js";
 import {
@@ -46,10 +43,6 @@ import {
   testInferenceConnection,
 } from "../../providers/inference/endpoint-probe.js";
 import { PROVIDER_CATALOG } from "../../providers/model-catalog.js";
-import {
-  isVellumManagedConnection,
-  VELLUM_MANAGED_PROVIDER,
-} from "../../providers/vellum-model-routing.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { deleteSecureKeyAsync } from "../../security/secure-keys.js";
 import {
@@ -215,24 +208,11 @@ function deriveConnectionAuth(provider: string, credential: unknown): Auth {
 }
 
 /**
- * Platform auth and `provider: "vellum"` record the same fact (the managed
- * route) in two columns, and derivation always sets them together. Only an
- * explicit `auth` object can split them, producing a row dispatch bills to
- * the platform while every provider-keyed check reads it as BYOK, or the
- * reverse.
+ * Provider "chatgpt" and oauth_subscription auth record one fact and must
+ * pair; only an explicit `auth` object can split them.
  */
 function assertAuthMatchesProvider(provider: string, auth: Auth): void {
-  const managedAuth = auth.type === "platform";
-  const managedProvider = provider === VELLUM_MANAGED_PROVIDER;
-  if (managedAuth !== managedProvider) {
-    throw new BadRequestError(
-      managedAuth
-        ? `Auth type "platform" is only valid for provider "${VELLUM_MANAGED_PROVIDER}", not "${provider}". Vellum-managed routing is selected by the provider, so omit "auth" to derive it.`
-        : `Provider "${VELLUM_MANAGED_PROVIDER}" is always platform-authenticated; "${auth.type}" auth is not valid for it. Omit "auth" to derive it, or name a real provider for key-based auth.`,
-    );
-  }
-  // Same rule for the subscription identity: provider "chatgpt" and
-  // oauth_subscription auth record one fact and must pair, or a key-auth
+  // A key-auth
   // row under the identity would dispatch against the API while the user
   // believes they are on subscription billing.
   const subscriptionAuth = auth.type === "oauth_subscription";
@@ -268,7 +248,7 @@ function handleListConnections({ queryParams = {} }: RouteHandlerArgs) {
   const connections = listConnections(
     getDb(),
     provider ? { provider } : undefined,
-  ).filter((c) => !LEGACY_MANAGED_CONNECTION_NAMES.has(c.name));
+  );
   return { connections };
 }
 
@@ -332,7 +312,6 @@ const RESERVED_PROVIDER_IDENTITIES = new Set<string>([
     p.id.toLowerCase(),
     p.displayName.toLowerCase(),
   ]),
-  "vellum",
   "chatgpt",
   "chatgpt subscription",
 ]);
@@ -346,14 +325,6 @@ async function handleCreateConnection({ body = {} }: RouteHandlerArgs) {
     throw new BadRequestError("name must be a non-empty string");
   }
 
-  // Canonical names belong to boot seeding, which skips a name already taken
-  // by a user-owned row, leaving the install with no managed connection and a
-  // BYOK row that managed routing then ignores. Refuse the name up front.
-  if (MANAGED_CONNECTION_NAMES.has(name)) {
-    throw new BadRequestError(
-      `Connection name "${name}" is reserved for the Vellum-managed connection. Pick another name.`,
-    );
-  }
   // Provider ids and routing identities are labels in profile config, so an
   // entry under one of those names could never be referenced by name (the
   // label reads as the vendor), and a future catalog addition must never
@@ -600,24 +571,6 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
     throw new NotFoundError(`Connection "${name}" not found.`);
   }
 
-  // Managed connections are write-protected: `seedCanonicalConnections` would
-  // re-upsert them on the next daemon boot anyway, so a successful delete here
-  // produces a confusing delete → reappear loop. Reject outright. Mirrors
-  // `rejectManagedProfileDeletion` for managed profiles (which are similarly
-  // re-overlaid by `seed-inference-profiles.ts` on boot).
-  //
-  // Gated on the row, not the name: an install predating the reserved name can
-  // hold a user-owned row here, which boot seeding refuses to overwrite and
-  // managed routing ignores. That row must stay deletable, since deleting it
-  // is what lets boot seeding restore the real managed connection.
-  const claimsManagedName =
-    MANAGED_CONNECTION_NAMES.has(name) && !isVellumManagedConnection(existing);
-  if (MANAGED_CONNECTION_NAMES.has(name) && !claimsManagedName) {
-    throw new BadRequestError(
-      `Cannot delete managed connection "${name}". This is a Vellum-managed connection that is re-seeded on every startup.`,
-    );
-  }
-
   const config = getConfigReadOnly();
 
   // llm.defaultProvider: guards both the resolved connection name (explicit
@@ -627,15 +580,9 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
   // default as an explainable error; this guard keeps UI deletes from
   // orphaning it silently. The last-connection fallback only applies to
   // convention resolution: an explicit `connectionName` pins exactly one row
-  // (protected above), so unrelated same-provider rows stay deletable. Legacy
-  // managed rows are excluded from the count for the same reason the list
-  // route hides them — they aren't user-manageable connections.
+  // (protected above), so unrelated same-provider rows stay deletable.
   const dp = getDefaultProviderFromConfig(config);
-  // A `vellum` default resolves to the canonical name, so this guard would
-  // otherwise block deleting a row that merely claims that name. Deleting it
-  // does not orphan the default: boot seeding writes the real managed
-  // connection under the same name on the next restart.
-  if (dp && !claimsManagedName) {
+  if (dp) {
     if (name === resolveDefaultConnectionName(dp)) {
       throw new ConflictError(
         `Connection "${name}" is referenced by llm.defaultProvider. Update llm.defaultProvider before deleting.`,
@@ -645,9 +592,7 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
     if (
       !dp.connectionName &&
       existing.provider === dp.provider &&
-      listConnections(getDb(), { provider: dp.provider }).filter(
-        (c) => !LEGACY_MANAGED_CONNECTION_NAMES.has(c.name),
-      ).length === 1
+      listConnections(getDb(), { provider: dp.provider }).length === 1
     ) {
       throw new ConflictError(
         `Connection "${name}" is the only connection for provider "${dp.provider}", which llm.defaultProvider depends on. Update llm.defaultProvider or add another connection for provider "${dp.provider}" before deleting.`,
@@ -663,13 +608,12 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
   // the defaults can stamp is also caught by the `llm.defaultProvider` guard
   // above; this keeps the scan a faithful backstop rather than one that
   // silently skips the defaults.
-  const profiles = getEffectiveProfilesForProvider(config.llm?.profiles, dp);
+  const profiles = config.llm?.profiles ?? {};
   // A binding lives in `provider` (the entry name) under the entries model,
   // or in the legacy `provider_connection` field; both count, or deleting a
   // bound entry would dangle the profile behind selection's silent healing.
   // Provider values count only for non-vendor names: a profile saying
-  // "vellum" references the routing identity, never a row that happens to
-  // claim that name, and the claiming-row delete is the recovery path.
+  // "chatgpt" references the routing identity, never a row of that name.
   const nameIsEntryName = !VALID_CONNECTION_PROVIDERS.includes(name);
   const referencingProfiles = Object.entries(profiles)
     .filter(([, p]) => {
@@ -777,7 +721,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Create a provider connection",
     description:
-      "Create a new named provider connection. When auth is omitted it is derived from the provider (keyless providers get none, vellum gets platform, everything else needs credential for api_key auth). An explicit auth object must agree with the provider; platform auth belongs to vellum and only to vellum. Fails with 409 if a connection with this name already exists.",
+      "Create a new named provider connection. When auth is omitted it is derived from the provider (keyless providers get none, everything else needs credential for api_key auth). An explicit auth object must agree with the provider. Fails with 409 if a connection with this name already exists.",
     tags: ["inference"],
     requestBody: z.object({
       name: z.string().min(1),
@@ -806,7 +750,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Update a provider connection",
     description:
-      "Update an existing connection. Cannot rename or change the provider. Omitting auth keeps the stored auth; passing credential alone rotates the key via provider-derived api_key auth. An explicit auth object must agree with the connection's provider; platform auth belongs to vellum and only to vellum. For the Vellum-managed connection (vellum) the auth is locked to platform; label remains editable.",
+      "Update an existing connection. Cannot rename or change the provider. Omitting auth keeps the stored auth; passing credential alone rotates the key via provider-derived api_key auth. An explicit auth object must agree with the connection's provider.",
     tags: ["inference"],
     pathParams: [{ name: "name", description: "Connection name" }],
     requestBody: z.object({
@@ -819,8 +763,7 @@ export const ROUTES: RouteDefinition[] = [
     responseBody: savedConnectionResponseSchema,
     additionalResponses: {
       "400": {
-        description:
-          "Invalid auth schema, or attempt to change auth on a managed connection",
+        description: "Invalid auth schema",
       },
       "404": { description: "Connection not found" },
     },
@@ -836,15 +779,11 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Delete a provider connection",
     description:
-      "Delete a provider connection. Fails with 400 for the Vellum-managed connection (vellum) which is re-seeded on boot. Fails with 409 if any profile or call-site references the connection.",
+      "Delete a provider connection. Fails with 409 if any profile or call-site references the connection.",
     tags: ["inference"],
     pathParams: [{ name: "name", description: "Connection name" }],
     responseBody: z.object({ ok: z.literal(true) }),
     additionalResponses: {
-      "400": {
-        description:
-          "Connection is a Vellum-managed connection and cannot be deleted",
-      },
       "404": { description: "Connection not found" },
       "409": {
         description: "Connection is referenced by profile(s) or call site(s)",

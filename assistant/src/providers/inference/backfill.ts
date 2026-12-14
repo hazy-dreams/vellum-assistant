@@ -17,14 +17,12 @@
  * default profile and on any legacy bare-`provider` callsite override.
  */
 
-import { MANAGED_PROFILE_NAMES } from "../../config/default-profile-catalog.js";
 import { loadRawConfig, saveRawConfig } from "../../config/loader.js";
 import type { DrizzleDb } from "../../persistence/db-connection.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getLogger } from "../../util/logger.js";
 import { isConnectionCompatibleWithModel } from "../connection-model-compat.js";
 import { PROVIDER_CATALOG } from "../model-catalog.js";
-import { MANAGED_ROUTABLE_PROVIDERS } from "../vellum-model-routing.js";
 import {
   PROVIDERS_REQUIRING_BASE_URL_AND_MODELS,
   ROUTING_IDENTITY_PROVIDERS,
@@ -33,31 +31,25 @@ import {
   createConnection,
   getConnection,
   listConnections,
-  seedCanonicalConnections,
-  VELLUM_MANAGED_CONNECTION_NAME,
 } from "./connections.js";
 
 const log = getLogger("provider-connections-backfill");
 
 /**
- * Seed canonical provider_connections and backfill any legacy config locations
- * that pre-date the connection field.
+ * Backfill any legacy config locations that pre-date the connection field.
  *
- * Runs on every daemon boot — both halves are idempotent and cheap
- * (O(profiles + callSites), typically ≤20 entries total). Designed to:
- *   - propagate new canonical connections as they're added in future versions
- *   - self-heal manual config.json edits that drop the connection field
+ * Runs on every daemon boot; idempotent and cheap (O(profiles + callSites),
+ * typically ≤20 entries total). Self-heals manual config.json edits that drop
+ * the connection field.
  *
  * Steps:
- *   1. Upsert canonical connections.
- *   2. Walk `llm.default`, `llm.profiles.*`, `llm.callSites.*` in config.json.
- *   3. For each entry without `provider_connection`, derive one from the
- *      entry's `provider` field + the global inference mode and write it back.
- *   4. Save config.json if any entry was updated.
+ *   1. Walk `llm.default`, `llm.profiles.*`, `llm.callSites.*` in config.json.
+ *   2. For each entry without `provider_connection`, derive one from the
+ *      entry's `provider` field and write it back.
+ *   3. Save config.json if any entry was updated.
  */
 export function runProviderConnectionsBackfill(db: DrizzleDb): void {
   try {
-    seedCanonicalConnections(db);
     backfillConfigProfiles(db);
   } catch (err) {
     log.error(
@@ -74,18 +66,12 @@ function backfillConfigProfiles(db: DrizzleDb): void {
     return;
   }
 
-  const isPlatform =
-    process.env.IS_PLATFORM === "true" || process.env.IS_PLATFORM === "1";
-  const globalMode = isPlatform ? "managed" : "your-own";
-
   let changed = false;
 
   // 1. The default profile — every dispatch path's terminal fallback.
   const defaultProfile = llm.default as Record<string, unknown> | undefined;
   if (defaultProfile && typeof defaultProfile === "object") {
-    if (
-      ensureProviderConnection(defaultProfile, "<llm.default>", db, globalMode)
-    ) {
+    if (ensureProviderConnection(defaultProfile, "<llm.default>", db)) {
       llm.default = defaultProfile;
       changed = true;
     }
@@ -99,7 +85,7 @@ function backfillConfigProfiles(db: DrizzleDb): void {
       if (!profile || typeof profile !== "object") {
         continue;
       }
-      if (ensureProviderConnection(profile, profileName, db, globalMode)) {
+      if (ensureProviderConnection(profile, profileName, db)) {
         profiles[profileName] = profile;
         changed = true;
       }
@@ -130,7 +116,6 @@ function backfillConfigProfiles(db: DrizzleDb): void {
           callSite,
           `<llm.callSites.${callSiteName}>`,
           db,
-          globalMode,
         )
       ) {
         callSites[callSiteName] = callSite;
@@ -153,7 +138,7 @@ function backfillConfigProfiles(db: DrizzleDb): void {
  * Ensure a profile-shaped config object has `provider_connection` set.
  *
  * Mutates `entry` in place when it has `provider` but no `provider_connection`,
- * deriving the canonical connection name from the global auth mode. If a
+ * preferring an existing compatible connection for its provider. If a
  * `*-personal` connection is needed and doesn't yet exist in the DB, this
  * also creates it (lazy bootstrap of user-mode credential rows).
  *
@@ -163,7 +148,6 @@ function ensureProviderConnection(
   entry: Record<string, unknown>,
   entryLabel: string,
   db: DrizzleDb,
-  globalMode: string,
 ): boolean {
   // Treat empty/whitespace strings the same as missing — `resolveDefaultProvider`
   // (and friends) use a falsy check on the field, so a manually cleared
@@ -189,8 +173,8 @@ function ensureProviderConnection(
   }
 
   // Routing identities carry their target in the provider value itself —
-  // dispatch resolves the row per-request (vellum via the model's managed
-  // upstream, chatgpt via the subscription row). Stamping a provider-keyed
+  // dispatch resolves the row per-request (chatgpt via the subscription
+  // row). Stamping a provider-keyed
   // row here would misroute them.
   if (ROUTING_IDENTITY_PROVIDERS.has(provider)) {
     return false;
@@ -198,46 +182,17 @@ function ensureProviderConnection(
 
   let connectionName: string;
 
-  // For user-owned entries, an existing connection for the entry's provider
-  // wins over the mode-derived default. Only user-brought connections can
-  // match — the canonical `vellum` row carries the `vellum` sentinel
-  // provider, never a concrete upstream. Without this, the managed branch
-  // would silently switch a connection-less BYOK-intent profile onto the
-  // billed managed connection, and the your-own branch would create a
-  // parallel `-personal` row (pointing at an empty credential slot) when a
-  // custom-named connection already exists.
-  //
-  // Managed-owned entries are excluded: a managed preset must stay on the
-  // platform-managed route, not start dispatching against a key the user
-  // brought for their own profiles. Managed-owned means `source: "managed"`
-  // or a canonical managed name without an explicit `source: "user"` —
-  // legacy seeders wrote canonical entries source-less, and only an explicit
-  // user source marks a shadow the user took ownership of (mirrors
-  // workspace migration 109). `entryLabel` is the profile name for the
-  // `llm.profiles.*` walk; the other walks pass bracketed labels that never
-  // collide with canonical names.
-  const isManagedOwned =
-    entry.source === "managed" ||
-    (entry.source !== "user" && MANAGED_PROFILE_NAMES.has(entryLabel));
+  // An existing connection for the entry's provider wins, so a profile never
+  // gets a parallel `-personal` row (pointing at an empty credential slot)
+  // when a custom-named connection already exists.
   const entryModel = typeof entry.model === "string" ? entry.model : undefined;
-  const existingForProvider = isManagedOwned
-    ? undefined
-    : listConnections(db, { provider }).find((c) =>
-        isConnectionCompatibleWithModel(c, entryModel),
-      );
+  const existingForProvider = listConnections(db, { provider }).find((c) =>
+    isConnectionCompatibleWithModel(c, entryModel),
+  );
   if (existingForProvider) {
     connectionName = existingForProvider.name;
-  } else if (
-    globalMode === "managed" &&
-    MANAGED_ROUTABLE_PROVIDERS.has(provider)
-  ) {
-    // All managed-routable providers share the single provider-agnostic
-    // `vellum` connection; the upstream is recovered per-request from the
-    // profile's `provider` field.
-    connectionName = VELLUM_MANAGED_CONNECTION_NAME;
   } else {
-    // "your-own" path (or provider not managed-supported): ensure a
-    // personal connection exists. Keyless providers get
+    // Ensure a personal connection exists. Keyless providers get
     // `auth: { type: "none" }`; other providers get an api_key
     // pointing at the conventional credential slot.
     connectionName = `${provider}-personal`;

@@ -44,7 +44,6 @@ import {
   estimateTextTokens,
 } from "../../../../../context/token-estimator.js";
 import { OpenRouterProvider } from "../../../../../providers/openrouter/client.js";
-import { ProviderError } from "../../../../../util/errors.js";
 import { stripOrphanedSurrogates } from "../../../../../util/unicode.js";
 import { sectionHeadLine } from "../sections.js";
 import type { MemoryRoutingTurn, Section } from "../types.js";
@@ -534,38 +533,6 @@ describe("selectPool — infrastructure failures throw", () => {
     expect(failure.pool).toEqual({ stable: [], finder: [] });
     expect(failure.turn?.currentMessage).toBe("anything");
     expect(failure.turn?.recentContext).toBe("");
-  });
-
-  test("managed provider 402 attaches a non-terminal credits notice", async () => {
-    providerStub = {
-      name: "managed",
-      sendMessage: async (messages, options) => {
-        providerCalls.push({ messages, options });
-        throw new ProviderError(
-          "Together AI API error (402): 402 status code (no body)",
-          "managed",
-          402,
-        );
-      },
-    };
-    let caught: unknown;
-    try {
-      await selectPool(makePool(), makeTurn("x"));
-    } catch (err) {
-      caught = err;
-    }
-
-    expect(caught).toBeInstanceOf(MemoryV3RetrievalUnavailableError);
-    const notice = (
-      caught as InstanceType<typeof MemoryV3RetrievalUnavailableError>
-    ).conversationNotice;
-    expect(notice).toEqual({
-      source: "memory_v3",
-      code: "PROVIDER_BILLING",
-      userMessage:
-        "You're out of credits. Add credits in Settings → Billing to continue.",
-      errorCategory: "credits_exhausted",
-    });
   });
 
   test("provider throw redacts sensitive message details in diagnostics", async () => {

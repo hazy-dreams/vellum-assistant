@@ -17,7 +17,6 @@
  */
 
 import { getDb } from "../../persistence/db-connection.js";
-import { credentialKey } from "../../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../../security/secure-keys.js";
 import {
   describeSubscriptionModelIncompatibility,
@@ -28,17 +27,10 @@ import {
   resolveEntryConnectionName,
 } from "../connection-resolution.js";
 import { PROVIDER_CATALOG } from "../model-catalog.js";
-import { resolveManagedProxyContext } from "../platform-proxy/context.js";
 import {
   ConnectionResolutionError,
   resolveRoutingIdentity,
 } from "../routing-identity.js";
-import {
-  isVellumManagedConnection,
-  MANAGED_ROUTABLE_PROVIDERS,
-  VELLUM_MANAGED_CONNECTION_NAME,
-  VELLUM_MANAGED_PROVIDER,
-} from "../vellum-model-routing.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "./auth.js";
 import { getConnection, listConnections } from "./connections.js";
 
@@ -54,7 +46,6 @@ export const CONNECTION_AVAILABILITY_STATUSES = [
   "missing_credential",
   "provider_mismatch",
   "unsupported_auth",
-  "vellum_unauthenticated",
   "unknown",
 ] as const;
 
@@ -70,52 +61,6 @@ export interface ConnectionAvailability {
 const SETTINGS_HINT = "in Settings → Models & Services";
 
 /**
- * Availability of the Vellum-managed platform proxy: signed in and reachable.
- */
-export async function vellumConnectionAvailability(): Promise<ConnectionAvailability> {
-  const ctx = await resolveManagedProxyContext();
-  if (ctx.enabled) {
-    return { status: "ok" };
-  }
-  if (!ctx.platformBaseUrl) {
-    return {
-      status: "vellum_unauthenticated",
-      message: "Not signed in to Vellum — the platform URL is not configured.",
-    };
-  }
-  // The context collapses an unreachable credential read into "no key";
-  // re-read reachability-aware so a CES outage isn't reported as logged out.
-  const key = await getSecureKeyResultAsync(
-    credentialKey("vellum", "assistant_api_key"),
-  );
-  if (key.value != null) {
-    return { status: "ok" };
-  }
-  if (key.unreachable) {
-    return {
-      status: "unknown",
-      message:
-        "The credential store is unreachable, so Vellum sign-in could not be verified. Try again shortly.",
-    };
-  }
-  return {
-    status: "vellum_unauthenticated",
-    message:
-      "Not signed in to Vellum — no assistant API key is stored. Log in to use Vellum-managed inference.",
-  };
-}
-
-function vellumManagedMismatch(
-  resolvedConnectionName: string,
-  provider: string,
-): ConnectionAvailability {
-  return {
-    status: "provider_mismatch",
-    message: `Connection "${resolvedConnectionName}" is the Vellum-managed connection, which cannot serve provider "${provider}". Pick a connection for "${provider}" ${SETTINGS_HINT}.`,
-  };
-}
-
-/**
  * Compute the availability of `resolvedConnectionName` when used to serve
  * `provider`. Mirrors the dispatch-time resolution checks
  * (`tryResolveProviderForConnectionName` / `resolveAuth`) so a status of `ok`
@@ -125,10 +70,6 @@ export async function computeConnectionAvailability(
   provider: string,
   resolvedConnectionName: string,
 ): Promise<ConnectionAvailability> {
-  // Every path loads the row — even the canonical `vellum` name. Boot seeding
-  // (`seedCanonicalConnections`) deliberately leaves a user-owned connection
-  // that claims that name in place, and dispatch reads whatever row is
-  // stored, so availability must judge the actual row, not the name.
   let connection;
   try {
     connection = getConnection(getDb(), resolvedConnectionName);
@@ -145,26 +86,6 @@ export async function computeConnectionAvailability(
     };
   }
 
-  // Mirror the dispatch-time provider check (`tryResolveProviderForConnectionName`):
-  // the provider-agnostic Vellum-managed connection routes managed-routable
-  // providers via platform auth; any other provider mismatch fails there, so
-  // usable credentials must not read as ok.
-  if (isVellumManagedConnection(connection)) {
-    if (
-      provider === VELLUM_MANAGED_PROVIDER ||
-      MANAGED_ROUTABLE_PROVIDERS.has(provider)
-    ) {
-      return vellumConnectionAvailability();
-    }
-    return vellumManagedMismatch(resolvedConnectionName, provider);
-  }
-  // Everything routed through the canonical name dispatches on platform auth,
-  // never on a claiming row's credentials, so the platform's own status is the
-  // answer. Scoped to that name: a managed default explicitly pinned to some
-  // other row is a real misconfiguration and still reads as a mismatch below.
-  if (resolvedConnectionName === VELLUM_MANAGED_CONNECTION_NAME) {
-    return vellumConnectionAvailability();
-  }
   // The ChatGPT-subscription row stores the "chatgpt" identity while its
   // upstream is openai; the credential switch below is the right check for
   // it (the subscription token is its credential).
@@ -227,17 +148,6 @@ export async function computeConnectionAvailability(
         message: `Connection "${resolvedConnectionName}" has no ${noun} stored. Add one ${SETTINGS_HINT}.`,
       };
     }
-    case "platform":
-      // The managed proxy only serves managed-routable upstreams
-      // (`resolveAuth` → `buildManagedBaseUrl` has no proxy path for the
-      // rest), so platform auth on e.g. openrouter can never dispatch.
-      if (MANAGED_ROUTABLE_PROVIDERS.has(provider)) {
-        return vellumConnectionAvailability();
-      }
-      return {
-        status: "unsupported_auth",
-        message: `Connection "${resolvedConnectionName}" uses Vellum platform auth, which cannot serve provider "${provider}". Add an API-key connection for "${provider}" ${SETTINGS_HINT}.`,
-      };
     case "none": {
       // Keyless providers (catalog setupMode "keyless", e.g. ollama) and
       // openai-compatible endpoints (dual-mode: local servers are keyless)
@@ -275,7 +185,6 @@ const UNAVAILABLE_STATUSES: ReadonlySet<ConnectionAvailabilityStatus> = new Set(
     "missing_credential",
     "provider_mismatch",
     "unsupported_auth",
-    "vellum_unauthenticated",
   ],
 );
 
@@ -290,7 +199,7 @@ export function isUnavailable(
  * Availability of a whole effective profile entry, judged the way dispatch
  * judges it:
  *
- *   - routing identities (`vellum`, `chatgpt`) resolve to their canonical row
+ *   - routing identities (`chatgpt`) resolve to their canonical row
  *     and derived upstream;
  *   - a pinned `provider_connection` is judged directly;
  *   - a provider with no pinned connection is judged against the connection
@@ -360,7 +269,7 @@ export async function computeProfileAvailability(
   const entryName = resolveEntryConnectionName(provider);
   const entryKind =
     entryName !== null
-      ? (connectionProviderKind(entryName, model) ?? provider)
+      ? (connectionProviderKind(entryName) ?? provider)
       : provider;
 
   const pinned = entry.provider_connection;

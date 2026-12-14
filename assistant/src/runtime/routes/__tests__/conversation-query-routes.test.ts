@@ -31,14 +31,6 @@ function seedRawConfig(): void {
   utimesSync(path, stamp, stamp);
 }
 
-/** Read a persisted profile entry back from the real workspace config file. */
-function persistedProfile(name: string): Record<string, unknown> {
-  const llm = loadRawConfig().llm as
-    | { profiles?: Record<string, Record<string, unknown>> }
-    | undefined;
-  return llm?.profiles?.[name] ?? {};
-}
-
 mock.module("../../../providers/registry.js", () => ({
   initializeProviders: async () => {
     initializeProvidersCalls += 1;
@@ -52,7 +44,6 @@ mock.module("../../../persistence/embeddings/embedding-backend.js", () => ({
 }));
 
 import type { AssistantEventEnvelope } from "../../../api/index.js";
-import { BACKUP_PROFILE_KEYS } from "../../../config/default-profile-names.js";
 import {
   getConfig,
   invalidateConfigCache,
@@ -847,49 +838,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
     seedRawConfig();
   });
 
-  describe("fallbackProfile write protection", () => {
-    beforeEach(() => {
-      const llm = rawConfigFixture.llm as {
-        profiles: Record<string, Record<string, unknown>>;
-      };
-      llm.profiles.backup = {
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-      };
-      seedRawConfig();
-    });
-
-    test("rejects a custom fallbackProfile without writing", async () => {
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "custom" },
-          body: {
-            provider: "anthropic",
-            model: "claude-sonnet-4-6",
-            fallbackProfile: "backup",
-          },
-        }),
-      ).rejects.toThrow(/Automatic fallbacks are code-owned/);
-      expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-      expect(initializeProvidersCalls).toBe(0);
-    });
-
-    test("rejects a custom pointer at a managed backup name", async () => {
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "custom" },
-          body: {
-            provider: "anthropic",
-            model: "claude-sonnet-4-6",
-            fallbackProfile: "balanced-backup",
-          },
-        }),
-      ).rejects.toThrow(/Automatic fallbacks are code-owned/);
-      expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-      expect(initializeProvidersCalls).toBe(0);
-    });
-  });
-
   test("owns contextWindow maxInputTokens while preserving non-UI profile leaves", async () => {
     const result = await replaceProfileRoute.handler({
       pathParams: { name: "custom" },
@@ -982,78 +930,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
     expect(savedProfile.provider_connection).toBe("personal-openai");
   });
 
-  test("auto-derives provider_connection when omitted from body (Any active)", async () => {
-    // Start from a clean connection slate — provider_connections persists
-    // across tests in this file, so a leaked openai-personal would otherwise
-    // win the derivation.
-    getDb().delete(providerConnections).run();
-    // The single Vellum-managed connection serves managed-routable providers.
-    createConnection(getDb(), {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-    // Seed an existing binding so the test starts from a non-empty state.
-    (
-      rawConfigFixture.llm as {
-        profiles: { custom: Record<string, unknown> };
-      }
-    ).profiles.custom.provider_connection = "stale-openai";
-    seedRawConfig();
-
-    const result = await replaceProfileRoute.handler({
-      pathParams: { name: "custom" },
-      body: {
-        provider: "openai",
-        model: "gpt-5.5",
-        // provider_connection deliberately omitted — the UI cleared the
-        // picker back to "Any active". The route auto-derives an active
-        // connection for the provider to prevent stale inheritance during
-        // config deep-merge.
-      },
-    });
-
-    expect(result).toEqual({ ok: true });
-    const savedProfile = (
-      loadRawConfig().llm as {
-        profiles: Record<string, Record<string, unknown>>;
-      }
-    ).profiles.custom;
-
-    // No personal openai connection exists, so the route auto-derives the
-    // single Vellum-managed connection for this managed-routable provider.
-    expect(savedProfile.provider_connection).toBe("vellum");
-  });
-
-  test("Any active derivation skips orphaned legacy *-managed rows", async () => {
-    getDb().delete(providerConnections).run();
-    // Upgraded workspaces may still carry a legacy openai-managed row (hidden
-    // from the list route, deleted by a follow-up migration). It must not be
-    // auto-picked — the derivation should bind to `vellum` instead.
-    createConnection(getDb(), {
-      name: "openai-managed",
-      provider: "openai",
-      auth: { type: "platform" },
-    });
-    createConnection(getDb(), {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-
-    await replaceProfileRoute.handler({
-      pathParams: { name: "custom" },
-      body: { provider: "openai", model: "gpt-5.5" },
-    });
-
-    const savedProfile = (
-      loadRawConfig().llm as {
-        profiles: Record<string, Record<string, unknown>>;
-      }
-    ).profiles.custom;
-    expect(savedProfile.provider_connection).toBe("vellum");
-  });
-
   test("auto-derives provider_connection for BYOK provider (Any active)", async () => {
     // Seed a fireworks connection in the DB.
     createConnection(getDb(), {
@@ -1136,119 +1012,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
     expect(conn!.provider).toBe("minimax");
   });
 
-  describe("managed profile guard", () => {
-    beforeEach(() => {
-      // Seed two managed-source profiles alongside the existing custom one.
-      // Every managed profile name (including the flag-gated os-beta) is
-      // invariant while its entry is managed-source: fully read-only except
-      // the disabled → active status transition.
-      const profiles = (
-        rawConfigFixture.llm as { profiles: Record<string, unknown> }
-      ).profiles;
-      profiles["balanced"] = {
-        source: "managed",
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-        label: "Balanced",
-        status: "active",
-      };
-      profiles["os-beta"] = {
-        source: "managed",
-        provider: "together",
-        model: "zai-org/GLM-5.2",
-        label: "OS Beta",
-        status: "active",
-      };
-      seedRawConfig();
-    });
-
-    test("rejects label edit on managed os-beta profile (invariant)", async () => {
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "os-beta" },
-          body: { label: "My OS Beta" },
-        }),
-      ).rejects.toThrow(
-        /Cannot edit managed profile "os-beta" fields \[label\]/,
-      );
-      // Guard rejects before any write — the seed label is untouched.
-      expect(persistedProfile("os-beta").label).toBe("OS Beta");
-    });
-
-    test("rejects disable on managed os-beta profile (invariant)", async () => {
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "os-beta" },
-          body: { status: "disabled" },
-        }),
-      ).rejects.toThrow(
-        'Cannot edit managed profile "os-beta". Managed profiles are read-only',
-      );
-      // Guard rejects before any write — the seed status is untouched.
-      expect(persistedProfile("os-beta").status).toBe("active");
-    });
-
-    test("re-enables a disabled managed os-beta profile, preserving seed fields", async () => {
-      (
-        rawConfigFixture.llm as {
-          profiles: Record<string, Record<string, unknown>>;
-        }
-      ).profiles["os-beta"]!.status = "disabled";
-      seedRawConfig();
-
-      const result = await replaceProfileRoute.handler({
-        pathParams: { name: "os-beta" },
-        body: { status: "active" },
-      });
-
-      expect(result).toEqual({ ok: true });
-      const savedProfile = (
-        loadRawConfig().llm as {
-          profiles: Record<string, Record<string, unknown>>;
-        }
-      ).profiles["os-beta"]!;
-
-      expect(savedProfile.status).toBe("active");
-      // Seed fields preserved.
-      expect(savedProfile.provider).toBe("together");
-      expect(savedProfile.model).toBe("zai-org/GLM-5.2");
-      expect(savedProfile.source).toBe("managed");
-    });
-
-    // The full commit-time rejection matrix for invariant managed profiles
-    // lives in src/__tests__/managed-profile-guard.test.ts.
-
-    test("rejects provider edit on managed profile with disallowed-keys error", async () => {
-      // The handler is `async`, so synchronous BadRequest throws still
-      // surface as a rejected promise; assert via `.rejects.toThrow`.
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "balanced" },
-          body: { provider: "openai", model: "gpt-5" },
-        }),
-      ).rejects.toThrow(
-        /Cannot edit managed profile "balanced" fields \[provider, model\]/,
-      );
-    });
-
-    test("rejects mixed-field bodies without partially applying anything", async () => {
-      // Neither label nor maxTokens is writable on a managed profile — the
-      // reject must fire before any write, so the saver is never invoked.
-      await expect(
-        replaceProfileRoute.handler({
-          pathParams: { name: "balanced" },
-          body: { label: "Try", maxTokens: 999 },
-        }),
-      ).rejects.toThrow(
-        /Cannot edit managed profile "balanced" fields \[maxTokens, label\]/,
-      );
-      // Reject path skips commitConfigWrite entirely — no provider reinit
-      // or cache invalidation should fire on a guard rejection.
-      expect(initializeProvidersCalls).toBe(0);
-      expect(clearEmbeddingBackendCacheCalls).toBe(0);
-    });
-  });
-
   describe("commitConfigWrite side effects", () => {
     test("re-enabling a disabled default profile triggers provider reinit + cache invalidation", async () => {
       // Seed a hatch-disabled default profile that the user re-enables — the
@@ -1293,48 +1056,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
       expect(initializeProvidersCalls).toBe(1);
       expect(clearEmbeddingBackendCacheCalls).toBe(1);
     });
-  });
-});
-
-describe("PATCH /v1/config fallbackProfile write protection", () => {
-  const patchRoute = ROUTES.find((r) => r.operationId === "config_patch")!;
-
-  beforeEach(() => {
-    initializeProvidersCalls = 0;
-    clearEmbeddingBackendCacheCalls = 0;
-    rawConfigFixture = {
-      llm: {
-        profiles: {
-          custom: { provider: "anthropic", model: "claude-sonnet-4-6" },
-          backup: { provider: "anthropic", model: "claude-sonnet-4-6" },
-        },
-      },
-    };
-    seedRawConfig();
-  });
-
-  test("rejects a custom fallbackProfile without writing", async () => {
-    await expect(
-      patchRoute.handler({
-        body: { llm: { profiles: { custom: { fallbackProfile: "backup" } } } },
-      }),
-    ).rejects.toThrow(/Automatic fallbacks are code-owned/);
-    expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-    expect(initializeProvidersCalls).toBe(0);
-  });
-
-  test("rejects a custom pointer at a managed backup name", async () => {
-    await expect(
-      patchRoute.handler({
-        body: {
-          llm: {
-            profiles: { custom: { fallbackProfile: "balanced-backup" } },
-          },
-        },
-      }),
-    ).rejects.toThrow(/Automatic fallbacks are code-owned/);
-    expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-    expect(initializeProvidersCalls).toBe(0);
   });
 });
 
@@ -1463,30 +1184,13 @@ describe("custom profile write normalization (complete overrides)", () => {
     expect(saved.provider).toBe("anthropic");
   });
 
-  test("a bogus managed source on a non-catalog name is normalized and completed", async () => {
-    await replaceProfileRoute.handler({
-      pathParams: { name: "mine" },
-      body: { source: "managed", model: "claude-haiku-4-5-20251001" },
-    });
-    const saved = savedProfiles().mine;
-    expect(saved.source).toBe("user");
-    expect(saved.provider).toBe("anthropic");
-    expect(saved.maxTokens).toBe(12345);
-  });
-
-  test("a managed status re-enable stays a thin stub", async () => {
-    (
-      rawConfigFixture.llm as { profiles: Record<string, unknown> }
-    ).profiles.balanced = { source: "managed", status: "disabled" };
-    seedRawConfig();
-    await replaceProfileRoute.handler({
-      pathParams: { name: "balanced" },
-      body: { status: null },
-    });
-    expect(savedProfiles().balanced).toEqual({ source: "managed" });
-  });
-
   test("a mix profile write is not completed", async () => {
+    rawConfigFixture = structuredClone(rawConfigFixture);
+    (rawConfigFixture.llm as { profiles: Record<string, unknown> }).profiles = {
+      balanced: { source: "user", provider: "anthropic", model: "a" },
+      "cost-optimized": { source: "user", provider: "anthropic", model: "b" },
+    };
+    seedRawConfig();
     await replaceProfileRoute.handler({
       pathParams: { name: "ab" },
       body: {
@@ -1721,101 +1425,6 @@ describe("sparse services.stt patch provider seeding", () => {
     const stt = savedServices().stt!;
     expect(stt.provider).toBe("xai");
     expect(stt.language).toBe("hi");
-  });
-});
-
-describe("config invariant flag enrichment", () => {
-  const configGetRoute = ROUTES.find((r) => r.operationId === "config_get")!;
-  const configPatchRoute = ROUTES.find(
-    (r) => r.operationId === "config_patch",
-  )!;
-
-  type WireProfiles = Record<string, Record<string, unknown>>;
-
-  function wireProfiles(body: unknown): WireProfiles {
-    return (body as { llm: { profiles: WireProfiles } }).llm.profiles;
-  }
-
-  beforeEach(() => {
-    rawConfigFixture = {
-      llm: {
-        profiles: {
-          balanced: {
-            source: "managed",
-            provider: "fireworks",
-            model: "accounts/fireworks/models/glm-5p2",
-            label: "Balanced",
-            status: "active",
-          },
-          "os-beta": {
-            source: "managed",
-            provider: "together",
-            model: "zai-org/GLM-5.2",
-            label: "OS Beta",
-            status: "active",
-          },
-          // A user-owned profile sharing a managed name: no invariant flag —
-          // the stamp is gated on `source: "managed"` to match the guard.
-          "cost-optimized": {
-            source: "user",
-            provider: "anthropic",
-            model: "claude-haiku-4-5",
-          },
-          custom: {
-            provider: "anthropic",
-            model: "claude-sonnet-4-6",
-          },
-        },
-      },
-    };
-    seedRawConfig();
-  });
-
-  test("GET /v1/config marks managed-source profiles invariant (incl. os-beta), not user-owned ones", async () => {
-    const body = await configGetRoute.handler({});
-    const profiles = wireProfiles(body);
-
-    expect(profiles.balanced!.invariant).toBe(true);
-    expect(profiles["os-beta"]!.invariant).toBe(true);
-    expect(profiles["cost-optimized"]!).not.toHaveProperty("invariant");
-    expect(profiles.custom!).not.toHaveProperty("invariant");
-  });
-
-  test("every managed default is invariant on the wire, Fast included", async () => {
-    // The clients drive their read-only lock off this flag, so a default that
-    // resolves from the catalog with no workspace stub must still carry it.
-    const body = await configGetRoute.handler({});
-    const profiles = wireProfiles(body);
-
-    for (const name of ["balanced", "quality-optimized", "latency-optimized"]) {
-      expect(profiles[name]!.invariant).toBe(true);
-    }
-  });
-
-  test("GET /v1/config hides managed backups from the picker catalog", async () => {
-    const body = await configGetRoute.handler({});
-    const profiles = wireProfiles(body);
-
-    for (const name of BACKUP_PROFILE_KEYS) {
-      expect(profiles).not.toHaveProperty(name);
-    }
-    expect(profiles.balanced).toBeDefined();
-  });
-
-  test("PATCH /v1/config stamps the flag on the response but never persists it", async () => {
-    const body = await configPatchRoute.handler({
-      body: { memory: { enabled: true } },
-    });
-    const profiles = wireProfiles(body);
-    expect(profiles.balanced!.invariant).toBe(true);
-
-    const savedProfiles = (
-      loadRawConfig().llm as { profiles: WireProfiles } | undefined
-    )?.profiles;
-    expect(savedProfiles).toBeDefined();
-    for (const profile of Object.values(savedProfiles!)) {
-      expect(profile).not.toHaveProperty("invariant");
-    }
   });
 });
 

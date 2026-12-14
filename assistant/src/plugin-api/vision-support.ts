@@ -21,7 +21,6 @@
  * over silently shipping a raw image to a provider that may reject it.
  */
 
-import { resolveDefaultProfileForProvider } from "../config/default-profile-catalog.js";
 import {
   catalogEntryFor,
   type InputModalities,
@@ -130,12 +129,7 @@ function modelVision(model: string): boolean | undefined {
  */
 function profileVision(profileKey: string): boolean | undefined {
   const { llm } = getConfig();
-  const defaultProvider = llm.defaultProvider ?? null;
-  const entry = resolveDefaultProfileForProvider(
-    llm.profiles,
-    profileKey,
-    defaultProvider,
-  );
+  const entry = llm.profiles?.[profileKey];
   if (entry == null) {
     return undefined;
   }
@@ -143,11 +137,7 @@ function profileVision(profileKey: string): boolean | undefined {
   if (entry.mix != null) {
     let sawUnknown = false;
     for (const arm of entry.mix) {
-      const armEntry = resolveDefaultProfileForProvider(
-        llm.profiles,
-        arm.profile,
-        defaultProvider,
-      );
+      const armEntry = llm.profiles?.[arm.profile];
       const armVision =
         armEntry == null ? undefined : resolveEntryVision(armEntry);
       if (armVision === true) {
@@ -191,7 +181,7 @@ function resolveEntryVision(entry: {
   // profile. Vendor ids pass through untranslated.
   const provider =
     declared != null
-      ? (resolveEntryProviderKind(declared, model) ?? declared)
+      ? (resolveEntryProviderKind(declared) ?? declared)
       : undefined;
 
   // Infer provider from model when missing (mirrors the resolver's catalog

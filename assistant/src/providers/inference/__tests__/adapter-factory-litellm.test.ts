@@ -105,7 +105,6 @@ describe("litellm adapter factory", () => {
       models: [{ id: "anthropic/claude-sonnet-4-6" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const resolvedAuth: ResolvedAuth = {
@@ -132,7 +131,6 @@ describe("litellm adapter factory", () => {
       models: [{ id: "openai/gpt-4o" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const resolvedAuth: ResolvedAuth = {

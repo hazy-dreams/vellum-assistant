@@ -1,18 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { DrizzleDb } from "../../persistence/db-connection.js";
 import { providerConnections } from "../../persistence/schema/inference.js";
 import { normalizeCredentialRef } from "../../security/credential-key.js";
-import { getLogger } from "../../util/logger.js";
 import { clearConnectionProviderCache } from "../registry.js";
-import {
-  isVellumManagedConnection,
-  VELLUM_MANAGED_CONNECTION_NAME,
-  VELLUM_MANAGED_PROVIDER,
-} from "../vellum-model-routing.js";
-
-export { VELLUM_MANAGED_CONNECTION_NAME };
 import {
   type Auth,
   AuthSchema,
@@ -24,25 +16,6 @@ import {
   PROVIDERS_REQUIRING_BASE_URL_AND_MODELS,
   VALID_CONNECTION_PROVIDERS,
 } from "./auth.js";
-
-const log = getLogger("providers/inference/connections");
-
-/**
- * Whether a row is one of the managed connections, judged by the row and not
- * by its name alone. Boot seeding leaves a user-owned row claiming a canonical
- * name in place, and that row is an ordinary connection: routing ignores it,
- * the route layer lets it be edited and deleted, and clients must render it
- * that way or the collision becomes unrecoverable from the UI.
- */
-function isManagedRow(row: {
-  name: string;
-  provider: string;
-  auth: { type: string };
-}): boolean {
-  return (
-    MANAGED_CONNECTION_NAMES.has(row.name) && isVellumManagedConnection(row)
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -110,7 +83,6 @@ export function listConnections(
         label: row.label ?? null,
         baseUrl: row.baseUrl ?? null,
         models: parseModelsColumn(row.models),
-        isManaged: isManagedRow({ ...row, provider: provider.data, auth }),
       },
     ];
   });
@@ -144,7 +116,6 @@ export function getConnection(
     label: row.label ?? null,
     baseUrl: row.baseUrl ?? null,
     models: parseModelsColumn(row.models),
-    isManaged: isManagedRow({ ...row, provider: provider.data, auth }),
   };
 }
 
@@ -265,7 +236,6 @@ export function createConnection(
       models,
       createdAt: now,
       updatedAt: now,
-      isManaged: isManagedRow({ name: input.name, provider, auth }),
     },
   };
 }
@@ -353,7 +323,6 @@ export function updateConnection(
       baseUrl: nextBaseUrl,
       models: nextModels,
       updatedAt: now,
-      isManaged: isManagedRow({ name, provider: nextProvider, auth }),
     },
   };
 }
@@ -399,148 +368,4 @@ export function deleteConnection(
   clearConnectionProviderCache();
 
   return { ok: true };
-}
-
-// ---------------------------------------------------------------------------
-// Seed canonical connections (upsert, used at boot time)
-// ---------------------------------------------------------------------------
-
-/**
- * The former per-provider `*-managed` connection names, now collapsed into the
- * single `vellum` connection. They are no longer seeded, but existing installs
- * (and fresh installs seeded by migration 243) may still carry these rows until
- * a follow-up migration deletes them. They are filtered out of the connection
- * list so the UI never shows the pre-consolidation duplicates.
- */
-export const LEGACY_MANAGED_CONNECTION_NAMES: ReadonlySet<string> = new Set([
-  "anthropic-managed",
-  "openai-managed",
-  "gemini-managed",
-  "fireworks-managed",
-  "together-managed",
-]);
-
-const CANONICAL_CONNECTIONS: Array<{
-  name: string;
-  provider: string;
-  auth: Auth;
-  label: string;
-}> = [
-  {
-    name: VELLUM_MANAGED_CONNECTION_NAME,
-    provider: VELLUM_MANAGED_PROVIDER,
-    auth: { type: "platform" },
-    label: "Vellum",
-  },
-];
-
-/**
- * The Vellum-managed connection as boot seeding defines it, built without a DB
- * read. Dispatch uses this when the `vellum` name is occupied by a user-owned
- * row: seeding refuses to overwrite such a row, so the canonical row can be
- * absent from the DB while managed routing still has to work. Platform auth
- * needs no row of its own, only this shape.
- */
-export function canonicalVellumConnection(): ProviderConnection {
-  const now = Date.now();
-  const canonical = CANONICAL_CONNECTIONS[0];
-  return {
-    name: canonical.name,
-    provider: canonical.provider,
-    auth: canonical.auth,
-    label: canonical.label,
-    baseUrl: null,
-    models: null,
-    createdAt: now,
-    updatedAt: now,
-    isManaged: true,
-  };
-}
-
-/**
- * Names of the canonical Vellum-managed connections. Seeded on every daemon
- * boot via `seedCanonicalConnections` and representing the platform-managed
- * inference route. They are write-protected at the route layer:
- *   - DELETE is blocked outright (would resurrect on next boot anyway, but
- *     blocking prevents a confusing delete → re-appear loop).
- *   - PATCH that changes `auth` is blocked (auth is locked to `{type:"platform"}`
- *     so any other value would be reverted on the next boot upsert).
- *   - PATCH that changes `label` is allowed — users may legitimately relabel the
- *     managed connection. `label` is seeded on initial INSERT and backfilled when
- *     null on subsequent boots so pre-seed installs pick up the default; a non-null
- *     user-customized label is preserved (see `seedCanonicalConnections`).
- *
- * Mirrors `MANAGED_PROFILE_NAMES` (config/seed-inference-profiles.ts).
- */
-export const MANAGED_CONNECTION_NAMES: ReadonlySet<string> = new Set(
-  CANONICAL_CONNECTIONS.map((c) => c.name),
-);
-
-/**
- * Upsert the canonical connections on every boot. Existing rows are
- * updated to the latest provider/auth values so Vellum can push connection
- * changes to customers in new releases.
- *
- * Label handling: the default label is seeded on initial INSERT so new
- * installs render a human-friendly name in the connections list. The boot
- * upsert deliberately leaves `label` alone on existing rows so user
- * customization is preserved; the separate backfill step below assigns the
- * default only when the existing row has `label IS NULL`, covering installs
- * that pre-date the label seed.
- */
-export function seedCanonicalConnections(db: DrizzleDb): void {
-  const now = Date.now();
-  for (const { name, provider, auth, label } of CANONICAL_CONNECTIONS) {
-    // Never clobber a pre-existing user connection that happens to share this
-    // canonical name. `vellum` was not a reserved name before consolidation, so
-    // an install may already have a BYOK connection keyed `vellum` (with a real
-    // provider + api_key auth). Upserting it here would silently rewrite it to
-    // the platform-auth sentinel and make it managed/write-protected, breaking
-    // any profile that references the user's connection. Only seed/refresh when
-    // the row is absent or already our sentinel (same provider).
-    const existing = db
-      .select({ provider: providerConnections.provider })
-      .from(providerConnections)
-      .where(eq(providerConnections.name, name))
-      .get();
-    if (existing && existing.provider !== provider) {
-      log.warn(
-        { name, existingProvider: existing.provider },
-        `Skipping canonical seed for "${name}": a user-owned connection already claims this name.`,
-      );
-      continue;
-    }
-
-    db.insert(providerConnections)
-      .values({
-        name,
-        provider,
-        auth: JSON.stringify(auth),
-        label,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: providerConnections.name,
-        set: {
-          provider,
-          auth: JSON.stringify(auth),
-          updatedAt: now,
-        },
-      })
-      .run();
-
-    // Backfill the default label on rows that pre-date label seeding so
-    // existing installs pick up the friendly name. Does not overwrite a
-    // user-set label.
-    db.update(providerConnections)
-      .set({ label, updatedAt: now })
-      .where(
-        and(
-          eq(providerConnections.name, name),
-          isNull(providerConnections.label),
-        ),
-      )
-      .run();
-  }
 }

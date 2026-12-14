@@ -64,12 +64,11 @@ mock.module("../../sync/resource-sync-events.js", () => ({
 // ── Real imports (after mocks) ────────────────────────────────────────────────
 
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
-import { BACKUP_PROFILE_KEYS } from "../../../config/default-profile-names.js";
 import { loadRawConfig } from "../../../config/loader.js";
 import { getDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { providerConnections } from "../../../persistence/schema/inference.js";
-import { BadRequestError, ConflictError, NotFoundError } from "../errors.js";
+import { BadRequestError, ConflictError } from "../errors.js";
 import {
   collectProfileReferences,
   ROUTES,
@@ -114,11 +113,6 @@ function seedKeyedConnection(provider: string): void {
     type: "api_key",
     credential: `credential/${provider}/api_key`,
   });
-}
-
-/** The Vellum-managed row every routing-identity profile resolves to. */
-function seedVellumConnection(): void {
-  seedConnection("vellum", "vellum", { type: "platform" });
 }
 
 function persistedProfiles(): Record<string, unknown> {
@@ -193,65 +187,6 @@ describe("POST inference/profiles (create) validation", () => {
         },
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
-  });
-
-  test("creates a vellum profile for a managed-routable model", async () => {
-    seedVellumConnection();
-    const result = (await call("inference_profiles_create", {
-      body: {
-        name: "my-managed",
-        provider: "vellum",
-        model: "claude-opus-4-8",
-      },
-    })) as { entry: Record<string, unknown>; verify: string };
-    expect(result.entry.provider).toBe("vellum");
-    expect(result.entry.model).toBe("claude-opus-4-8");
-    expect(result.verify).toBe(
-      'assistant inference send --profile my-managed "Reply with OK"',
-    );
-    expect(loadRawConfig().llm).toMatchObject({
-      profiles: { "my-managed": { provider: "vellum" } },
-    });
-  });
-
-  test("rejects a vellum profile whose maxTokens exceeds the routed model's limits", async () => {
-    seedVellumConnection();
-    await expect(
-      call("inference_profiles_create", {
-        body: {
-          name: "my-managed-big",
-          provider: "vellum",
-          model: "claude-opus-4-8",
-          maxTokens: 999999999,
-        },
-      }),
-    ).rejects.toThrow(/maxTokens/);
-  });
-
-  test("rejects a vellum profile whose model has no managed upstream", async () => {
-    await expect(
-      call("inference_profiles_create", {
-        body: {
-          name: "my-managed",
-          provider: "vellum",
-          model: "not-a-real-model",
-        },
-      }),
-    ).rejects.toThrow(
-      /"not-a-real-model" is not served by the Vellum managed route/,
-    );
-  });
-
-  test("rejects a vellum profile with an encoded routing string as its model", async () => {
-    await expect(
-      call("inference_profiles_create", {
-        body: {
-          name: "my-managed",
-          provider: "vellum",
-          model: "fireworks/accounts/fireworks/models/glm-5p2",
-        },
-      }),
-    ).rejects.toThrow(/encoded routing string/);
   });
 
   test("creates a chatgpt profile for a Codex model", async () => {
@@ -371,18 +306,6 @@ describe("POST inference/profiles (create) validation", () => {
       }),
     ).rejects.toThrow(/does not exist/);
   });
-
-  test("rejects creating a managed default name", async () => {
-    await expect(
-      call("inference_profiles_create", {
-        body: {
-          name: "balanced",
-          provider: "anthropic",
-          model: "claude-opus-4-8",
-        },
-      }),
-    ).rejects.toThrow(/reserved for a code-defined default/);
-  });
 });
 
 // ── write-time availability guard ─────────────────────────────────────────────
@@ -393,19 +316,6 @@ describe("inference-profile writes are availability-aware", () => {
     provider: "gemini",
     model: "gemini-3.6-flash",
   };
-
-  test("rejects a BYO provider with no connection and names the managed alternative", async () => {
-    const promise = call("inference_profiles_create", { body: geminiBody });
-    await expect(promise).rejects.toBeInstanceOf(BadRequestError);
-    await expect(promise).rejects.toThrow(
-      /Provider "gemini" is a valid provider id, but no gemini connection\/API key is configured/,
-    );
-    await expect(promise).rejects.toThrow(
-      /Recreate with --provider vellum --model gemini-3\.6-flash/,
-    );
-    await expect(promise).rejects.toThrow(/allowUnavailable/);
-    expect(persistedProfiles()).toEqual({});
-  });
 
   test("falls back to the credential sequence when the managed route is unusable", async () => {
     managedProxyEnabled = false;
@@ -489,30 +399,6 @@ describe("inference-profile writes are availability-aware", () => {
     );
   });
 
-  test("rejects an update that leaves the profile unable to dispatch", async () => {
-    seedKeyedConnection("anthropic");
-    setConfig("llm", {
-      profiles: {
-        "my-fast": {
-          source: "user",
-          provider: "anthropic",
-          model: "claude-opus-4-8",
-        },
-      },
-    });
-    const promise = call("inference_profiles_update", {
-      pathParams: { name: "my-fast" },
-      body: { provider: "gemini", model: "gemini-3.6-flash" },
-    });
-    await expect(promise).rejects.toBeInstanceOf(BadRequestError);
-    await expect(promise).rejects.toThrow(
-      /Update it with --provider vellum --model gemini-3\.6-flash/,
-    );
-    expect(persistedProfiles()).toMatchObject({
-      "my-fast": { provider: "anthropic" },
-    });
-  });
-
   test("a metadata-only update skips the availability guard", async () => {
     setConfig("llm", {
       profiles: {
@@ -556,52 +442,7 @@ describe("inference-profile writes are availability-aware", () => {
 
 // ── update validation ─────────────────────────────────────────────────────────
 
-describe("PATCH inference/profiles/:name (update) validation", () => {
-  test("rejects editing a managed default profile", async () => {
-    setConfig("llm", {
-      profiles: {
-        balanced: {
-          source: "managed",
-          provider: "fireworks",
-          model: "accounts/fireworks/models/glm-5p2",
-        },
-      },
-    });
-    await expect(
-      call("inference_profiles_update", {
-        pathParams: { name: "balanced" },
-        body: { effort: "low" },
-      }),
-    ).rejects.toThrow(/managed profile/);
-  });
-
-  test("404s an unknown profile", async () => {
-    await expect(
-      call("inference_profiles_update", {
-        pathParams: { name: "ghost" },
-        body: { effort: "low" },
-      }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-  });
-});
-
 // ── delete protection ───────────────────────────────────────────────────────
-
-describe("DELETE inference/profiles/:name protection", () => {
-  test("rejects deleting a managed default profile", async () => {
-    setConfig("llm", { profiles: { balanced: { source: "managed" } } });
-    await expect(
-      call("inference_profiles_delete", { pathParams: { name: "balanced" } }),
-    ).rejects.toThrow(/managed profile/);
-  });
-
-  test("404s an unknown profile", async () => {
-    setConfig("llm", { profiles: {} });
-    await expect(
-      call("inference_profiles_delete", { pathParams: { name: "ghost" } }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-  });
-});
 
 // ── duplicate create ──────────────────────────────────────────────────────────
 
@@ -641,11 +482,6 @@ describe("collectProfileReferences", () => {
           source: "user",
           mix: [{ profile: "my-fast", weight: 1 }],
         },
-        "my-primary": {
-          source: "user",
-          provider: "anthropic",
-          fallbackProfile: "my-fast",
-        },
       },
     };
     expect(collectProfileReferences(llm, "my-fast").sort()).toEqual(
@@ -654,7 +490,6 @@ describe("collectProfileReferences", () => {
         "llm.advisorProfile",
         "llm.callSites.memoryExtraction",
         "llm.profiles.my-mix.mix",
-        "llm.profiles.my-primary.fallbackProfile",
       ].sort(),
     );
   });
@@ -698,22 +533,6 @@ describe("DELETE inference/profiles/:name reference guard", () => {
     ).rejects.toThrow(/llm\.profiles\.my-mix\.mix/);
   });
 
-  test("rejects deletion referenced by another profile's fallbackProfile", async () => {
-    setConfig("llm", {
-      profiles: {
-        "my-fast": { source: "user", provider: "anthropic" },
-        "my-primary": {
-          source: "user",
-          provider: "anthropic",
-          fallbackProfile: "my-fast",
-        },
-      },
-    });
-    await expect(
-      call("inference_profiles_delete", { pathParams: { name: "my-fast" } }),
-    ).rejects.toThrow(/llm\.profiles\.my-primary\.fallbackProfile/);
-  });
-
   test("rejects deletion referenced by a call site", async () => {
     setConfig("llm", {
       callSites: { memoryExtraction: { profile: "my-fast" } },
@@ -743,99 +562,7 @@ describe("DELETE inference/profiles/:name reference guard", () => {
 
 // ── provider-aware list/get (Finding 2) ───────────────────────────────────────
 
-describe("GET inference/profiles honors llm.defaultProvider", () => {
-  test("omits managed backup routes from the user-facing catalog", async () => {
-    setConfig("llm", { profiles: {} });
-
-    const listed = (await call("inference_profiles_list", {})) as {
-      profiles: Array<{ name: string }>;
-    };
-    const names = new Set(listed.profiles.map((profile) => profile.name));
-
-    for (const key of BACKUP_PROFILE_KEYS) {
-      expect(names.has(key)).toBe(false);
-    }
-    expect(names.has("balanced")).toBe(true);
-  });
-
-  test("lists profiles in profileOrder, then the rest alphabetically", async () => {
-    setConfig("llm", {
-      profiles: {
-        "zed-custom": { source: "user", provider: "anthropic" },
-        auto: { source: "managed" },
-        "alpha-custom": { source: "user", provider: "anthropic" },
-      },
-      profileOrder: ["auto", "balanced", "zed-custom"],
-    });
-    const listed = (await call("inference_profiles_list", {})) as {
-      profiles: Array<{ name: string }>;
-    };
-    const names = listed.profiles.map((profile) => profile.name);
-    expect(names.slice(0, 3)).toEqual(["auto", "balanced", "zed-custom"]);
-    const tail = names.slice(3);
-    expect(tail).toEqual([...tail].sort());
-    expect(tail).toContain("alpha-custom");
-  });
-
-  test("expands balanced through a BYOK default provider, not the vellum column", async () => {
-    setConfig("llm", {
-      defaultProvider: { provider: "anthropic" },
-      profiles: {},
-    });
-    const listed = (await call("inference_profiles_list", {})) as {
-      profiles: Array<{ name: string; provider: string | null }>;
-    };
-    const balanced = listed.profiles.find((p) => p.name === "balanced");
-    expect(balanced).toBeDefined();
-    // The vellum column implements `balanced` on fireworks; with a BYOK
-    // anthropic default provider the CLI must report anthropic instead.
-    expect(balanced!.provider).toBe("anthropic");
-
-    const got = (await call("inference_profiles_get", {
-      pathParams: { name: "balanced" },
-    })) as { entry: { provider?: string } };
-    expect(got.entry.provider).toBe("anthropic");
-  });
-});
-
 // ── active-profile setter validation (Finding 3) ──────────────────────────────
-
-describe("POST inference/profiles/:name/validate billing guards", () => {
-  test("gives no verdict for a mix whose winning arm rides the managed route", async () => {
-    seedVellumConnection();
-    setConfig("llm", {
-      profiles: {
-        "managed-arm": { provider: "vellum", model: "claude-opus-4-8" },
-        "my-mix": {
-          mix: [
-            { profile: "managed-arm", weight: 1 },
-            { profile: "managed-arm", weight: 1 },
-          ],
-        },
-      },
-    });
-    const result = (await call("inference_profiles_validate", {
-      pathParams: { name: "my-mix" },
-    })) as { check: unknown };
-    expect(result.check).toBeNull();
-  });
-
-  test("gives no verdict when a call-site override routes the probe onto the managed identity", async () => {
-    seedVellumConnection();
-    setConfig("llm", {
-      profiles: {
-        "my-byok": { provider: "openai", model: "gpt-5.2" },
-      },
-      callSites: {
-        inference: { provider: "vellum", model: "claude-opus-4-8" },
-      },
-    });
-    const result = (await call("inference_profiles_validate", {
-      pathParams: { name: "my-byok" },
-    })) as { check: unknown };
-    expect(result.check).toBeNull();
-  });
-});
 
 describe("GET inference/profiles config_issue verdict", () => {
   test("flags a stored profile whose model the provider does not serve", async () => {
@@ -930,17 +657,6 @@ describe("PUT inference/active-profile validation", () => {
     expect(configChangedPublishes).toBe(publishesBefore + 1);
   });
 
-  test("rejects a typo'd name with the valid-name list", async () => {
-    setConfig("llm", { profiles: {} });
-    const promise = call("inference_profiles_set_active", {
-      body: { name: "balancd" },
-    });
-    await expect(promise).rejects.toBeInstanceOf(BadRequestError);
-    // The error names the real defaults so the user can correct the typo.
-    await expect(promise).rejects.toThrow(/balanced/);
-    expect(initializeProvidersCalls).toBe(0);
-  });
-
   test("rejects a disabled profile", async () => {
     setConfig("llm", {
       profiles: {
@@ -974,35 +690,6 @@ describe("PUT inference/active-profile validation", () => {
     await expect(promise).rejects.toBeInstanceOf(BadRequestError);
     await expect(promise).rejects.toThrow(
       /structured answers rather than chat text/,
-    );
-    expect(
-      (loadRawConfig().llm as { activeProfile?: string }).activeProfile,
-    ).toBeUndefined();
-  });
-
-  test("rejects a profile that cannot serve requests — no escape hatch", async () => {
-    setConfig("llm", {
-      profiles: {
-        "my-gemini": {
-          source: "user",
-          provider: "gemini",
-          model: "gemini-3.6-flash",
-          status: "active",
-        },
-      },
-    });
-    const promise = call("inference_profiles_set_active", {
-      body: { name: "my-gemini", allowUnavailable: true },
-    });
-    await expect(promise).rejects.toBeInstanceOf(BadRequestError);
-    await expect(promise).rejects.toThrow(
-      /no gemini connection\/API key is configured/,
-    );
-    await expect(promise).rejects.toThrow(
-      /assistant inference profiles update my-gemini --provider vellum --model gemini-3\.6-flash/,
-    );
-    await expect(promise).rejects.toThrow(
-      /assistant inference send --profile my-gemini "Reply with OK"/,
     );
     expect(
       (loadRawConfig().llm as { activeProfile?: string }).activeProfile,

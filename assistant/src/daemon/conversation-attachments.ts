@@ -1,4 +1,3 @@
-import type { TrustClass } from "../runtime/trust-class.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
 import {
   attachInlineAttachmentToMessage,
@@ -11,6 +10,7 @@ import {
 import { updateMessageMetadata } from "../persistence/conversation-crud.js";
 import { COMPUTER_USE_SCREENSHOT_ATTACHMENT_IDS_KEY } from "../persistence/conversation-types.js";
 import type { ContentBlock, ImageContent } from "../providers/types.js";
+import type { TrustClass } from "../runtime/trust-class.js";
 import { getLogger } from "../util/logger.js";
 import {
   type ApproveHostRead,

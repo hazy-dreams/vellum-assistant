@@ -152,7 +152,6 @@ describe("adapter factory", () => {
       models: [{ id: "my-model" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const resolvedAuth: ResolvedAuth = {
@@ -179,7 +178,6 @@ describe("adapter factory", () => {
       models: [{ id: "my-model" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     // Keyless local endpoints (LM Studio, vLLM) dispatch with none auth;
@@ -210,7 +208,6 @@ describe("adapter factory", () => {
       models: null,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const adapter = createAdapterFromConnection(
@@ -235,7 +232,6 @@ describe("adapter factory", () => {
       models: null,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const adapter = createAdapterFromConnection(
@@ -252,69 +248,5 @@ describe("adapter factory", () => {
       credentialSource: "oauth-subscription",
       connectionName: "chatgpt-subscription",
     });
-  });
-
-  test("wires managed connections to reload rotated assistant credentials", () => {
-    const connection: ProviderConnection = {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-      label: "Vellum",
-      baseUrl: null,
-      models: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      isManaged: true,
-    };
-
-    const adapter = createAdapterFromConnection(
-      connection,
-      {
-        kind: "header",
-        headers: { Authorization: "Bearer managed-key" },
-        baseUrl: "https://example.com/runtime-proxy/anthropic",
-      },
-      { model: "claude-opus-4-8", provider: "anthropic" },
-    );
-
-    expect(adapter).not.toBeNull();
-    const options = retryOptions(adapter);
-    expect(options).toMatchObject({
-      credentialSource: "vellum-managed",
-      connectionName: "vellum",
-    });
-    expect(typeof options.refreshCredentialProvider).toBe("function");
-  });
-
-  test("credential refresh declines when it cannot re-read a changed key", async () => {
-    const connection: ProviderConnection = {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-      label: "Vellum",
-      baseUrl: null,
-      models: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      isManaged: true,
-    };
-
-    const adapter = createAdapterFromConnection(
-      connection,
-      {
-        kind: "header",
-        headers: { Authorization: "Bearer managed-key" },
-        baseUrl: "https://example.com/runtime-proxy/anthropic",
-      },
-      { model: "claude-opus-4-8", provider: "anthropic" },
-    );
-
-    // Guards the doubled-upstream-call regression: a refresh that cannot
-    // produce a credential different from the one that just failed must
-    // hand back nothing, so the retry loop surfaces the auth error instead
-    // of replaying the request against an identical key.
-    const refresh = retryOptions(adapter).refreshCredentialProvider;
-    expect(await refresh?.()).toBeNull();
-    expect(await refresh?.()).toBeNull();
   });
 });

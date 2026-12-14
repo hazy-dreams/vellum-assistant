@@ -44,13 +44,15 @@ mock.module("../providers/inference/connections.js", () => ({
 }));
 
 setConfig("llm", {
-  callSites: {
-    mainAgent: {
+  profiles: {
+    main: {
+      source: "user",
       provider: "anthropic",
       provider_connection: "anthropic-conn",
       model: "claude-opus-4-6",
     },
   },
+  activeProfile: "main",
 });
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 

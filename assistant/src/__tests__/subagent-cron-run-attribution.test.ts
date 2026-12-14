@@ -138,6 +138,7 @@ setConfig("llm", {
     fast: {
       source: "user",
       provider: "anthropic",
+      provider_connection: "anthropic-personal",
       model: "claude-haiku-4-5-20251001",
     },
   },

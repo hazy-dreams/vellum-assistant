@@ -97,7 +97,7 @@ describe("GET inference/provider-connections (list)", () => {
     seedConnection({
       name: "conn-a",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     seedConnection({
       name: "conn-b",
@@ -117,12 +117,12 @@ describe("GET inference/provider-connections (list)", () => {
     seedConnection({
       name: "ant-1",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     seedConnection({
       name: "oai-1",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -138,7 +138,7 @@ describe("GET inference/provider-connections (list)", () => {
     seedConnection({
       name: "ant-1",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -156,7 +156,7 @@ describe("GET inference/provider-connections/:name (single)", () => {
     seedConnection({
       name: "my-conn",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -165,7 +165,7 @@ describe("GET inference/provider-connections/:name (single)", () => {
     )) as { name: string; provider: string; auth: object };
     expect(result.name).toBe("my-conn");
     expect(result.provider).toBe("anthropic");
-    expect(result.auth).toEqual({ type: "platform" });
+    expect(result.auth).toEqual({ type: "none" });
   });
 
   test("throws 404 when connection not found", async () => {
@@ -199,37 +199,6 @@ describe("POST inference/provider-connections (create)", () => {
       credential: "vault/anthropic/key",
     });
     expect(typeof result.createdAt).toBe("number");
-  });
-
-  test("creates connection with platform auth", async () => {
-    const result = (await call(
-      findHandler("inference_provider_connections_create"),
-      {
-        body: {
-          name: "managed-openai",
-          provider: "vellum",
-          auth: { type: "platform" },
-        },
-      },
-    )) as { auth: object };
-    expect(result.auth).toEqual({ type: "platform" });
-  });
-
-  test("rejects platform auth on a real provider", async () => {
-    const err = await call(
-      findHandler("inference_provider_connections_create"),
-      {
-        body: {
-          name: "managed-openai",
-          provider: "openai",
-          auth: { type: "platform" },
-        },
-      },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(BadRequestError);
-    expect((err as BadRequestError).message).toContain("platform");
-    expect((err as BadRequestError).message).toContain("vellum");
   });
 
   test("rejects a chatgpt identity row under a non-canonical name", async () => {
@@ -285,22 +254,6 @@ describe("POST inference/provider-connections (create)", () => {
 
     expect(err).toBeInstanceOf(BadRequestError);
     expect((err as BadRequestError).message).toContain("chatgpt");
-  });
-
-  test("rejects key auth on the vellum provider", async () => {
-    const err = await call(
-      findHandler("inference_provider_connections_create"),
-      {
-        body: {
-          name: "keyed-vellum",
-          provider: "vellum",
-          auth: { type: "api_key", credential: "vault/vellum/key" },
-        },
-      },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(BadRequestError);
-    expect((err as BadRequestError).message).toContain("vellum");
   });
 
   test("creates connection with none auth (e.g. ollama)", async () => {
@@ -393,16 +346,6 @@ describe("POST inference/provider-connections (create)", () => {
       },
     )) as { auth: object };
     expect(result.auth).toEqual({ type: "none" });
-  });
-
-  test("derives platform auth for the vellum provider when auth is omitted", async () => {
-    const result = (await call(
-      findHandler("inference_provider_connections_create"),
-      {
-        body: { name: "derived-vellum", provider: "vellum" },
-      },
-    )) as { auth: object };
-    expect(result.auth).toEqual({ type: "platform" });
   });
 
   test("stores an openai-compatible row pointed at opencode.ai as provider opencode", async () => {
@@ -679,18 +622,6 @@ describe("POST inference/provider-connections (create)", () => {
     });
   });
 
-  test("throws 400 on the reserved managed connection name", async () => {
-    await expect(
-      call(findHandler("inference_provider_connections_create"), {
-        body: {
-          name: "vellum",
-          provider: "openai",
-          credential: "credential/openai/api_key",
-        },
-      }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-  });
-
   test("throws 400 when auth is omitted and a keyed provider has no credential", async () => {
     await expect(
       call(findHandler("inference_provider_connections_create"), {
@@ -715,7 +646,7 @@ describe("POST inference/provider-connections (create)", () => {
     seedConnection({
       name: "dup-name",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     await expect(
@@ -735,7 +666,7 @@ describe("POST inference/provider-connections (create)", () => {
         body: {
           name: "test",
           provider: "bogus-provider",
-          auth: { type: "platform" },
+          auth: { type: "none" },
         },
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
@@ -768,7 +699,7 @@ describe("POST inference/provider-connections (create)", () => {
   test("throws 400 when name is missing", async () => {
     await expect(
       call(findHandler("inference_provider_connections_create"), {
-        body: { provider: "anthropic", auth: { type: "platform" } },
+        body: { provider: "anthropic", auth: { type: "none" } },
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
@@ -781,7 +712,7 @@ describe("PATCH inference/provider-connections/:name (update)", () => {
     seedConnection({
       name: "upd-conn",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -799,28 +730,9 @@ describe("PATCH inference/provider-connections/:name (update)", () => {
     await expect(
       call(findHandler("inference_provider_connections_update"), {
         pathParams: { name: "missing" },
-        body: { auth: { type: "platform" } },
+        body: { auth: { type: "none" } },
       }),
     ).rejects.toBeInstanceOf(NotFoundError);
-  });
-
-  test("rejects switching a real provider's connection to platform auth", async () => {
-    seedConnection({
-      name: "byok-openai",
-      provider: "openai",
-      auth: { type: "api_key", credential: "vault/openai/key" },
-    });
-
-    const err = await call(
-      findHandler("inference_provider_connections_update"),
-      {
-        pathParams: { name: "byok-openai" },
-        body: { auth: { type: "platform" } },
-      },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(BadRequestError);
-    expect((err as BadRequestError).message).toContain("platform");
   });
 
   // A persisted row whose provider and auth disagree stays editable: both the
@@ -830,25 +742,25 @@ describe("PATCH inference/provider-connections/:name (update)", () => {
     seedConnection({
       name: "legacy-managed-openai",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
       findHandler("inference_provider_connections_update"),
       {
         pathParams: { name: "legacy-managed-openai" },
-        body: { auth: { type: "platform" }, label: "Legacy" },
+        body: { auth: { type: "none" }, label: "Legacy" },
       },
     )) as { label: string | null; auth: object };
     expect(result.label).toBe("Legacy");
-    expect(result.auth).toEqual({ type: "platform" });
+    expect(result.auth).toEqual({ type: "none" });
   });
 
   test("allows editing a legacy mismatched row when auth is omitted", async () => {
     seedConnection({
       name: "legacy-managed-gemini",
       provider: "gemini",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -913,7 +825,7 @@ describe("PATCH inference/provider-connections/:name (update)", () => {
     seedConnection({
       name: "legacy-managed-anthropic",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -933,7 +845,7 @@ describe("PATCH inference/provider-connections/:name (update)", () => {
     seedConnection({
       name: "bad-auth",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     await expect(
@@ -1005,7 +917,7 @@ describe("DELETE inference/provider-connections/:name (delete)", () => {
     seedConnection({
       name: "del-me",
       provider: "gemini",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
 
     const result = (await call(
@@ -1034,7 +946,7 @@ describe("DELETE inference/provider-connections/:name (delete)", () => {
     seedConnection({
       name: "ref-conn",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", {
       profiles: {
@@ -1099,7 +1011,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "anthropic-personal",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", { defaultProvider: { provider: "anthropic" } });
 
@@ -1119,7 +1031,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "my-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", {
       defaultProvider: { provider: "openai", connectionName: "my-conn" },
@@ -1139,7 +1051,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "anthropic-work",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", { defaultProvider: { provider: "anthropic" } });
 
@@ -1160,7 +1072,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "anthropic-work",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", {
       defaultProvider: {
@@ -1176,42 +1088,16 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     expect(result).toEqual({ ok: true });
   });
 
-  test("throws 409 deleting the last visible connection when a hidden legacy row shares the provider", async () => {
-    // "anthropic-managed" is filtered from the list route and must not count
-    // as a remaining connection for the default provider.
-    seedConnection({
-      name: "anthropic-work",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    seedConnection({
-      name: "anthropic-managed",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    setConfig("llm", { defaultProvider: { provider: "anthropic" } });
-
-    const err = await call(
-      findHandler("inference_provider_connections_delete"),
-      { pathParams: { name: "anthropic-work" } },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(ConflictError);
-    expect((err as ConflictError).details).toEqual({
-      referencedBy: ["llm.defaultProvider"],
-    });
-  });
-
   test("succeeds deleting a non-last connection for the default provider", async () => {
     seedConnection({
       name: "anthropic-personal",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     seedConnection({
       name: "anthropic-other",
       provider: "anthropic",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", { defaultProvider: { provider: "anthropic" } });
 
@@ -1226,7 +1112,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "openai-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", { defaultProvider: { provider: "anthropic" } });
 
@@ -1241,7 +1127,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "openai-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     // No "anthropic" rows exist at all — an already-dangling default is a
     // legal state; the guard must no-op rather than crash on an empty list.
@@ -1258,7 +1144,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "some-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     setConfig("llm", {});
 
@@ -1273,7 +1159,7 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
     seedConnection({
       name: "some-conn",
       provider: "openai",
-      auth: { type: "platform" },
+      auth: { type: "none" },
     });
     const parsed = LLMSchema.parse({
       defaultProvider: { provider: "not-a-provider" },
@@ -1286,22 +1172,6 @@ describe("DELETE guards the llm.defaultProvider reference", () => {
       { pathParams: { name: "some-conn" } },
     )) as { ok: boolean };
     expect(result.ok).toBe(true);
-  });
-
-  test("managed-connection rejection still takes precedence over the defaultProvider guard", async () => {
-    seedConnection({
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-    setConfig("llm", { defaultProvider: { provider: "vellum" } });
-
-    const err = await call(
-      findHandler("inference_provider_connections_delete"),
-      { pathParams: { name: "vellum" } },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(BadRequestError);
   });
 });
 
@@ -1343,15 +1213,15 @@ describe("PATCH with label", () => {
   test("updates label to a string", async () => {
     seedConnection({
       name: "set-label",
-      provider: "vellum",
-      auth: { type: "platform" },
+      provider: "ollama",
+      auth: { type: "none" },
     });
 
     const result = (await call(
       findHandler("inference_provider_connections_update"),
       {
         pathParams: { name: "set-label" },
-        body: { auth: { type: "platform" }, label: "My OpenAI" },
+        body: { auth: { type: "none" }, label: "My OpenAI" },
       },
     )) as { label: string | null };
     expect(result.label).toBe("My OpenAI");
@@ -1360,20 +1230,20 @@ describe("PATCH with label", () => {
   test("clears label by setting it to null", async () => {
     seedConnection({
       name: "clear-label",
-      provider: "vellum",
-      auth: { type: "platform" },
+      provider: "ollama",
+      auth: { type: "none" },
     });
     // First set a label.
     await call(findHandler("inference_provider_connections_update"), {
       pathParams: { name: "clear-label" },
-      body: { auth: { type: "platform" }, label: "Old Label" },
+      body: { auth: { type: "none" }, label: "Old Label" },
     });
 
     const result = (await call(
       findHandler("inference_provider_connections_update"),
       {
         pathParams: { name: "clear-label" },
-        body: { auth: { type: "platform" }, label: null },
+        body: { auth: { type: "none" }, label: null },
       },
     )) as { label: string | null };
     expect(result.label).toBeNull();
@@ -1382,14 +1252,14 @@ describe("PATCH with label", () => {
   test("rejects label: empty string with 400", async () => {
     seedConnection({
       name: "reject-empty",
-      provider: "vellum",
-      auth: { type: "platform" },
+      provider: "ollama",
+      auth: { type: "none" },
     });
 
     await expect(
       call(findHandler("inference_provider_connections_update"), {
         pathParams: { name: "reject-empty" },
-        body: { auth: { type: "platform" }, label: "" },
+        body: { auth: { type: "none" }, label: "" },
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
@@ -1397,344 +1267,7 @@ describe("PATCH with label", () => {
 
 // ── Managed-connection write protection ──────────────────────────────────────
 
-describe("Managed connection write protection", () => {
-  const MANAGED_NAMES = ["vellum"] as const;
-
-  describe("DELETE", () => {
-    for (const name of MANAGED_NAMES) {
-      test(`rejects DELETE on ${name} with 400`, async () => {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-
-        const err = await call(
-          findHandler("inference_provider_connections_delete"),
-          { pathParams: { name } },
-        ).catch((e: unknown) => e);
-
-        expect(err).toBeInstanceOf(BadRequestError);
-        expect((err as BadRequestError).message).toContain(name);
-        expect((err as BadRequestError).message).toContain("managed");
-      });
-    }
-
-    test("managed protection short-circuits before reference checks", async () => {
-      // Even though a profile references the managed connection, the error
-      // should be the managed-protection 400, not the references-409.
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-      setConfig("llm", {
-        profiles: {
-          balanced: { provider_connection: "vellum" },
-        },
-      });
-
-      const err = await call(
-        findHandler("inference_provider_connections_delete"),
-        { pathParams: { name: "vellum" } },
-      ).catch((e: unknown) => e);
-
-      expect(err).toBeInstanceOf(BadRequestError);
-      expect((err as BadRequestError).message).toContain("managed");
-    });
-
-    test("a user-owned row claiming the managed name stays deletable", async () => {
-      // Boot seeding refuses to overwrite it and managed routing ignores it,
-      // so deleting is the only way to restore the canonical row. The vellum
-      // default resolves to this same name, and that guard must not block the
-      // delete either: the next boot re-seeds the row it points at.
-      seedConnection({
-        name: "vellum",
-        provider: "openai",
-        auth: { type: "api_key", credential: "credential/openai/api_key" },
-      });
-      setConfig("llm", { defaultProvider: { provider: "vellum" } });
-
-      await call(findHandler("inference_provider_connections_delete"), {
-        pathParams: { name: "vellum" },
-      });
-
-      const remaining = (await call(
-        findHandler("inference_provider_connections_list"),
-        {},
-      )) as { connections: unknown[] };
-      expect(remaining.connections).toHaveLength(0);
-    });
-  });
-
-  describe("PATCH auth", () => {
-    for (const name of MANAGED_NAMES) {
-      test(`rejects auth change on ${name} from platform to api_key with 400`, async () => {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-
-        const err = await call(
-          findHandler("inference_provider_connections_update"),
-          {
-            pathParams: { name },
-            body: { auth: { type: "api_key", credential: "ref/my-key" } },
-          },
-        ).catch((e: unknown) => e);
-
-        expect(err).toBeInstanceOf(BadRequestError);
-        expect((err as BadRequestError).message).toContain(name);
-        expect((err as BadRequestError).message).toContain("platform");
-      });
-
-      test(`rejects auth change on ${name} from platform to none with 400`, async () => {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-
-        const err = await call(
-          findHandler("inference_provider_connections_update"),
-          {
-            pathParams: { name },
-            body: { auth: { type: "none" } },
-          },
-        ).catch((e: unknown) => e);
-
-        expect(err).toBeInstanceOf(BadRequestError);
-        expect((err as BadRequestError).message).toContain(name);
-      });
-    }
-
-    test("allows PATCH with auth still set to platform (no-op auth change)", async () => {
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_update"),
-        {
-          pathParams: { name: "vellum" },
-          body: {
-            auth: { type: "platform" },
-            label: "Vellum-managed Anthropic",
-          },
-        },
-      )) as { label: string | null };
-      expect(result.label).toBe("Vellum-managed Anthropic");
-    });
-  });
-
-  describe("PATCH label (allowed)", () => {
-    test("allows relabeling a managed connection", async () => {
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_update"),
-        {
-          pathParams: { name: "vellum" },
-          body: { auth: { type: "platform" }, label: "Custom Label" },
-        },
-      )) as { label: string | null };
-      expect(result.label).toBe("Custom Label");
-    });
-  });
-});
-
 // ── isManaged response flag ───────────────────────────────────────────────────
-
-describe("isManaged flag on connection responses", () => {
-  const MANAGED_NAMES = ["vellum"] as const;
-
-  describe("GET list", () => {
-    test("returns isManaged: true for canonical names and false for user-created rows", async () => {
-      for (const name of MANAGED_NAMES) {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-      }
-      seedConnection({
-        name: "my-custom-anthropic",
-        provider: "anthropic",
-        auth: { type: "api_key", credential: "ref/k" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_list"),
-        {},
-      )) as { connections: Array<{ name: string; isManaged: boolean }> };
-
-      const byName = Object.fromEntries(
-        result.connections.map((c) => [c.name, c.isManaged]),
-      );
-      expect(byName["vellum"]).toBe(true);
-      expect(byName["my-custom-anthropic"]).toBe(false);
-    });
-
-    test("hides orphaned legacy *-managed rows from the list", async () => {
-      // Existing installs (and fresh installs via migration 243) may still
-      // carry the pre-consolidation rows until a follow-up migration deletes
-      // them; they must not surface in the UI alongside `vellum`.
-      for (const name of [
-        "anthropic-managed",
-        "openai-managed",
-        "gemini-managed",
-        "fireworks-managed",
-        "together-managed",
-      ]) {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-      }
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-      seedConnection({
-        name: "my-openai",
-        provider: "openai",
-        auth: { type: "api_key", credential: "ref/k" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_list"),
-        {},
-      )) as { connections: Array<{ name: string }> };
-      const names = result.connections.map((c) => c.name);
-
-      expect(names).toContain("vellum");
-      expect(names).toContain("my-openai");
-      for (const legacy of [
-        "anthropic-managed",
-        "openai-managed",
-        "gemini-managed",
-        "fireworks-managed",
-        "together-managed",
-      ]) {
-        expect(names).not.toContain(legacy);
-      }
-    });
-  });
-
-  describe("GET single", () => {
-    test("returns isManaged: true for a managed name", async () => {
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_get"),
-        { pathParams: { name: "vellum" } },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(true);
-    });
-
-    test("returns isManaged: false for a user-owned row claiming a managed name", async () => {
-      // Clients gate edit and delete on this flag, so a claiming row must
-      // report as the ordinary connection it is or the collision cannot be
-      // cleared from the UI.
-      seedConnection({
-        name: "vellum",
-        provider: "openai",
-        auth: { type: "api_key", credential: "credential/openai/api_key" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_get"),
-        { pathParams: { name: "vellum" } },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(false);
-    });
-
-    test("returns isManaged: false for a user-created name", async () => {
-      seedConnection({
-        name: "my-openai",
-        provider: "openai",
-        auth: { type: "api_key", credential: "ref/k" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_get"),
-        { pathParams: { name: "my-openai" } },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(false);
-    });
-  });
-
-  describe("POST create", () => {
-    test("returns isManaged: false on a freshly-created user connection", async () => {
-      const result = (await call(
-        findHandler("inference_provider_connections_create"),
-        {
-          body: {
-            name: "my-new-anthropic",
-            provider: "anthropic",
-            auth: { type: "api_key", credential: "ref/k" },
-          },
-        },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(false);
-    });
-  });
-
-  describe("PATCH update", () => {
-    test("returns isManaged: true after relabeling a managed connection", async () => {
-      seedConnection({
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_update"),
-        {
-          pathParams: { name: "vellum" },
-          body: { auth: { type: "platform" }, label: "Vellum Anthropic" },
-        },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(true);
-    });
-
-    test("returns isManaged: false after updating a user connection", async () => {
-      seedConnection({
-        name: "my-openai",
-        provider: "openai",
-        auth: { type: "api_key", credential: "ref/k" },
-      });
-
-      const result = (await call(
-        findHandler("inference_provider_connections_update"),
-        {
-          pathParams: { name: "my-openai" },
-          body: { auth: { type: "api_key", credential: "ref/k2" } },
-        },
-      )) as { name: string; isManaged: boolean };
-
-      expect(result.isManaged).toBe(false);
-    });
-  });
-});
 
 // ── Auth / route-policy wiring ────────────────────────────────────────────────
 

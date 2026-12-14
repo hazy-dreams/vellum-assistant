@@ -14,7 +14,6 @@
 
 import { randomUUID } from "node:crypto";
 
-import { getUserSelectableProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { loadConfig } from "../../config/loader.js";
 import {
   nonTextConversationProfileMessage,
@@ -157,10 +156,7 @@ export async function setInferenceProfileSession({
 
   // --- Validate profile ---
   const { llm } = loadConfig();
-  const profiles = getUserSelectableProfilesForProvider(
-    llm?.profiles,
-    llm?.defaultProvider ?? null,
-  );
+  const profiles = llm?.profiles ?? {};
   if (!Object.prototype.hasOwnProperty.call(profiles, profile)) {
     throw new BadRequestError(
       `Profile "${profile}" is not defined in llm.profiles`,
@@ -180,10 +176,9 @@ export async function setInferenceProfileSession({
   const availability = await computeProfileAvailability(entry);
   if (isUnavailable(availability)) {
     throw new BadRequestError(
-      await describeUnavailableProfile({
+      describeUnavailableProfile({
         availability: availability as ConnectionAvailability,
         provider: String(entry.provider),
-        model: typeof entry.model === "string" ? entry.model : undefined,
         repair: { kind: "repoint", profileName: profile },
         escapeHatch: false,
       }),

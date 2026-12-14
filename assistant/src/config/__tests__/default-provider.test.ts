@@ -33,7 +33,6 @@ afterAll(() => {
   mock.restore();
 });
 
-import { VELLUM_MANAGED_CONNECTION_NAME } from "../../providers/vellum-model-routing.js";
 import {
   getDefaultProvider,
   resolveDefaultConnectionName,
@@ -56,10 +55,10 @@ describe("LLMSchema.defaultProvider", () => {
 
   test("accepts a provider pinned to a connection", () => {
     const parsed = LLMSchema.parse({
-      defaultProvider: { provider: "vellum", connectionName: "x" },
+      defaultProvider: { provider: "anthropic", connectionName: "x" },
     });
     expect(parsed.defaultProvider).toEqual({
-      provider: "vellum",
+      provider: "anthropic",
       connectionName: "x",
     });
   });
@@ -155,12 +154,6 @@ describe("resolveDefaultConnectionName", () => {
         connectionName: "my-connection",
       }),
     ).toBe("my-connection");
-  });
-
-  test("vellum resolves to the managed connection name", () => {
-    expect(resolveDefaultConnectionName({ provider: "vellum" })).toBe(
-      VELLUM_MANAGED_CONNECTION_NAME,
-    );
   });
 
   test("chatgpt resolves to the canonical subscription connection name", () => {

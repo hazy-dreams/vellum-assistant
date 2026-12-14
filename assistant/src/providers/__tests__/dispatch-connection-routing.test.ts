@@ -300,47 +300,6 @@ describe("routing identities", () => {
     setConfig("llm", {});
   });
 
-  test("a stored vellum profile dispatches end-to-end through the real config loader", async () => {
-    registerConnection(
-      { name: "vellum", provider: "vellum", auth: { type: "platform" } },
-      { name: "anthropic", tag: "managed-stub" },
-    );
-    setLlmConfig({
-      profiles: {
-        managed: { provider: "vellum", model: "claude-opus-4-8" },
-      },
-    });
-
-    const result = await getConfiguredProvider("mainAgent", {
-      overrideProfile: "managed",
-    });
-
-    expect(result).not.toBeNull();
-    expect(resolveProviderCalls.length).toBe(1);
-    expect(resolveProviderCalls[0]?.name).toBe("vellum");
-    expect(resolveProviderOpts[0]?.providerOverride).toBe("anthropic");
-  });
-
-  test("a stored vellum GPU profile dispatches through the vellum adapter", async () => {
-    registerConnection(
-      { name: "vellum", provider: "vellum", auth: { type: "platform" } },
-      { name: "vellum", tag: "gpu-stub" },
-    );
-    setLlmConfig({
-      profiles: {
-        gpu: { provider: "vellum", model: "qwen/qwen3-8b" },
-      },
-    });
-
-    const result = await getConfiguredProvider("mainAgent", {
-      overrideProfile: "gpu",
-    });
-
-    expect(result).not.toBeNull();
-    expect(resolveProviderCalls[0]?.name).toBe("vellum");
-    expect(resolveProviderOpts[0]?.providerOverride).toBe("vellum");
-  });
-
   test("a stored chatgpt profile dispatches end-to-end through the real config loader", async () => {
     registerConnection(
       {
@@ -366,33 +325,6 @@ describe("routing identities", () => {
     expect(result).not.toBeNull();
     expect(resolveProviderCalls.length).toBe(1);
     expect(resolveProviderCalls[0]?.name).toBe("chatgpt-subscription");
-  });
-
-  test("resolveRoutingIdentity derives the vellum upstream from the model", () => {
-    expect(resolveRoutingIdentity("vellum", "claude-opus-4-8")).toEqual({
-      connectionName: "vellum",
-      expectedProvider: "anthropic",
-    });
-    expect(
-      resolveRoutingIdentity("vellum", "accounts/fireworks/models/glm-5p3"),
-    ).toEqual({ connectionName: "vellum", expectedProvider: "fireworks" });
-    expect(resolveRoutingIdentity("vellum", "qwen/qwen3-8b")).toEqual({
-      connectionName: "vellum",
-      expectedProvider: "vellum",
-    });
-  });
-
-  test("resolveRoutingIdentity throws loudly for an unroutable vellum model", () => {
-    expect(() => resolveRoutingIdentity("vellum", "not-a-real-model")).toThrow(
-      ConnectionResolutionError,
-    );
-    try {
-      resolveRoutingIdentity("vellum", "not-a-real-model");
-    } catch (err) {
-      expect((err as ConnectionResolutionError).reason).toBe(
-        "unroutable_managed_model",
-      );
-    }
   });
 
   test("resolveRoutingIdentity maps chatgpt to the subscription row with an openai upstream", () => {
@@ -427,59 +359,6 @@ describe("routing identities", () => {
     expect(resolveRoutingIdentity(undefined, "claude-opus-4-8")).toBeNull();
   });
 
-  test("vellum identity resolves through the canonical row with the derived upstream override", async () => {
-    fakeConnections.set("vellum", {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-    fakeProviders.set("conn:vellum", { name: "anthropic", tag: "managed" });
-
-    const provider = await tryResolveProviderForConnectionName(
-      "ignored-stale-name",
-      { llm: {} } as never,
-      "vellum",
-      "claude-opus-4-8",
-    );
-
-    expect(provider).toEqual({
-      name: "anthropic",
-      tag: "managed",
-      routeAttribution: {
-        connectionName: "vellum",
-        isManagedRoute: true,
-      },
-    } as never);
-    expect(resolveProviderCalls[0]?.name).toBe("vellum");
-    expect(resolveProviderOpts[0]?.providerOverride).toBe("anthropic");
-  });
-
-  test("vellum identity + GPU model threads vellum as the upstream override", async () => {
-    fakeConnections.set("vellum", {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-    fakeProviders.set("conn:vellum", { name: "vellum", tag: "gpu" });
-
-    const provider = await tryResolveProviderForConnectionName(
-      "ignored-stale-name",
-      { llm: {} } as never,
-      "vellum",
-      "qwen/qwen3-8b",
-    );
-
-    expect(provider).toEqual({
-      name: "vellum",
-      tag: "gpu",
-      routeAttribution: {
-        connectionName: "vellum",
-        isManagedRoute: true,
-      },
-    } as never);
-    expect(resolveProviderOpts[0]?.providerOverride).toBe("vellum");
-  });
-
   test("chatgpt identity resolves the subscription row by name with an openai override", async () => {
     fakeConnections.set("chatgpt-subscription", {
       name: "chatgpt-subscription",
@@ -506,7 +385,6 @@ describe("routing identities", () => {
       tag: "subscription",
       routeAttribution: {
         connectionName: "chatgpt-subscription",
-        isManagedRoute: false,
       },
     } as never);
     expect(resolveProviderCalls[0]?.name).toBe("chatgpt-subscription");
@@ -541,7 +419,6 @@ describe("routing identities", () => {
 
     expect(provider?.routeAttribution).toEqual({
       connectionName: "chatgpt-subscription",
-      isManagedRoute: false,
     });
     expect(resolveProviderCalls[0]?.name).toBe("chatgpt-subscription");
     expect(resolveProviderOpts[0]?.providerOverride).toBe("openai");
@@ -550,29 +427,6 @@ describe("routing identities", () => {
   // A second managed row is creatable under any non-reserved name: only the
   // canonical name is refused at the create route, and `provider: "vellum"`
   // derives platform auth. Managed-ness is the row, never its name.
-  test("a managed row under a non-canonical name carries managed route attribution", async () => {
-    fakeConnections.set("managed-openai", {
-      name: "managed-openai",
-      provider: "vellum",
-      auth: { type: "platform" },
-    });
-    fakeProviders.set("conn:managed-openai", {
-      name: "openai",
-      tag: "managed",
-    });
-
-    const provider = await tryResolveProviderForConnectionName(
-      "managed-openai",
-      { llm: {} } as never,
-      "openai",
-      "gpt-5.5",
-    );
-
-    expect(provider?.routeAttribution).toEqual({
-      connectionName: "managed-openai",
-      isManagedRoute: true,
-    });
-  });
 
   test("chatgpt identity with no subscription row throws not_found (never a silent fallback)", async () => {
     await expect(
@@ -630,26 +484,6 @@ describe("entry-name providers", () => {
     // The label is not a vendor: the row's own provider drives dispatch,
     // so no override is threaded.
     expect(resolveProviderOpts[0]?.providerOverride).toBeUndefined();
-  });
-
-  test("a vellum-kind entry derives its upstream from the model", async () => {
-    registerConnection(
-      { name: "work-managed", provider: "vellum", auth: { type: "platform" } },
-      { name: "anthropic", tag: "managed-stub" },
-    );
-    setLlmConfig({
-      profiles: {
-        managed: { provider: "work-managed", model: "claude-opus-4-8" },
-      },
-    });
-
-    const result = await getConfiguredProvider("mainAgent", {
-      overrideProfile: "managed",
-    });
-
-    expect(result).not.toBeNull();
-    expect(resolveProviderCalls[0]?.name).toBe("work-managed");
-    expect(resolveProviderOpts[0]?.providerOverride).toBe("anthropic");
   });
 
   test("an entry label alongside an explicit provider_connection still dispatches", async () => {
@@ -721,43 +555,5 @@ describe("entry-name providers", () => {
 
     expect(result).not.toBeNull();
     expect(resolveProviderCalls[0]?.name).toBe("anthropic-work");
-  });
-
-  test("a profile naming no row is healed away at selection", async () => {
-    // Selection treats an unresolvable provider like an incomplete profile:
-    // the broken winner loses and the next rung's model AND transport apply
-    // together, restoring the pre-open-schema self-healing. The anchor is
-    // the managed default, so the heal lands on the vellum route.
-    registerConnection(
-      { name: "vellum", provider: "vellum", auth: { type: "platform" } },
-      { name: "anthropic", tag: "managed-anchor" },
-    );
-    setLlmConfig({
-      profiles: {
-        ghost: { provider: "no-such-entry", model: "claude-opus-4-8" },
-      },
-    });
-
-    const result = await getConfiguredProvider("mainAgent", {
-      overrideProfile: "ghost",
-    });
-
-    expect(result).not.toBeNull();
-    expect(resolveProviderCalls[0]?.name).toBe("vellum");
-  });
-
-  test("healing hands off to the anchor, whose own failures stay loud", async () => {
-    // With the broken profile healed away, resolution rests on the managed
-    // anchor; its canonical row missing is a boot-seeding violation and
-    // throws explainably rather than masquerading as the ghost profile.
-    setLlmConfig({
-      profiles: {
-        ghost: { provider: "no-such-entry", model: "claude-opus-4-8" },
-      },
-    });
-
-    await expect(
-      getConfiguredProvider("mainAgent", { overrideProfile: "ghost" }),
-    ).rejects.toMatchObject({ reason: "not_found", connectionName: "vellum" });
   });
 });

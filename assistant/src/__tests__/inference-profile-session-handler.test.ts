@@ -73,24 +73,26 @@ import { setConfig } from "./helpers/set-config.js";
 
 await initializeDb();
 
-// The Vellum-managed connection row the default profiles resolve to.
 getDb()
   .insert(providerConnections)
   .values({
-    name: "vellum",
-    provider: "vellum",
-    auth: JSON.stringify({ type: "platform" }),
+    ...NAMED_TEST_CONNECTION,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   })
   .onConflictDoNothing()
   .run();
+setConfig("llm", { profiles: NAMED_TEST_PROFILES });
 
 import {
   closeInferenceProfileSession,
   listInferenceProfileSessionsWithRemaining,
   setInferenceProfileSession,
 } from "../runtime/routes/inference-profile-session-handler.js";
+import {
+  NAMED_TEST_CONNECTION,
+  NAMED_TEST_PROFILES,
+} from "./helpers/named-profiles.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -405,27 +407,7 @@ describe("setInferenceProfileSession", () => {
       );
       expect(getConversation(conv.id)?.inferenceProfile).toBeNull();
     } finally {
-      setConfig("llm", {});
-    }
-  });
-
-  test("open with an unavailable profile — refuses the pin and names the fix", async () => {
-    const conv = createConversation("sess-handler-unavailable-profile");
-    managedProxyEnabled = false;
-    try {
-      const promise = setInferenceProfileSession({
-        conversationId: conv.id,
-        profile: "balanced",
-        ttlSeconds: 300,
-      });
-      await expect(promise).rejects.toThrow(/Not signed in to Vellum/);
-      await expect(promise).rejects.toThrow(
-        /assistant inference send --profile balanced "Reply with OK"/,
-      );
-      // Nothing was pinned.
-      expect(getConversation(conv.id)?.inferenceProfile).toBeNull();
-    } finally {
-      managedProxyEnabled = true;
+      setConfig("llm", { profiles: NAMED_TEST_PROFILES });
     }
   });
 
@@ -450,7 +432,10 @@ describe("setInferenceProfileSession", () => {
       })
       .onConflictDoNothing()
       .run();
-    setConfig("llm", { defaultProvider: { provider: "anthropic" } });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      defaultProvider: { provider: "anthropic" },
+    });
     try {
       const result = await setInferenceProfileSession({
         conversationId: conv.id,
@@ -461,7 +446,7 @@ describe("setInferenceProfileSession", () => {
     } finally {
       managedProxyEnabled = true;
       delete storedKeys["credential/anthropic/api_key"];
-      setConfig("llm", {});
+      setConfig("llm", { profiles: NAMED_TEST_PROFILES });
     }
   });
 

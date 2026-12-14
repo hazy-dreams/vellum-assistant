@@ -66,14 +66,13 @@ describe("LLM call-site catalog", () => {
     expect(extra).toEqual([]);
   });
 
-  test("every CALL_SITE_DEFAULTS profile, when present, is a non-empty string", () => {
-    for (const [, config] of Object.entries(CALL_SITE_DEFAULTS)) {
-      // A call site may omit `profile` to inherit the workspace default config.
-      if (config.profile === undefined) {
+  test("every call site except mainAgent falls back to a helper tier", () => {
+    for (const [id, config] of Object.entries(CALL_SITE_DEFAULTS)) {
+      if (id === "mainAgent") {
+        expect(config.helper).toBeUndefined();
         continue;
       }
-      expect(typeof config.profile).toBe("string");
-      expect(config.profile.length).toBeGreaterThan(0);
+      expect(config.helper === "smart" || config.helper === "fast").toBe(true);
     }
   });
 });
