@@ -4,11 +4,13 @@ import type {
   Options,
   Query,
   SDKMessage,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
 import { preflightClaudeSdkAuth } from "../../agent/claude-sdk/auth.js";
 import { resolveClaudeSdkInferenceOptions } from "../../agent/claude-sdk/inference-options.js";
+import { prepareSdkPrompt } from "../../agent/claude-sdk/session.js";
 import { claudeSdkTimeoutEnvironment } from "../../agent/claude-sdk/timeout.js";
 import { getConfig } from "../../config/loader.js";
 import type { ToolDefinition } from "../../tools/tool-types.js";
@@ -81,7 +83,7 @@ const toolEnvelopeSchema = z.object({
 });
 
 export type ClaudeSdkQuery = (params: {
-  prompt: string;
+  prompt: string | AsyncIterable<SDKUserMessage>;
   options: Options;
 }) => Pick<Query, "close"> & AsyncIterable<SDKMessage>;
 
@@ -292,6 +294,24 @@ function structuredPlan(
   return undefined;
 }
 
+function hasMedia(blocks: ContentBlock[]): boolean {
+  return blocks.some(
+    (block) =>
+      block.type === "image" ||
+      block.type === "file" ||
+      (block.type === "tool_result" && hasMedia(block.contentBlocks ?? [])),
+  );
+}
+
+async function mediaPrompt(
+  messages: Message[],
+): Promise<AsyncIterable<SDKUserMessage>> {
+  const message = await prepareSdkPrompt(messages);
+  return (async function* () {
+    yield message;
+  })();
+}
+
 function serializeMessages(messages: Message[]): string {
   const transcript = messages.map((message) => ({
     role: message.role,
@@ -387,7 +407,9 @@ export class ClaudeAgentSdkProvider implements Provider {
         "Claude subscription cannot combine stop sequences and structured output",
       );
     }
-    const prompt = serializeMessages(messages);
+    const prompt = messages.some((message) => hasMedia(message.content))
+      ? await mediaPrompt(messages)
+      : serializeMessages(messages);
     for (const key of [
       "temperature",
       "top_p",
@@ -499,8 +521,14 @@ export class ClaudeAgentSdkProvider implements Provider {
           continue;
         }
         if (message.subtype !== "success" || message.is_error) {
+          const detail =
+            message.subtype === "success"
+              ? message.result
+              : message.errors.join("; ");
           throw new ProviderError(
-            `Claude subscription inference failed: ${message.subtype}`,
+            `Claude subscription inference failed: ${message.subtype}${
+              detail ? `: ${safeStringSlice(detail, 0, 500)}` : ""
+            }`,
             this.name,
             400,
           );
