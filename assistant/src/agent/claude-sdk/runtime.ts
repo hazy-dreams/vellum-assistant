@@ -83,6 +83,12 @@ export interface ClaudeSdkRunOptions {
   deferAssistantOutput?: boolean;
   resolveTools?: (history: Message[]) => ToolDefinition[];
   onToolsSent?: (tools: ToolDefinition[]) => void;
+  /** Ends the run after a tool batch so the caller can compact the history. */
+  shouldYieldForBudget?: (history: Message[]) => boolean;
+  /** Model-only note appended to the run's first prompt. */
+  guidance?: string;
+  /** The previous run of this turn paused for compaction; restart its request. */
+  restartTurn?: boolean;
   /** Injectable transport for lifecycle tests; production uses the pinned SDK. */
   query?: (params: {
     prompt: AsyncIterable<SDKUserMessage>;
@@ -95,6 +101,8 @@ export interface ClaudeSdkRunOptions {
 export interface ClaudeSdkRunResult extends AgentLoopRunResult {
   reason: AgentLoopExitReason;
   error?: Error;
+  /** The run stopped for `shouldYieldForBudget`; the turn is not finished. */
+  budgetYield?: boolean;
 }
 
 /** Streaming input stays open for hook-requested continuations, then drains. */
@@ -143,6 +151,7 @@ export async function runClaudeSdkAgent(
   const newMessages: Message[] = [];
   let reason: AgentLoopExitReason = "no_tool_calls";
   const getReason = (): AgentLoopExitReason => reason;
+  let budgetYield = false;
   let error: Error | undefined;
   let query: ReturnType<NonNullable<ClaudeSdkRunOptions["query"]>> | undefined;
   const input = new InputQueue();
@@ -748,7 +757,11 @@ export async function runClaudeSdkAgent(
       tools: toolSet,
       executablePath: auth.executablePath,
     });
-    const session = await store?.begin({ messages: history, fingerprint });
+    const session = await store?.begin({
+      messages: history,
+      fingerprint,
+      restartTurn: options.restartTurn,
+    });
     // A saved frontier can split a canonical message after role repair. Its
     // boundary indexes that split, not the caller's unsplit outbound copy.
     // Reapply the shared sanitizer only when the store has reshaped history;
@@ -763,6 +776,7 @@ export async function runClaudeSdkAgent(
         promptMessages,
         session?.sessionId,
         session?.resume ? 0 : session?.currentTurnStart,
+        options.guidance,
       ),
     );
     const sdk =
@@ -856,7 +870,11 @@ export async function runClaudeSdkAgent(
                       hasToolUse: toolCount > 0,
                       history,
                     });
-                    if (decision === "handoff") {
+                    budgetYield =
+                      decision !== "handoff" &&
+                      getReason() === "no_tool_calls" &&
+                      options.shouldYieldForBudget?.(history) === true;
+                    if (decision === "handoff" || budgetYield) {
                       reason = "checkpoint_handoff";
                       void query?.interrupt().catch(() => {
                         // The subprocess can close before its interrupt acknowledgement.
@@ -1398,5 +1416,8 @@ export async function runClaudeSdkAgent(
     reason,
     error,
     exitReason: getReason() === "checkpoint_handoff" ? "handoff" : null,
+    ...(budgetYield && getReason() === "checkpoint_handoff"
+      ? { budgetYield: true }
+      : {}),
   };
 }
