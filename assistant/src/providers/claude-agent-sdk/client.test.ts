@@ -1,9 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import type {
-  Options,
   SDKMessage,
   SDKResultSuccess,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
@@ -74,7 +74,7 @@ function success(overrides: Partial<SDKResultSuccess> = {}): SDKResultSuccess {
 }
 
 function fixture(events: SDKMessage[] = [success()]) {
-  const calls: { prompt: string; options: Options }[] = [];
+  const calls: Parameters<ClaudeSdkQuery>[0][] = [];
   const close = mock(() => {});
   const query: ClaudeSdkQuery = (params) => {
     calls.push(params);
@@ -482,7 +482,14 @@ describe("Claude subscription auxiliary provider", () => {
     }
   });
 
-  test("rejects unsupported attachments and never sends raw thinking", async () => {
+  test("includes Claude Code's error text when a result is flagged as an error", async () => {
+    const f = fixture([success({ is_error: true, result: "API failed" })]);
+    await expect(f.provider.sendMessage(messages)).rejects.toThrow(
+      "Claude subscription inference failed: success: API failed",
+    );
+  });
+
+  test("never sends raw thinking", async () => {
     const f = fixture();
     const content: ContentBlock[] = [
       { type: "text", text: "Read history" },
@@ -493,23 +500,71 @@ describe("Claude subscription auxiliary provider", () => {
       },
     ];
     await f.provider.sendMessage([{ role: "assistant", content }]);
+    expect(f.calls[0].prompt).toBeString();
     expect(f.calls[0].prompt).not.toContain("private reasoning");
-    await expect(
-      f.provider.sendMessage([
-        {
-          role: "user",
-          content: [
-            {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: "image/png",
-                data: "image",
-              },
-            },
-          ],
-        },
-      ]),
-    ).rejects.toThrow("do not support image");
+  });
+
+  test("sends images from history and tool results as image blocks", async () => {
+    const f = fixture();
+    const image = (data: string): ContentBlock => ({
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data },
+    });
+    await f.provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Here is a screenshot" },
+          image(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+          ),
+        ],
+      },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "file_read", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: "Read image",
+            contentBlocks: [
+              image(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+              ),
+            ],
+          },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "Summarize the chat" }] },
+    ]);
+    const prompt = f.calls[0].prompt;
+    if (typeof prompt === "string") {
+      throw new Error("expected a streamed user message");
+    }
+    const sent: SDKUserMessage[] = [];
+    for await (const message of prompt) {
+      sent.push(message);
+    }
+    expect(sent).toHaveLength(1);
+    const blocks = sent[0].message.content;
+    if (typeof blocks === "string") {
+      throw new Error("expected content blocks");
+    }
+    expect(
+      blocks.flatMap((block) =>
+        block.type === "image" && block.source.type === "base64"
+          ? [block.source.data]
+          : [],
+      ),
+    ).toEqual([
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+    ]);
+    const lastText = blocks.at(-1);
+    expect(lastText).toEqual({ type: "text", text: "Summarize the chat" });
   });
 });
