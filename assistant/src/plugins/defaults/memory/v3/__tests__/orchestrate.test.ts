@@ -2749,6 +2749,36 @@ describe("orchestrate: relevance cutoff", () => {
     expect(slugs).not.toContain("topic-b");
   });
 
+  test("a deleted page cannot set a span chunk's top and cut a live hit", async () => {
+    const lanes = await buildLanes();
+    const chunk1 = "apple appears in the first sentence here.";
+    const chunk2 = "elderberry shows up in the second sentence.";
+    denseHitsByQuery.set(chunk1, [
+      { article: "gone-page", section: 0, score: 0.9 },
+      { article: "topic-b", section: 0, score: 0.8 },
+    ]);
+    denseHitsByQuery.set(chunk2, [
+      { article: "topic-d", section: 0, score: 0.4 },
+    ]);
+
+    const result = await orchestrate(
+      makeTurn(1, `${chunk1} ${chunk2}`),
+      depsOf(lanes, {
+        denseK: 100,
+        spanQueryK: 7,
+        relevanceCutoff: CUTOFF,
+        selectorEnabled: false,
+        edgeCap: 0,
+      }),
+    );
+
+    const spanSlugs = result.lanes.finder
+      .filter((c) => c.lane === "span")
+      .map((c) => c.slug);
+    expect(spanSlugs).toContain("topic-b");
+    expect(spanSlugs).not.toContain("gone-page");
+  });
+
   test("pooled lines carry the score and scale of the hit that pooled them", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.7 }];

@@ -750,17 +750,17 @@ export async function orchestrate(
   // Several chunks can hit one article on different sections; they are
   // pooled strongest cosine first, so chunk order never decides which
   // sections fill the page's cap.
+  // Each chunk drops deleted pages before its cutoff, as `liveDensed` does,
+  // so a deleted page's lingering point cannot set a chunk's top.
   const spanHits = spanDensed
-    .flatMap((chunkHits) =>
-      cutoff
-        ? withinMarginOfTop(chunkHits, cutoff.denseMarginFromTop)
-        : chunkHits,
-    )
+    .flatMap((chunkHits) => {
+      const live = chunkHits.filter((hit) =>
+        deps.sectionIndex.byArticle.has(hit.article),
+      );
+      return cutoff ? withinMarginOfTop(live, cutoff.denseMarginFromTop) : live;
+    })
     .sort((a, c) => c.score - a.score);
   for (const hit of spanHits) {
-    if (!deps.sectionIndex.byArticle.has(hit.article)) {
-      continue;
-    }
     addSectionHit(
       hit.article,
       sectionDocByOrdinal(deps.sectionIndex, hit.article, hit.section),
