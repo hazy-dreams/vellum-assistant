@@ -1,31 +1,26 @@
-# Juno custom Vellum branch
+# Maintaining Juno's Vellum
 
-This is the maintained source for a private, Mac-local Vellum installation. `main` now combines the official Vellum 0.12.7 release with the complete Juno source line, including later upstream fixes. The existing `juno` branch and `checkpoint/juno-pre-v0.12.7-2026-11-04` preserve the pre-integration revision. New maintenance starts from `main`. A source push is not a release, installation or restart.
+This fork runs one assistant locally on a Mac. `main` is the only branch for new work. A push to `main` is not a release, an install or a restart: each of those is a separate step.
 
-## Included
+This page describes what the fork changes and how to build and check it. It avoids model names, version numbers and dates on purpose; those live in the code, the lockfiles and Git history. To run your own copy, see [FORKING.md](FORKING.md).
 
-- Claude subscription provider and settings UI from the original SDK integration, using native model discovery rather than additional version-pinned aliases.
-- GPT-6.1 Sol catalog/routing and 1M context metadata for the existing Claude aliases. Vellum's context budget is separate from native Claude context capacity.
-- Canonical parallel-tool result grouping, expected checkpoint interruption handling, conservative native guidance/session reuse, and cooperative explicit-tool yields with terminal acknowledgment.
-- [Stable native-history and workflow continuity](docs/juno-history-wake-continuity.md): display-only changes and same-role regrouping preserve safe reuse; background wakes own cancellation and processing; workflow results remain durable, fenced context.
-- Private macOS guards: fixed CLI target and bundled Bun; no public CLI fallback, shared locator/migration/cleanup, wrapper provisioning, automatic relocation or login-item writes. The updater stays off unless a build sets its own feed (`VELLUM_UPDATE_FEED_URL`); it never uses Vellum's.
-- Private build-only packaging with an explicit CLI parameter, Git-derived build stamp, no public CLI seed, deliberate ad-hoc signing and no automatic launch. Self-update releases are re-signed afterwards with one stable identity (`scripts/release-artifacts.ts`, see [FORKING.md](FORKING.md)).
+## What the fork changes
 
-See [Claude runtime documentation](assistant/docs/claude-subscription.md) for integration, accounting and licensing boundaries. The SDK and native executable are not made MIT-licensed by this repository. No third-party binary, extracted native implementation, assistant state, credentials or dependency bundle is checked in.
+- **Subscriptions instead of API keys.** A Claude subscription through Claude Code, or a ChatGPT subscription, can power the assistant. Model lists come from each provider live, so new models show up without code changes. See [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md) for how the Claude path works and its licensing boundaries.
+- **Your own model profiles.** Vellum's managed inference presets and platform connection are removed from the assistant. You pick a main profile, and optional Smart and Fast helper profiles cover background jobs that don't set their own.
+- **Claude turn handling.** Parallel tool results are grouped, expected interruptions are handled, native sessions are reused conservatively, and history and background wakes stay continuous ([details](docs/juno-history-wake-continuity.md)).
+- **iMessage.** One direct chat with the guardian, including approvals and alerts ([design](docs/juno-imessage-home-channel.md), [setup](FORKING.md)).
+- **A private macOS app.** The desktop app runs a fixed CLI and bundled Bun. It doesn't fall back to a public CLI, move itself, or add login items. The updater stays off unless a build sets its own feed (`VELLUM_UPDATE_FEED_URL`), and it never uses Vellum's.
 
-## Source and installed-build provenance
+No third-party binary, assistant state, credentials or dependency bundle is checked in. The Claude Agent SDK and Claude Code keep their own licenses.
 
-Original upstream base: `146e228b4c8e9111b3c255f0b9c7a82fe2c0cd45`.
+## Where the history lives
 
-The November 4 source integration merges official release `v0.12.7` at `25875c100149cc3c1f04d4acc3b77aca64531a83` with the pre-integration Juno tip `d4a22f9902ba25b3f833b65b519bdfc3a78d3198`. Both histories are retained, including upstream fixes newer than the release branch. Relative to the Juno tip, the merge changes release version metadata, two release-build workflow files, and this maintenance document; application implementation and dependency resolutions are unchanged. The `juno` branch remains at that tip as a historical reference, not the branch for new work.
+Upstream Vellum merges and every change since are in Git history and the pull requests on this repository. [docs/juno-source-baseline.json](docs/juno-source-baseline.json) records the files reconciled when the fork was consolidated. A version label on an app doesn't identify a commit; build receipts (commit, hashes, toolchain, signing) stay outside this repository.
 
-The [source baseline manifest](docs/juno-source-baseline.json) records the unchanged integration files reconciled against the installed source. Private desktop sources are normalized separately so personal machine paths are not public. Local deployment receipts must record the source commit, source/artifact hashes, toolchain, target path, signing mode and any deviations; keep those receipts outside this repository.
+## Checking the source
 
-This consolidation does **not** claim bit-for-bit reproduction of the historical installed desktop. Its assembly predates this source commit and included an incompletely recorded app/asar assembly, a package version override, Electron 42.2.0 and ad-hoc signing. Source package versions also differ by package. Do not infer that a version label identifies a Git commit, that all installed files equal this tree, or that pushing this branch updates an app.
-
-## Source verification
-
-Use a separate checkout, never a running runtime tree. Tool versions are pinned in `.tool-versions`, `.nvmrc`, manifests and `bun.lock`: Bun 1.3.11, Electron 42.2.0, electron-builder 26.8.1 and electron-vite 5.0.0. Put the pinned `bun` and `bunx` on PATH. Record macOS/Xcode versions for native builds.
+Use a separate checkout, never a running runtime tree. Tool versions are pinned in `.tool-versions`, `.nvmrc`, the package manifests and `bun.lock`; put the pinned `bun` and `bunx` on PATH.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -45,53 +40,26 @@ bun assistant/scripts/generate-bundled-plugin-packages.ts
 (cd clients/web && VITE_PLATFORM_MODE=false SENTRY_UPLOAD_SOURCE_MAPS=false bun run build)
 ```
 
-Run additional changed-file tests separately, from their package directory. Do not run unscoped `bun test` from the repository root: package preloads isolate state, and unrelated files can leak module mocks when combined. Some generated inputs are ignored by Git and must be regenerated on a fresh checkout.
+Run tests for the files you changed from their own package directory. Don't run an unscoped `bun test` from the repository root: package preloads isolate state, and unrelated files can leak module mocks into each other. Some generated inputs are ignored by Git and must be regenerated on a fresh checkout.
 
-For the desktop JavaScript build and preload check, explicitly select a prepared CLI target:
+## Building the macOS app
 
-```sh
-export VELLUM_PRIVATE_CLI_ENTRY="$(pwd)/cli/src/index.ts"
-export VELLUM_ENVIRONMENT=production
-(cd clients/macos && bun run build)
-(cd clients/macos && bun test scripts/preload-externals.test.ts)
-```
-
-Using a checkout target here is for build verification only. An installed desktop must point to a complete, validated, immutable runtime graph outside a mutable development checkout. The fixed-path existence check alone does not certify that graph or its dependencies.
-
-### Consolidation verification, October 25, 2026
-
-- SDK/dispatch: 255 tests passed, 890 assertions, 9 files.
-- Provider/accounting/cache: 73 tests passed in isolated file runs.
-- Changed web settings/model-picker tests: 340 passed across 17 files.
-- Private desktop guard/build/signing checks: 15 passed; inherited desktop CLI/relocation/menu coverage and preload build check also passed.
-- Backend, web and macOS typechecks passed in the isolated checkout. OpenAPI regeneration matched the committed spec. Web production and desktop JavaScript builds passed.
-- Initial combined backend run hit cross-file database-mock contamination; the exact SDK suite and other files passed when isolated. The preload test initially lacked `bunx`; it passed with the pinned toolchain on PATH.
-
-These are focused offline checks, not the full monorepo suite or native packaged-app acceptance. The installed-layout typecheck's separate declaration-portability errors are not represented as repaired. No fresh live-Claude inference or subscription quota measurement was performed for consolidation.
-
-## Optional macOS app packaging, build only
-
-Run only in an isolated checkout with locked dependencies and generated inputs prepared. `bun run pack` builds native assets and writes an unpacked app under `clients/macos/dist-private`; it **does not launch, install, publish or restart**. It never generates a public CLI seed. `--open` and other flags are rejected.
+Run in a separate checkout with locked dependencies and generated inputs prepared. `bun run pack` builds native assets and writes an unpacked app under `clients/macos/dist-private`. It doesn't launch, install, publish or restart anything, and flags such as `--open` are rejected.
 
 ```sh
-export VELLUM_PRIVATE_CLI_ENTRY=/absolute/immutable-runtime/cli/src/index.ts
+export VELLUM_PRIVATE_CLI_ENTRY=bundled   # or an absolute path to a runtime's cli/src/index.ts
 export VELLUM_ENVIRONMENT=production
-export ELECTRON_TARGET_ARCH=arm64
 (cd clients/macos && bun run pack)
 ```
 
-The path is supplied locally at build time, not committed. The pack script sets explicit ad-hoc signing, disables identity auto-discovery and uses plain entitlements. For a self-updating release, `scripts/release-artifacts.ts` then re-signs the packed app with a fixed identity, keeping each item's entitlements. The builder rejects provisioning profiles. Signing is not notarization and does not guarantee Keychain, safeStorage, Input Monitoring or other native permission continuity.
+A plain pack is signed ad hoc with plain entitlements and never checks for updates. For a self-updating release, `scripts/release-artifacts.ts` re-signs the packed app with one stable identity, keeping each part's entitlements; FORKING.md walks through it. Signing isn't notarization, and it doesn't guarantee that Keychain, safeStorage, Input Monitoring or other macOS permissions carry over between builds. Inspect the built app for anything private before publishing it.
 
-The full native packaging path was not executed during this source consolidation. Native assets require macOS/Xcode and downloads may be needed; record toolchain/download provenance and inspect all build warnings. Inherited Quick Look hooks can continue without an extension after a build/sign failure, and the Bun fetch helper has incomplete missing-checksum enforcement. Inspect/verify resulting artifacts before any separately approved deployment.
+Never run a build inside the live runtime, replace an installed app by hand, or edit registry pointers as part of a build. Installing on the assistant's own machine is a separate, approved step with its own backup and idle check.
 
-Do not run this command in the existing production graph, replace an installed app, edit registry pointers, or perform an automatic cutover. Deployment requires its own authorization, recovery plan and idle checks. Never move or clean a runtime merely because its historical directory name looks temporary.
+## Maintenance rules
 
-## Maintenance discipline
-
-1. Branch from the current `main` commit in a separate worktree; preserve unrelated dirty work and the historical `juno` checkpoint.
-2. Add the smallest regression, fix it, and run relevant isolated checks. Avoid live subscription calls for routine adapter tests.
-3. Review the complete diff, including new files, for personal paths, secrets, private state and build artifacts. Test logs and deployment receipts stay outside the repository.
-4. Publish source integration to `main` only with explicit approval, using a non-force update after verifying its current tip. Retain `[skip ci]` on source-only integration commits because inherited main-branch workflows can publish artifacts or send external notifications; do not dispatch those workflows or create `release/v*` branches without separate authorization. Verify the remote SHA and retained checkpoints. A source push is not a release or deployment.
-5. When a deployment is separately authorized, record its exact commit and hashes privately. Do not call it installed until process identity/readiness and intended source/artifact hashes are verified.
-
-Known open limits include the inherited abort-during-session-completion write race, native post-cancel retry behavior, unmeasured quota savings, and unverified OS reboot/restore/native-permission continuity. The custom branch is not a blanket certification of these cases.
+1. Branch from current `main` in a separate worktree. Leave unrelated work alone.
+2. Add the smallest regression test, fix the bug, and run the relevant checks. Routine adapter tests don't make live subscription calls.
+3. Review the whole diff, new files included, for personal paths, secrets, private state and build artifacts. The pre-commit hook checks for real-looking emails and phone numbers.
+4. Merge to `main` only with explicit approval, without force-pushing. Inherited upstream workflows can publish artifacts or send notifications, so don't dispatch them or create `release/v*` branches without separate approval.
+5. A deployment is its own approved step. Don't call something installed until the running processes and the intended source and artifact hashes are checked.

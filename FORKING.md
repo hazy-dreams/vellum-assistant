@@ -9,7 +9,7 @@ The official Vellum downloads, cloud sign-in and `bun install -g vellum` package
 ## What you need
 
 - A Mac with Apple silicon.
-- Bun 1.3.11, the version pinned in `.tool-versions`. `setup.sh` installs it if it is missing.
+- Bun, at the version pinned in `.tool-versions`. `setup.sh` installs it if it is missing.
 - A model subscription or key. This fork is set up for a **Claude subscription** through Claude Code (see [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md)), with a ChatGPT subscription as an option. Regular provider API keys also work.
 - Xcode Command Line Tools, only if you build the desktop app.
 
@@ -67,10 +67,10 @@ Sign in to Claude Code on the same Mac with your Claude subscription, then pick 
 The iMessage channel uses [Linq](https://linqapp.com) to give your assistant a phone line. The assistant only answers one direct chat: you, texting its line, using iMessage. Group chats, other senders and SMS-only messages are ignored. Design notes are in [docs/juno-imessage-home-channel.md](docs/juno-imessage-home-channel.md).
 
 1. **Get a Linq line and API token.** Create a Linq account and note your line's number (for example `+15555550100`).
-2. **Store the token** as the credential `linq:api_token`. From a terminal with the variables from step 1 set (not a chat with the assistant):
+2. **Store the token** as the credential `linq:api_token`. From a terminal with the variables from step 1 set, run the command below. It prints a one-time link; open it and paste the token there, so it never lands in your shell history or a chat:
 
    ```sh
-   assistant credentials set --service linq --field api_token '<your token>'
+   assistant credentials prompt --service linq --field api_token --label "Linq API token"
    ```
 
 3. **Register your own iMessage address as the guardian's.** This opens a form in the web app, so keep it open; enter the phone number or email you use for iMessage and keep "mark verified" checked:
@@ -91,7 +91,7 @@ At startup the gateway asks Linq to confirm that this exact direct chat exists b
 
 ## 4. Optional: build the desktop app
 
-The app is an Electron window around the web UI. See the "Optional macOS app packaging" section of [JUNO.md](JUNO.md) for the build command. The build is signed ad hoc (no Apple Developer account needed), so macOS asks you to allow it once under **System Settings → Privacy & Security → Open Anyway**. Install it in `/Applications` yourself; this build doesn't move itself there.
+The app is an Electron window around the web UI. The build command is in the "Building the macOS app" section of [JUNO.md](JUNO.md). A plain build is signed ad hoc (no Apple Developer account needed), so macOS asks you to allow it once under **System Settings → Privacy & Security → Open Anyway**. Install it in `/Applications` yourself; the app doesn't move itself there.
 
 ### Optional: let the app update itself
 
@@ -103,13 +103,14 @@ A plain build never checks for updates. To ship updates to your own Macs, you ne
    bash clients/macos/scripts/create-signing-identity.sh "My Vellum Code Signing"
    ```
 
-   Keep that Mac's keychain safe. Anyone with the key can publish updates your app will accept; if you lose it, each Mac needs one manual reinstall.
+   Keep that Mac's keychain safe. Anyone with the key can publish updates your app will accept; if you lose it, each Mac needs one manual reinstall. The signing keychain locks again after a restart; the script prints the command that unlocks it.
 
 2. **Build a release** with a version higher than the installed one and your feed baked in. For a GitHub fork, the feed is the latest release's download folder:
 
    ```sh
    export VELLUM_UPDATE_FEED_URL=https://github.com/<you>/vellum-assistant/releases/latest/download/
-   export VELLUM_APP_VERSION=1.0.1
+   export VELLUM_APP_VERSION=<new version>
+   export VELLUM_PRIVATE_CLI_ENTRY=bundled
    (cd clients/macos && bun run pack && bun scripts/release-artifacts.ts)
    ```
 
@@ -117,7 +118,7 @@ A plain build never checks for updates. To ship updates to your own Macs, you ne
 
 3. **Publish** both files as assets of a new GitHub release and mark it latest. The release is public if your fork is, so check that the app contains nothing private first.
 
-4. **Install the first update-capable version by hand** (unzip it into `/Applications`). From then on the app checks the feed at launch and every 4 hours, downloads new versions in the background and installs them when you quit or pick restart in the update notice.
+4. **Install the first update-capable version by hand** (unzip it into `/Applications`). From then on the app checks the feed at launch and periodically, downloads new versions in the background and installs them when you quit or pick restart in the update notice.
 
 One feed serves one architecture (Apple silicon by default). Updates only work while the app runs from a writable folder such as `/Applications`, not straight from Downloads.
 
