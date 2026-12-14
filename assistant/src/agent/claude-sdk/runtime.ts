@@ -83,6 +83,10 @@ export interface ClaudeSdkRunOptions {
   deferAssistantOutput?: boolean;
   resolveTools?: (history: Message[]) => ToolDefinition[];
   onToolsSent?: (tools: ToolDefinition[]) => void;
+  /** Ends the run after a tool batch so the caller can compact the history. */
+  shouldYieldForBudget?: (history: Message[]) => boolean;
+  /** Model-only note delivered with the next tool batch. */
+  guidance?: string;
   /** Injectable transport for lifecycle tests; production uses the pinned SDK. */
   query?: (params: {
     prompt: AsyncIterable<SDKUserMessage>;
@@ -95,6 +99,8 @@ export interface ClaudeSdkRunOptions {
 export interface ClaudeSdkRunResult extends AgentLoopRunResult {
   reason: AgentLoopExitReason;
   error?: Error;
+  /** The run stopped for `shouldYieldForBudget`; the turn is not finished. */
+  budgetYield?: boolean;
 }
 
 /** Streaming input stays open for hook-requested continuations, then drains. */
@@ -143,6 +149,7 @@ export async function runClaudeSdkAgent(
   const newMessages: Message[] = [];
   let reason: AgentLoopExitReason = "no_tool_calls";
   const getReason = (): AgentLoopExitReason => reason;
+  let budgetYield = false;
   let error: Error | undefined;
   let query: ReturnType<NonNullable<ClaudeSdkRunOptions["query"]>> | undefined;
   const input = new InputQueue();
@@ -287,7 +294,7 @@ export async function runClaudeSdkAgent(
   const deferredCalls = new Set<string>();
   let syntheticCalls: ToolUseContent[] = [];
   let syntheticContext: string | undefined;
-  const modelOnlyContext: string[] = [];
+  const modelOnlyContext: string[] = options.guidance ? [options.guidance] : [];
   let guidanceAwaitingModel = false;
   const guidanceSignals: AbortSignal[] = [];
   const observeGuidanceContinuation = (): void => {
@@ -856,7 +863,10 @@ export async function runClaudeSdkAgent(
                       hasToolUse: toolCount > 0,
                       history,
                     });
-                    if (decision === "handoff") {
+                    budgetYield =
+                      decision !== "handoff" &&
+                      options.shouldYieldForBudget?.(history) === true;
+                    if (decision === "handoff" || budgetYield) {
                       reason = "checkpoint_handoff";
                       void query?.interrupt().catch(() => {
                         // The subprocess can close before its interrupt acknowledgement.
@@ -1398,5 +1408,8 @@ export async function runClaudeSdkAgent(
     reason,
     error,
     exitReason: getReason() === "checkpoint_handoff" ? "handoff" : null,
+    ...(budgetYield && getReason() === "checkpoint_handoff"
+      ? { budgetYield: true }
+      : {}),
   };
 }

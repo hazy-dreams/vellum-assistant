@@ -1961,6 +1961,82 @@ describe("Claude SDK root runtime regressions", () => {
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
 
+  test.each([true, false])(
+    "the budget check after a tool batch ends the run for compaction only when over the line (over=%s)",
+    async (over) => {
+      const seen: Message[][] = [];
+      const f = transport(async function* ({ options }) {
+        yield* toolFrames("budget-yield");
+        const client = await connect(options.mcpServers?.vellum);
+        await authorize(options, "budget-yield");
+        await invoke(client, "budget-yield");
+        await checkpoint(options);
+        yield* textBlocks("budget-after", ["Continued"]);
+        yield result();
+      });
+      f.options.shouldYieldForBudget = (history) => {
+        seen.push(structuredClone(history));
+        return over;
+      };
+      const output = await runClaudeSdkAgent(f.options);
+      expect(seen).toHaveLength(1);
+      expect(JSON.stringify(seen[0])).toContain("tool_result");
+      if (over) {
+        expect(output.reason).toBe("checkpoint_handoff");
+        expect(output.budgetYield).toBe(true);
+        expect(f.interrupt).toHaveBeenCalledTimes(1);
+      } else {
+        expect(output.error).toBeUndefined();
+        expect(output.reason).toBe("no_tool_calls");
+        expect(output.budgetYield).toBeUndefined();
+        expect(f.interrupt).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  test("a queued-message handoff is not reported as a budget yield", async () => {
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("budget-handoff");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "budget-handoff");
+      await invoke(client, "budget-handoff");
+      await checkpoint(options);
+      yield result();
+    });
+    f.options.run.onCheckpoint = async () => "handoff" as const;
+    f.options.shouldYieldForBudget = () => true;
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.reason).toBe("checkpoint_handoff");
+    expect(output.budgetYield).toBeUndefined();
+    expect(f.interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  test("run guidance reaches Claude with the next tool batch, not history", async () => {
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("guided");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "guided");
+      await invoke(client, "guided");
+      expect(await checkpoint(options)).toEqual([
+        {
+          hookSpecificOutput: {
+            hookEventName: "PostToolBatch",
+            additionalContext: "Fixture wrap-up note",
+          },
+        },
+      ]);
+      yield* textBlocks("guided-after", ["Status for the user"]);
+      yield result();
+    });
+    f.options.guidance = "Fixture wrap-up note";
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+    expect(output.reason).toBe("no_tool_calls");
+    expect(JSON.stringify(output.history)).not.toContain(
+      "Fixture wrap-up note",
+    );
+  });
+
   // Resume regressions use a fake native transport, the real in-memory MCP
   // bridge and temporary mapping files. They never start Claude or inference.
 

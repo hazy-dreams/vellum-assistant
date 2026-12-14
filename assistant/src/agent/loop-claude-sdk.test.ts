@@ -430,6 +430,158 @@ describe("AgentLoop Claude SDK dispatch", () => {
     expect(calls).toHaveLength(0);
   });
 
+  async function runBudgetYieldTurn(compactionClearsLine: boolean) {
+    const { provider, calls } = createMockProvider(
+      [textResponse("Must not use API")],
+      "claude-agent-sdk",
+    );
+    provider.tokenEstimationProvider = "anthropic";
+    const contextWindow = {
+      enabled: true,
+      maxInputTokens: 300_000,
+      targetBudgetRatio: 0.3,
+      compactThreshold: 0.8,
+      summaryBudgetRatio: 0.05,
+      overflowRecovery: {
+        enabled: true,
+        safetyMarginRatio: 0.05,
+        maxAttempts: 3,
+        interactiveLatestTurnCompression: "summarize" as const,
+        nonInteractiveLatestTurnCompression: "truncate" as const,
+      },
+    };
+    const toolRound: Message[] = [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_budget",
+            name: "example_tool",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_budget",
+            content: "result ".repeat(200_000),
+          },
+        ],
+      },
+    ];
+    const grown = [userMessage, ...toolRound];
+    const line = Math.floor(300_000 * 0.95) * 0.85;
+    expect(
+      estimatePromptTokensWithTools(
+        [userMessage],
+        "System",
+        tools,
+        "anthropic",
+      ),
+    ).toBeLessThan(line);
+    expect(
+      estimatePromptTokensWithTools(grown, "System", tools, "anthropic"),
+    ).toBeGreaterThan(line);
+    const compacted: Message[] = [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Condensed tool round" }],
+      },
+      userMessage,
+    ];
+    const compact = spyOn(compactModule, "defaultCompact").mockImplementation(
+      async (args) => ({
+        messages: compactionClearsLine ? compacted : args.messages,
+        compacted: true,
+        previousEstimatedInputTokens: 400_000,
+        estimatedInputTokens: compactionClearsLine ? 100 : 400_000,
+        maxInputTokens: 300_000,
+        thresholdTokens: 210_000,
+        compactedMessages: 1,
+        compactedPersistedMessages: 1,
+        summaryCalls: 1,
+        summaryInputTokens: 100,
+        summaryOutputTokens: 20,
+        summaryModel: "mock-summary",
+        summaryText: "Condensed tool round",
+      }),
+    );
+    restore.push(() => compact.mockRestore());
+    registerPlugin({
+      manifest: { name: `budget-yield-${randomUUID()}`, version: "0.0.0" },
+      hooks: { [HOOKS.POST_COMPACT]: async () => {} },
+    });
+    const runs: ClaudeSdkRunOptions[] = [];
+    const inputs: Message[][] = [];
+    const runtime = mockRuntime(async (options) => {
+      runs.push(options);
+      const input = structuredClone(
+        options.canonicalMessages ?? options.run.messages,
+      );
+      inputs.push(input);
+      if (runs.length === 1) {
+        const history = [...input, ...toolRound];
+        expect(options.shouldYieldForBudget?.(input)).toBe(false);
+        expect(options.shouldYieldForBudget?.(history)).toBe(true);
+        return {
+          history,
+          newMessages: toolRound,
+          exitReason: "handoff",
+          reason: "checkpoint_handoff",
+          budgetYield: true,
+        };
+      }
+      return {
+        history: [...input, sdkAnswer],
+        newMessages: [sdkAnswer],
+        exitReason: null,
+        reason: "no_tool_calls",
+      };
+    });
+    const exits: string[] = [];
+    const result = await new AgentLoop({
+      provider,
+      systemPrompt: "System",
+      conversationId: `budget-yield-${randomUUID()}`,
+      tools,
+    }).run({
+      ...baseRun,
+      overrideProfile: "subscription-profile",
+      compactInPlace: true,
+      modelProfileKey: "subscription-profile",
+      resolveContextWindow: () => contextWindow,
+      onEvent: (event) => {
+        if (event.type === "agent_loop_exit") {
+          exits.push(event.reason);
+        }
+      },
+    });
+    expect(calls).toHaveLength(0);
+    expect(runtime).toHaveBeenCalledTimes(2);
+    expect(compact).toHaveBeenCalledTimes(1);
+    expect(exits).toEqual(["no_tool_calls"]);
+    expect(result.history.at(-1)).toEqual(sdkAnswer);
+    return { runs, inputs, compacted, grown };
+  }
+
+  test("a Claude run that crosses the budget line pauses, compacts and resumes the same turn", async () => {
+    const { runs, inputs, compacted } = await runBudgetYieldTurn(true);
+    expect(inputs[1]).toEqual(compacted);
+    expect(runs[1].shouldYieldForBudget).toBeDefined();
+    expect(runs[1].guidance).toBeUndefined();
+  });
+
+  test("when compaction can't clear the line, the resumed Claude run is asked to wrap up and can't pause again", async () => {
+    const { runs, inputs, grown } = await runBudgetYieldTurn(false);
+    expect(inputs[1]).toEqual(grown);
+    expect(runs[1].shouldYieldForBudget).toBeUndefined();
+    expect(runs[1].guidance).toContain("Don't start new work");
+  });
+
   test("a missing explicit connection fails before either SDK inference path", async () => {
     const missing = `missing-sdk-${randomUUID()}`;
     patchSubscriptionProfile({ provider_connection: missing });
