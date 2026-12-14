@@ -211,6 +211,8 @@ export class ClaudeSdkSessionStore {
   async begin(options: {
     messages: Message[];
     fingerprint: string;
+    /** Start a fresh session for the latest request instead of requiring a new one. */
+    restartTurn?: boolean;
   }): Promise<ClaudeSdkTurn> {
     return withSessionLock(this.path, async () => {
       if (!HashSchema.safeParse(options.fingerprint).success) {
@@ -222,8 +224,13 @@ export class ClaudeSdkSessionStore {
       const inputHashes = historyHashes(canonicalMessages);
       const stored = await this.readState();
       const previous = stored?.version === 2 ? stored : undefined;
+      const restart =
+        options.restartTurn === true &&
+        lastRequestIndex(canonicalMessages) >= 0;
       let frontier: number | undefined;
-      if (stored?.version === 1) {
+      if (restart) {
+        // The interrupted run's transcript ends mid-turn, so it can't be resumed.
+      } else if (stored?.version === 1) {
         // Migration proves only the original exact raw-message prefix, including
         // opaque/media/UI fields. Harmless regrouping may be safe under v2, but
         // v1 did not store enough evidence to prove it. Fail closed, not fresh.

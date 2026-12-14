@@ -87,6 +87,8 @@ export interface ClaudeSdkRunOptions {
   shouldYieldForBudget?: (history: Message[]) => boolean;
   /** Model-only note delivered with the next tool batch. */
   guidance?: string;
+  /** The previous run of this turn paused for compaction; restart its request. */
+  restartTurn?: boolean;
   /** Injectable transport for lifecycle tests; production uses the pinned SDK. */
   query?: (params: {
     prompt: AsyncIterable<SDKUserMessage>;
@@ -755,7 +757,11 @@ export async function runClaudeSdkAgent(
       tools: toolSet,
       executablePath: auth.executablePath,
     });
-    const session = await store?.begin({ messages: history, fingerprint });
+    const session = await store?.begin({
+      messages: history,
+      fingerprint,
+      restartTurn: options.restartTurn,
+    });
     // A saved frontier can split a canonical message after role repair. Its
     // boundary indexes that split, not the caller's unsplit outbound copy.
     // Reapply the shared sanitizer only when the store has reshaped history;
@@ -865,6 +871,7 @@ export async function runClaudeSdkAgent(
                     });
                     budgetYield =
                       decision !== "handoff" &&
+                      getReason() === "no_tool_calls" &&
                       options.shouldYieldForBudget?.(history) === true;
                     if (decision === "handoff" || budgetYield) {
                       reason = "checkpoint_handoff";

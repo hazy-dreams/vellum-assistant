@@ -2475,6 +2475,7 @@ export class AgentLoop {
               deferAssistantOutput,
               resolveTools: this.resolveTools ?? undefined,
               onToolsSent: this.onToolsSent ?? undefined,
+              restartTurn: claudeBudgetYielded,
               ...(wrapUp
                 ? { guidance: CLAUDE_BUDGET_WRAP_UP_GUIDANCE }
                 : {

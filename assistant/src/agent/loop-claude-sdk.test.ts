@@ -571,6 +571,8 @@ describe("AgentLoop Claude SDK dispatch", () => {
   test("a Claude run that crosses the budget line pauses, compacts and resumes the same turn", async () => {
     const { runs, inputs, compacted } = await runBudgetYieldTurn(true);
     expect(inputs[1]).toEqual(compacted);
+    expect(runs[0].restartTurn).toBe(false);
+    expect(runs[1].restartTurn).toBe(true);
     expect(runs[1].shouldYieldForBudget).toBeDefined();
     expect(runs[1].guidance).toBeUndefined();
   });
@@ -578,6 +580,7 @@ describe("AgentLoop Claude SDK dispatch", () => {
   test("when compaction can't clear the line, the resumed Claude run is asked to wrap up and can't pause again", async () => {
     const { runs, inputs, grown } = await runBudgetYieldTurn(false);
     expect(inputs[1]).toEqual(grown);
+    expect(runs[1].restartTurn).toBe(true);
     expect(runs[1].shouldYieldForBudget).toBeUndefined();
     expect(runs[1].guidance).toContain("Don't start new work");
   });
