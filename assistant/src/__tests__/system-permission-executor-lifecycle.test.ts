@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { setConfig } from "./helpers/set-config.js";
+
+import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import {
   installIpcMock,
   mockIpcResponse,
 } from "./helpers/gateway-classify-mock.js";
-import type { QuestionRequestEvent } from "../api/events/question-request.js";
+import { setConfig } from "./helpers/set-config.js";
 
 installIpcMock();
 const events: QuestionRequestEvent[] = [];
@@ -12,8 +13,9 @@ const hub = await import("../runtime/assistant-event-hub.js");
 mock.module("../runtime/assistant-event-hub.js", () => ({
   ...hub,
   broadcastMessage: (event: { type: string }) => {
-    if (event.type === "question_request")
+    if (event.type === "question_request") {
       events.push(event as QuestionRequestEvent);
+    }
   },
 }));
 mock.module("../permissions/question-guardian-request.js", () => ({
@@ -54,8 +56,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  for (const entry of pending.getByConversation(conversationId))
+  for (const entry of pending.getByConversation(conversationId)) {
     entry.rpcResolve?.({ entries: [], overall: "aborted" });
+  }
   __clearRegistryForTesting();
 });
 
@@ -89,8 +92,9 @@ describe("system-permission full executor human wait", () => {
             settled = true;
             return result;
           });
-        for (let i = 0; events.length === 0 && !settled && i < 100; i++)
+        for (let i = 0; events.length === 0 && !settled && i < 100; i++) {
           await Bun.sleep(2);
+        }
         expect(events).toHaveLength(1);
         expect(pending.get(events[0]!.requestId)?.toolUseId).toBe(
           "outer-system-call",
@@ -98,7 +102,9 @@ describe("system-permission full executor human wait", () => {
         await Bun.sleep(35); // Beyond the deliberately shorter generic tool budget.
         expect(settled).toBe(false);
         expect(policyEvents).toHaveLength(0); // Full Access does not fake the actual human question.
-        if (outcome === "abort") controller.abort();
+        if (outcome === "abort") {
+          controller.abort();
+        }
         const result = await resultPromise;
         expect(result.isError).toBe(true);
         expect(result.content).toContain(

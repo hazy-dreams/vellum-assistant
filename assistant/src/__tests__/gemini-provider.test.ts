@@ -1748,24 +1748,6 @@ describe("GeminiProvider", () => {
     }
   });
 
-  test("maps a free-tier daily-limit 402 body code to free_tier_daily_limit_reached", async () => {
-    expect(
-      await reasonForApiError(
-        402,
-        '{"code":"free_tier_daily_limit_reached","detail":"free usage"}',
-      ),
-    ).toBe("free_tier_daily_limit_reached");
-  });
-
-  test("maps a daily-limit 402 body code to daily_limit_reached", async () => {
-    expect(
-      await reasonForApiError(
-        402,
-        '{"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
-      ),
-    ).toBe("daily_limit_reached");
-  });
-
   test("maps 404 / NOT_FOUND to model_not_found", async () => {
     expect(
       await reasonForApiError(404, "NOT_FOUND: model does not exist"),

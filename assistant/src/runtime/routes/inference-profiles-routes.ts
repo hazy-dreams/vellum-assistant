@@ -1,29 +1,24 @@
 /**
  * Route definitions for inference-profile CRUD with write-time validation.
  *
- * GET    /v1/inference/profiles        — effective profile catalog (managed defaults + user profiles)
- * GET    /v1/inference/profiles/:name  — single effective profile
- * POST   /v1/inference/profiles        — create a validated custom profile
- * PATCH  /v1/inference/profiles/:name  — partial update of a custom profile
- * DELETE /v1/inference/profiles/:name  — delete a custom profile (managed defaults are protected)
+ * GET    /v1/inference/profiles: profile catalog
+ * GET    /v1/inference/profiles/:name: single profile
+ * POST   /v1/inference/profiles: create a validated custom profile
+ * PATCH  /v1/inference/profiles/:name: partial update of a custom profile
+ * DELETE /v1/inference/profiles/:name: delete an unreferenced profile
  *
  * Unlike the generic `config set llm.profiles.<name> '<json>'` path, these
  * routes validate at write time: the provider must be a known `LLMProvider`,
  * the model must be in the catalog (unless `allowUnlisted` or SDK-owned), a
  * referenced connection must exist, and the resulting profile must be able to dispatch
  * (unless `allowUnavailable`). Writes reuse the shared config-write plumbing
- * (`commitConfigWrite` + the managed-profile guards), so a CLI-created profile
+ * (`commitConfigWrite`), so a CLI-created profile
  * is completed/materialized identically to a UI-created one.
  */
 
 import { z } from "zod";
 
 import { validateInferenceProfileConfig } from "../../api/constants/profile-config-validation.js";
-import {
-  getUserSelectableProfilesForProvider,
-  MANAGED_PROFILE_NAMES,
-  resolveDefaultProfileForProvider,
-} from "../../config/default-profile-catalog.js";
 import {
   getConfig,
   getConfigReadOnly,
@@ -60,11 +55,7 @@ import {
   isModelInCatalog,
 } from "../../providers/model-catalog.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import {
-  commitConfigWrite,
-  normalizeManagedProfileWrites,
-  rejectManagedProfileDeletion,
-} from "./conversation-query-routes.js";
+import { commitConfigWrite } from "./conversation-query-routes.js";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
 import {
   describeUnavailableProfile,
@@ -111,7 +102,7 @@ const profileSummarySchema = z
     provider: z.string().nullable(),
     model: z.string().nullable(),
     status: z.enum(["active", "disabled"]),
-    source: z.enum(["managed", "user"]),
+    source: z.literal("user"),
     provider_connection: z.string().optional(),
     /** Null when the profile has no provider to judge (e.g. mix profiles). */
     availability: availabilitySchema.nullable(),
@@ -213,7 +204,7 @@ function modelReachIssue(
       ? { identity: true, catalogProvider: provider, message: issue }
       : null;
   }
-  const entryKind = resolveEntryProviderKind(provider, model);
+  const entryKind = resolveEntryProviderKind(provider);
   const catalogProvider = entryKind ?? provider;
   // Like delegated-agent model IDs, Claude SDK aliases and version IDs belong
   // to the installed runtime. A discovery snapshot is guidance, not an offline
@@ -280,13 +271,13 @@ function validateModel(
  * entry so rows that predate validation (or were written through the
  * generic config escape hatch) surface their problem in listings. Cheap
  * and offline; the live probe covers what only a request can prove. Mix
- * arms are judged on their own rows, and managed bodies are code-owned.
+ * arms are judged on their own rows.
  */
 function profileConfigIssue(record: Record<string, unknown>): {
   code: "model_unknown" | "over_output_cap" | "no_input_room";
   message: string;
 } | null {
-  if (record.mix != null || record.source === "managed") {
+  if (record.mix != null) {
     return null;
   }
   const provider =
@@ -330,7 +321,7 @@ function maxTokensBudgetIssue(
   model: string,
   maxTokens: number,
 ): ReturnType<typeof validateInferenceProfileConfig> {
-  const catalogProvider = catalogProviderForProfile(provider, model);
+  const catalogProvider = catalogProviderForProfile(provider);
   if (catalogProvider === null) {
     return null;
   }
@@ -385,10 +376,9 @@ async function guardProfileAvailability({
     return verdict;
   }
   throw new BadRequestError(
-    await describeUnavailableProfile({
+    describeUnavailableProfile({
       availability: verdict,
       provider: String(entry.provider),
-      model: typeof entry.model === "string" ? entry.model : undefined,
       repair,
       escapeHatch: repair.kind !== "repoint",
     }),
@@ -447,9 +437,9 @@ function fragmentFromBody(
 
 /**
  * Enumerate every live reference to profile `name` in the raw `llm` config
- * block: `activeProfile`, `advisorProfile`, each `callSites.<id>.profile`,
- * every mix arm (`profiles.<mix>.mix[].profile`), and every fallback pointer
- * (`profiles.<p>.fallbackProfile`). Deleting a profile while any
+ * block: `activeProfile`, `advisorProfile`, the two helper profiles, each
+ * `callSites.<id>.profile`, and every mix arm
+ * (`profiles.<mix>.mix[].profile`). Deleting a profile while any
  * of these point at it would leave a dangling reference that `LLMSchema`'s
  * superRefine rejects on the next load — silently resetting the user's chat
  * model or call-site pins. The delete handler rejects instead.
@@ -462,11 +452,15 @@ export function collectProfileReferences(
     return [];
   }
   const refs: string[] = [];
-  if (llm.activeProfile === name) {
-    refs.push("llm.activeProfile");
-  }
-  if (llm.advisorProfile === name) {
-    refs.push("llm.advisorProfile");
+  for (const field of [
+    "activeProfile",
+    "advisorProfile",
+    "smartHelperProfile",
+    "fastHelperProfile",
+  ]) {
+    if (llm[field] === name) {
+      refs.push(`llm.${field}`);
+    }
   }
   const callSites = asPlainObject(llm.callSites);
   if (callSites) {
@@ -486,9 +480,6 @@ export function collectProfileReferences(
         mix.some((arm) => asPlainObject(arm)?.profile === name)
       ) {
         refs.push(`llm.profiles.${profileName}.mix`);
-      }
-      if (entry?.fallbackProfile === name) {
-        refs.push(`llm.profiles.${profileName}.fallbackProfile`);
       }
     }
   }
@@ -530,10 +521,7 @@ function assertSaneMaxTokens(
 
 async function handleListProfiles() {
   const config = getConfigReadOnly();
-  const effective = getUserSelectableProfilesForProvider(
-    config.llm.profiles,
-    config.llm.defaultProvider ?? null,
-  );
+  const effective = config.llm.profiles ?? {};
   // Presentation order, the same one the pickers use, rather than the
   // on-disk insertion order of `llm.profiles`.
   const profiles = await Promise.all(
@@ -546,7 +534,7 @@ async function handleListProfiles() {
         provider: typeof record.provider === "string" ? record.provider : null,
         model: typeof record.model === "string" ? record.model : null,
         status: record.status === "disabled" ? "disabled" : "active",
-        source: record.source === "managed" ? "managed" : "user",
+        source: "user" as const,
         ...(typeof record.provider_connection === "string"
           ? { provider_connection: record.provider_connection }
           : {}),
@@ -564,11 +552,7 @@ async function handleGetProfile({ pathParams = {} }: RouteHandlerArgs) {
     throw new BadRequestError("Profile name must be a non-empty string");
   }
   const config = getConfigReadOnly();
-  const entry = resolveDefaultProfileForProvider(
-    config.llm.profiles,
-    name,
-    config.llm.defaultProvider ?? null,
-  );
+  const entry = config.llm.profiles?.[name];
   if (!entry) {
     throw new NotFoundError(`Profile "${name}" not found.`);
   }
@@ -596,11 +580,6 @@ async function handleCreateProfile({ body = {} }: RouteHandlerArgs) {
   }
   if (RESERVED_PROFILE_NAMES.has(name)) {
     throw new BadRequestError(`Profile name "${name}" is reserved.`);
-  }
-  if (MANAGED_PROFILE_NAMES.has(name)) {
-    throw new BadRequestError(
-      `Cannot create profile "${name}" — the name is reserved for a code-defined default profile. Pick a different name.`,
-    );
   }
 
   assertValidProvider(input.provider);
@@ -663,20 +642,16 @@ async function handleCreateProfile({ body = {} }: RouteHandlerArgs) {
   }
 
   profiles[name] = entry;
-  // Defensive: for a user-owned name this is a no-op; it re-asserts the
-  // managed-name protection at the shared write choke point.
-  normalizeManagedProfileWrites({ llm: { profiles: { [name]: entry } } });
 
   await commitConfigWrite(raw, "create inference profile");
 
   return {
     ok: true as const,
     name,
-    entry: (resolveDefaultProfileForProvider(
-      getConfig().llm.profiles,
-      name,
-      getConfig().llm.defaultProvider ?? null,
-    ) ?? entry) as Record<string, unknown>,
+    entry: (getConfig().llm.profiles?.[name] ?? entry) as Record<
+      string,
+      unknown
+    >,
     warnings,
     verify: verifyProfileCommand(name),
   };
@@ -705,17 +680,7 @@ async function handleUpdateProfile({
   const profiles = ensureRawProfiles(raw);
   const existing = asPlainObject(profiles[name]);
   if (!existing) {
-    if (MANAGED_PROFILE_NAMES.has(name)) {
-      throw new BadRequestError(
-        `Cannot edit managed profile "${name}". Managed profiles are read-only; duplicate to a custom profile to customize.`,
-      );
-    }
     throw new NotFoundError(`Profile "${name}" not found.`);
-  }
-  if (MANAGED_PROFILE_NAMES.has(name) && existing.source === "managed") {
-    throw new BadRequestError(
-      `Cannot edit managed profile "${name}". Managed profiles are read-only; duplicate to a custom profile to customize.`,
-    );
   }
 
   const nextProvider =
@@ -773,8 +738,7 @@ async function handleUpdateProfile({
     ...fragmentFromBody(body as Record<string, unknown>),
     ...(input.provider !== undefined ? { provider: input.provider } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
-    source:
-      existing.source === "managed" ? "user" : (existing.source ?? "user"),
+    source: "user",
   };
   // Keep the allowUnlisted marker faithful to the pair being stored: stamp
   // it on a deliberate unlisted acceptance (warnings can only be the
@@ -808,18 +772,16 @@ async function handleUpdateProfile({
   }
 
   profiles[name] = merged;
-  normalizeManagedProfileWrites({ llm: { profiles: { [name]: merged } } });
 
   await commitConfigWrite(raw, "update inference profile");
 
   return {
     ok: true as const,
     name,
-    entry: (resolveDefaultProfileForProvider(
-      getConfig().llm.profiles,
-      name,
-      getConfig().llm.defaultProvider ?? null,
-    ) ?? merged) as Record<string, unknown>,
+    entry: (getConfig().llm.profiles?.[name] ?? merged) as Record<
+      string,
+      unknown
+    >,
     warnings,
     verify: verifyProfileCommand(name),
   };
@@ -842,11 +804,6 @@ async function handleDeleteProfile({ pathParams = {} }: RouteHandlerArgs) {
   const raw = loadRawConfig();
   const llm = asPlainObject(raw.llm);
   const profiles = asPlainObject(llm?.profiles);
-
-  // Reject deletion of a managed default with a clear message before the
-  // existence check, so `delete balanced` explains itself even when the
-  // managed stub is on disk.
-  rejectManagedProfileDeletion({ llm: { profiles: { [name]: null } } });
 
   if (!profiles || profiles[name] === undefined) {
     throw new NotFoundError(`Profile "${name}" not found.`);
@@ -888,10 +845,7 @@ async function handleSetActiveProfile({ body = {} }: RouteHandlerArgs) {
   // is rejected here instead of silently stripped on the next config load —
   // which would reset the user's chat-model selection.
   const config = getConfigReadOnly();
-  const effective = getUserSelectableProfilesForProvider(
-    config.llm.profiles,
-    config.llm.defaultProvider ?? null,
-  );
+  const effective = config.llm.profiles ?? {};
   const entry = effective[name] as Record<string, unknown> | undefined;
   if (!entry) {
     const valid = Object.keys(effective).sort().join(", ");
@@ -945,7 +899,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "List effective inference profiles",
     description:
-      "Return the effective profile catalog: code-defined managed defaults merged with user profiles, each annotated with source and (when it has a connection) availability.",
+      "Return the profile catalog, each profile annotated with (when it has a connection) availability.",
     tags: ["inference"],
     responseBody: z.object({ profiles: z.array(profileSummarySchema) }),
     handler: handleListProfiles,
@@ -1008,8 +962,7 @@ export const ROUTES: RouteDefinition[] = [
     responseBody: profileWriteResultSchema,
     additionalResponses: {
       "400": {
-        description:
-          "Invalid fields, a profile that cannot serve requests, or attempt to edit a managed profile",
+        description: "Invalid fields or a profile that cannot serve requests",
       },
       "404": { description: "Profile not found" },
     },
@@ -1034,7 +987,7 @@ export const ROUTES: RouteDefinition[] = [
       "404": { description: "Profile not found" },
       "409": {
         description:
-          "Profile is still referenced by activeProfile, advisorProfile, a call site, a default-tier override, a mix arm, or another profile's fallbackProfile",
+          "Profile is still referenced by activeProfile, advisorProfile, a helper profile, a call site, or a mix arm",
       },
     },
     handler: handleDeleteProfile,

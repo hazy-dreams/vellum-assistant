@@ -1,19 +1,26 @@
-import { JEV_MANAGED_PROFILE_KEY } from "./default-profile-names.js";
 import { type LLMCallSite } from "./schemas/llm.js";
+
+/**
+ * The two background helper tiers. A call site with no profile of its own in
+ * `llm.callSites` runs on the profile named by its tier's `llm` field.
+ */
+export const HELPER_PROFILE_FIELDS = {
+  smart: "smartHelperProfile",
+  fast: "fastHelperProfile",
+} as const;
+export type HelperTier = keyof typeof HELPER_PROFILE_FIELDS;
 
 type CallSiteDefaultConfig = {
   /**
-   * Named profile the call site resolves to. Omit to fall through to the
-   * balanced intent resolved through `llm.defaultProvider` — used for call
-   * sites that must resolve to a credentialed provider on every install
-   * rather than pinning a profile that may be unavailable.
+   * Helper tier the call site falls back to when `llm.callSites` pins no
+   * profile for it. Omitted only for `mainAgent`, which runs on
+   * `llm.activeProfile`.
    */
-  profile?: string;
+  helper?: HelperTier;
   /**
    * Direct model pin overriding the resolved profile's model. The resolver
    * treats a bare model pin as catalog-implied: it stamps the model's
-   * catalog provider and keeps the provider-agnostic Vellum managed
-   * connection (see `resolveOverrideOrDefault`). Reserve for call sites
+   * catalog provider (see `resolveOverrideOrDefault`). Reserve for call sites
    * whose latency envelope the profile's model cannot meet.
    */
   model?: string;
@@ -32,34 +39,34 @@ type CallSiteDefaultConfig = {
 };
 
 export const CALL_SITE_DEFAULTS: Record<LLMCallSite, CallSiteDefaultConfig> = {
-  mainAgent: { profile: "balanced" },
-  subagentSpawn: { profile: "balanced" },
-  compactionAgent: { profile: "balanced" },
-  patternScan: { profile: "balanced" },
-  narrativeRefinement: { profile: "balanced" },
-  callAgent: { profile: "balanced" },
-  memoryConsolidation: { profile: "balanced", disableCache: true },
-  identityIntro: { profile: "balanced" },
-  emptyStateGreeting: { profile: "balanced" },
+  mainAgent: {},
+  subagentSpawn: { helper: "smart" },
+  compactionAgent: { helper: "smart" },
+  patternScan: { helper: "fast" },
+  narrativeRefinement: { helper: "fast" },
+  callAgent: { helper: "fast" },
+  memoryConsolidation: { helper: "smart", disableCache: true },
+  identityIntro: { helper: "fast" },
+  emptyStateGreeting: { helper: "fast" },
 
   memoryRouter: {
-    profile: "cost-optimized",
+    helper: "fast",
     contextWindow: { maxInputTokens: 1000000 },
   },
   // Forced-tool selection over a numbered candidate pool: the model picks ids,
   // it does not reason its way to an answer. `effort` has to be named here
   // because a call-site tweak only overrides the fields it lists, so leaving it
-  // off inherits `balanced`'s `effort: "high"` (see default-profile-catalog).
+  // off inherits the winning profile's effort.
   // Low effort matches `recall`, the sibling site doing the same kind of
   // bounded judgment, and keeps retrieval latency low on escalated voice turns.
   memoryV3SelectL2: {
-    profile: "balanced",
+    helper: "fast",
     temperature: 0,
     effort: "low",
     thinking: { enabled: false, streamThinking: false },
   },
   recall: {
-    profile: "balanced",
+    helper: "fast",
     maxTokens: 4096,
     effort: "low",
     thinking: { enabled: false, streamThinking: false },
@@ -67,123 +74,109 @@ export const CALL_SITE_DEFAULTS: Record<LLMCallSite, CallSiteDefaultConfig> = {
     disableCache: true,
   },
   conversationStarters: {
-    profile: "balanced",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
 
-  filingAgent: { profile: "cost-optimized" },
-  memoryExtraction: { profile: "cost-optimized" },
-  memoryRetrieval: { profile: "cost-optimized" },
-  memoryRetrospective: { profile: "cost-optimized" },
-  memoryV2Migration: { profile: "cost-optimized" },
-  memoryV2Sweep: { profile: "cost-optimized" },
-  memoryV2Consolidation: { profile: "balanced" },
-  conversationSummarization: { profile: "cost-optimized" },
-  conversationTitle: { profile: "cost-optimized", disableCache: true },
-  approvalCopy: { profile: "cost-optimized" },
-  approvalConversation: { profile: "cost-optimized" },
-  trustRuleSuggestion: { profile: "cost-optimized" },
-  styleAnalyzer: { profile: "cost-optimized" },
-  inference: { profile: "cost-optimized" },
-  // Vision captioning for the image-fallback plugin. No pinned profile — the
-  // plugin resolves a vision-capable profile itself via `doesSupportVision` and
-  // passes it as an `overrideProfile`, so the call-site default is a fallback
-  // that inherits the workspace default. Pinning a managed profile would break
-  // BYOK installs where managed profiles are uncredentialed.
-  vision: {},
+  filingAgent: { helper: "fast" },
+  memoryExtraction: { helper: "fast" },
+  memoryRetrieval: { helper: "fast" },
+  memoryRetrospective: { helper: "fast" },
+  memoryV2Migration: { helper: "fast" },
+  memoryV2Sweep: { helper: "fast" },
+  memoryV2Consolidation: { helper: "smart" },
+  conversationSummarization: { helper: "fast" },
+  conversationTitle: { helper: "fast", disableCache: true },
+  approvalCopy: { helper: "fast" },
+  approvalConversation: { helper: "fast" },
+  trustRuleSuggestion: { helper: "fast" },
+  styleAnalyzer: { helper: "fast" },
+  inference: { helper: "fast" },
+  // Vision captioning for the image-fallback plugin. The plugin resolves a
+  // vision-capable profile itself via `doesSupportVision` and passes it as an
+  // `overrideProfile`, so the helper tier only applies when it finds none.
+  vision: { helper: "fast" },
 
   heartbeatAgent: {
-    profile: "cost-optimized",
+    helper: "fast",
   },
   commitMessage: {
-    profile: "cost-optimized",
+    helper: "fast",
     maxTokens: 120,
     temperature: 0.2,
     effort: "low",
     thinking: { enabled: false },
   },
   guardianQuestionCopy: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   notificationDecision: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   preferenceExtraction: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   // Voice intent classification and explicit selected-text edits are
   // latency-sensitive: the caller is waiting for insertion or dispatch.
   interactionClassifier: {
-    profile: "latency-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   // Progress narration only helps when it arrives before the next real output.
-  // `latency-optimized` is the latency-class profile (see
-  // default-profile-catalog.ts): managed installs get the pinned latency model,
-  // BYOK installs resolve their own provider's latency model through the intent
-  // table rather than a model id they may hold no credential for. The profile
-  // is user-facing ("Fast"), so a user edit to it moves this call site too.
   voiceProgressNarration: {
-    profile: "latency-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   // The front-door leg fronts EVERY unified live-voice turn and its leading
   // tokens ARE the endpointing/triage verdict, so both TTFT variance and
   // judgment quality gate the whole call. Live drives showed the
-  // cost-optimized upstream with multi-second
+  // previous upstream with multi-second
   // cross-session TTFT tails and over-escalation of small talk under open-task
   // context pressure.
   voiceFrontDoor: {
-    profile: "latency-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
-  // The managed-only profile resolves through the Vellum connection. On a
-  // BYOK install it has no body, so the judge is unavailable and the front
-  // door's own decision stands.
+  // The judge runs only when this resolves to a TypeSafe profile; otherwise
+  // the front door's own decision stands.
   voiceEscalationJudge: {
-    profile: JEV_MANAGED_PROFILE_KEY,
-  },
-  // Picks the default profile for a turn pinned to the Auto profile. On a
-  // BYOK install the managed-only Jev profile has no body, so the router is
-  // unavailable and the turn runs on Balanced.
-  autoProfileRouter: {
-    profile: JEV_MANAGED_PROFILE_KEY,
+    helper: "fast",
   },
   // The barge-in continuation judge remains off until a TypeSafe profile is
   // pinned here (see live-voice/continuation-judge.ts).
-  voiceContinuationJudge: { profile: "cost-optimized" },
+  voiceContinuationJudge: { helper: "fast" },
   // Names the background continuation a barge-in spawns, from the interrupted
   // transcript. The label is fixed at spawn, so the call runs under a short
   // timeout and the deterministic label stands in when it misses; that makes
   // the latency-class profile wasted spend here.
   voiceContinuationLabel: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
     disableCache: true,
   },
   inviteInstructionGenerator: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   skillCategoryInference: {
-    profile: "cost-optimized",
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },
   homeGreeting: {
-    profile: "cost-optimized",
+    helper: "fast",
     maxTokens: 60,
     effort: "low",
     thinking: { enabled: false },
@@ -191,18 +184,16 @@ export const CALL_SITE_DEFAULTS: Record<LLMCallSite, CallSiteDefaultConfig> = {
     disableCache: true,
   },
   homeSuggestedPrompts: {
-    profile: "cost-optimized",
+    helper: "fast",
     maxTokens: 512,
     effort: "low",
     thinking: { enabled: false },
     disableCache: true,
   },
-  // Anonymous and schema leaves inherit the workspace default config (no pinned
-  // profile) so they always resolve to a credentialed provider. Pinning a
-  // managed profile like `cost-optimized` breaks BYOK installs where the managed
-  // profiles are uncredentialed. A per-leaf `profile` option or a `workflowLeaf`
-  // call-site override still takes precedence for cost control.
+  // A per-leaf `profile` option or a `workflowLeaf` call-site override takes
+  // precedence over the helper tier.
   workflowLeaf: {
+    helper: "fast",
     effort: "low",
     thinking: { enabled: false },
   },

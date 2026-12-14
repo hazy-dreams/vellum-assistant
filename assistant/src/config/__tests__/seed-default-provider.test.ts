@@ -83,15 +83,6 @@ describe("seedInferenceProfiles / llm.defaultProvider", () => {
     invalidateConfigCache();
   });
 
-  test("platform hatch writes vellum", () => {
-    process.env.IS_PLATFORM = "true";
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
-    expect(llm.defaultProvider).toEqual({ provider: "vellum" });
-  });
-
   test("BYOK hatch with an anthropic key writes anthropic", () => {
     const llm = seed(
       { llm: { default: { provider: "anthropic" } } },
@@ -137,33 +128,6 @@ describe("seedInferenceProfiles / llm.defaultProvider", () => {
     expect(llm.defaultProvider).toEqual({ provider: "anthropic" });
   });
 
-  test("BYOK hatch that selected a managed connection writes vellum", () => {
-    const llm = seed(
-      {
-        llm: {
-          default: { provider: "anthropic" },
-          activeProfile: "balanced",
-        },
-      },
-      { isHatch: true, preserveActiveProfile: true },
-    );
-    expect(llm.defaultProvider).toEqual({ provider: "vellum" });
-  });
-
-  test("a pre-existing defaultProvider survives a platform hatch untouched", () => {
-    process.env.IS_PLATFORM = "true";
-    const llm = seed(
-      {
-        llm: {
-          default: { provider: "anthropic" },
-          defaultProvider: { provider: "openai" },
-        },
-      },
-      { isHatch: true },
-    );
-    expect(llm.defaultProvider).toEqual({ provider: "openai" });
-  });
-
   test("a pre-existing defaultProvider survives a BYOK hatch untouched", () => {
     const llm = seed(
       {
@@ -173,20 +137,6 @@ describe("seedInferenceProfiles / llm.defaultProvider", () => {
         },
       },
       { isHatch: true },
-    );
-    expect(llm.defaultProvider).toEqual({ provider: "openai" });
-  });
-
-  test("a pre-existing defaultProvider survives a managed-connection hatch untouched", () => {
-    const llm = seed(
-      {
-        llm: {
-          default: { provider: "anthropic" },
-          activeProfile: "balanced",
-          defaultProvider: { provider: "openai" },
-        },
-      },
-      { isHatch: true, preserveActiveProfile: true },
     );
     expect(llm.defaultProvider).toEqual({ provider: "openai" });
   });
@@ -222,5 +172,65 @@ describe("seedInferenceProfiles / llm.defaultProvider", () => {
 
     const fallbackLLM = seed({ llm: {} }, { isHatch: true });
     expect(fallbackLLM.defaultProvider?.connectionName).toBeUndefined();
+  });
+});
+
+describe("seedInferenceProfiles / starter profile", () => {
+  beforeEach(() => {
+    ensureTestDir();
+    if (existsSync(CONFIG_PATH)) {
+      rmSync(CONFIG_PATH, { force: true });
+    }
+  });
+
+  test("a hatch with no profiles creates an active starter on the catalog default model", () => {
+    const llm = seed(
+      { llm: { default: { provider: "anthropic" } } },
+      { isHatch: true },
+    );
+    const profiles = llm.profiles as Record<string, Record<string, unknown>>;
+    expect(profiles.default).toMatchObject({
+      source: "user",
+      provider: "anthropic",
+      provider_connection: "anthropic-personal",
+      model: "claude-opus-4-8",
+    });
+    expect(llm.activeProfile).toBe("default");
+    expect(llm.profileOrder).toEqual(["default"]);
+  });
+
+  test("a hatch over existing profiles adds no starter", () => {
+    const llm = seed(
+      {
+        llm: {
+          default: { provider: "anthropic" },
+          profiles: {
+            mine: { source: "user", provider: "anthropic", model: "x" },
+          },
+        },
+      },
+      { isHatch: true },
+    );
+    expect(Object.keys(llm.profiles as object)).toEqual(["mine"]);
+    expect(llm.activeProfile).toBeUndefined();
+  });
+
+  test("boot drops a selection naming a missing profile", () => {
+    const llm = seed(
+      {
+        llm: {
+          profiles: {
+            mine: { source: "user", provider: "anthropic", model: "x" },
+          },
+          activeProfile: "gone",
+          fastHelperProfile: "gone",
+          smartHelperProfile: "mine",
+        },
+      },
+      {},
+    );
+    expect(llm.activeProfile).toBeUndefined();
+    expect(llm.fastHelperProfile).toBeUndefined();
+    expect(llm.smartHelperProfile).toBe("mine");
   });
 });

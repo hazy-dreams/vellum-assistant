@@ -6,14 +6,9 @@ import {
   isModelInCatalog,
 } from "../providers/model-catalog.js";
 import {
-  MANAGED_ROUTABLE_PROVIDERS,
-  VELLUM_MANAGED_CONNECTION_NAME,
-} from "../providers/vellum-model-routing.js";
-import { CALL_SITE_DEFAULTS } from "./call-site-defaults.js";
-import {
-  isDefaultProfileKey,
-  resolveDefaultProfileForProvider,
-} from "./default-profile-catalog.js";
+  CALL_SITE_DEFAULTS,
+  HELPER_PROFILE_FIELDS,
+} from "./call-site-defaults.js";
 import {
   type LLMCallSite,
   LLMConfigBase,
@@ -38,15 +33,13 @@ import {
  *   2. `llm.activeProfile` — `mainAgent` only, since it IS that call site's
  *      user-facing chat-model selection
  *   3. `llm.callSites[callSite].profile` (the call site's named profile)
- *   4. `CALL_SITE_DEFAULTS[callSite].profile` intent resolved through
- *      `llm.defaultProvider`
- *   5. balanced intent through `llm.defaultProvider`: the code-owned anchor
- *      for profileless call sites, or when nothing above is usable
+ *   4. the call site's helper tier profile (`llm.smartHelperProfile` or
+ *      `llm.fastHelperProfile`, per `CALL_SITE_DEFAULTS[callSite].helper`)
+ *   5. `llm.activeProfile`
+ *   6. the first usable profile in picker order
  *
  * A winner must carry its own `provider` AND `model`: the base layer's schema
- * default identity never stands in for a selected profile. The anchor is
- * code-owned and resolved through `llm.defaultProvider`, never through
- * user-mutable state.
+ * default identity never stands in for a selected profile.
  *
  * `temperature`/`top_p` come only from the winner (or an explicit call-site
  * tweak); `logitBias` only ever from the winner. These are provider-coupled, so
@@ -55,10 +48,7 @@ import {
  * `opts.forceOverrideProfile` is a no-op here: the override profile already
  * sits at the top of the chain for every call site.
  *
- * Profile names are resolved against the effective profile catalog
- * (code-defined defaults + workspace `llm.profiles`), with default profile
- * keys resolved through `llm.defaultProvider`'s column of the intent ×
- * provider matrix (see `resolveDefaultProfileForProvider`).
+ * Profile names are resolved against `llm.profiles`.
  * A "mix" profile is expanded to one of its arms by a seeded weighted pick (see
  * `resolveProfileFragment` and `opts.selectionSeed`), uniformly wherever a name
  * is dereferenced. Missing references silently fall through (no throw) so the
@@ -154,19 +144,17 @@ export function resolveCallSiteConfig(
 
 // ─── Single-winner profile resolution ───────────────────────────────────────
 //
-// Selection is a single-winner chain — each rung is either a complete
-// explicit choice or skipped with a reported reason — bottoming out on the
-// code-owned default intent resolved through `llm.defaultProvider`:
+// Selection is a single-winner chain; each rung is either a complete
+// explicit choice or skipped with a reported reason:
 //   1. `opts.overrideProfile` (conversation/schedule/per-turn pin)
-//   2. `llm.activeProfile` (mainAgent only — it IS that call site's selection)
+//   2. `llm.activeProfile` (mainAgent only; it IS that call site's selection)
 //   3. `llm.callSites[callSite].profile`
-//   4. `CALL_SITE_DEFAULTS[callSite].profile` intent × default provider
-//   5. balanced intent × default provider (profileless sites, or nothing
-//      above usable)
+//   4. the call site's helper tier profile
+//   5. `llm.activeProfile`
+//   6. the first usable profile in picker order
 // A winner must carry its own `provider` AND `model`: the base layer's
 // schema-default identity must never stand in for a selected profile (that
-// would be merge inheritance by the back door). A fallback anchor must be
-// code-owned, never user-mutable state.
+// would be merge inheritance by the back door).
 //
 // The request config is the base + winner + site-tweak composition:
 // code-owned schema defaults, then the single winning profile, then the call
@@ -182,7 +170,7 @@ export function resolveCallSiteConfig(
 export interface ProfileWinnerSelection {
   /** Named winner (a mix's own name, not its arm); null → the anchor rung. */
   profileName: string | null;
-  source: "override" | "active" | "call_site" | "default";
+  source: "override" | "active" | "call_site" | "helper" | "default";
   /** The concrete (mix-expanded) entry that won; null only if even the code
    * catalog was unusable, which the load-time catalog validation prevents. */
   entry: ProfileEntry | null;
@@ -227,62 +215,48 @@ export function selectWinningProfile(
       entry: sitePin.entry,
     };
   }
-  const intent = CALL_SITE_DEFAULTS[callSite]?.profile;
-  if (intent != null) {
-    const entry = usableDefaultIntent(intent, llm, opts, report);
-    if (entry) {
-      return { profileName: intent, source: "default", entry };
+  const helper = CALL_SITE_DEFAULTS[callSite]?.helper;
+  if (helper != null) {
+    const helperPin = usableEntry(
+      llm[HELPER_PROFILE_FIELDS[helper]],
+      llm,
+      opts,
+      report,
+    );
+    if (helperPin) {
+      return {
+        profileName: helperPin.name,
+        source: "helper",
+        entry: helperPin.entry,
+      };
     }
   }
-  // Anchor: profileless call sites (`vision`, `workflowLeaf`) and any
-  // resolution whose every named rung was unusable land on balanced intent
-  // through the default provider, bottoming out on the code-owned catalog,
-  // so it always resolves. `profileName` stays null on the catalog path:
-  // the anchor itself is not a selection.
-  return {
-    profileName: null,
-    source: "default",
-    entry: usableDefaultIntent("balanced", llm, opts, report) ?? null,
-  };
-}
-
-/**
- * Dereference a profile name for the override-or-default rungs. A
- * default-profile key must yield the same body the call-site intent rung
- * would — the default provider's column, never unconditionally the vellum
- * column.
- *
- * A persisted managed stub carries no user intent (defaults cannot be
- * disabled through any write path), so the pure catalog overrides an
- * unusable one. An unusable user-owned shadow is returned as-is so the rung
- * reports it and falls through.
- */
-function providerAwareEntry(
-  llm: z.infer<typeof LLMSchema>,
-  name: string,
-): ProfileEntry | undefined {
-  const defaultProvider = llm.defaultProvider ?? null;
-  const entry = resolveDefaultProfileForProvider(
-    llm.profiles,
-    name,
-    defaultProvider,
-  );
-  if (!isDefaultProfileKey(name) || entry?.mix != null) {
-    return entry;
+  if (callSite !== "mainAgent") {
+    const active = usableEntry(llm.activeProfile, llm, opts, report);
+    if (active) {
+      return {
+        profileName: active.name,
+        source: "active",
+        entry: active.entry,
+      };
+    }
   }
-  if (
-    entry != null &&
-    entry.status !== "disabled" &&
-    entry.provider != null &&
-    entry.model != null
-  ) {
-    return entry;
+  // Anchor: the first usable profile in picker order, so a workspace with any
+  // working profile always resolves.
+  for (const name of new Set([
+    ...(llm.profileOrder ?? []),
+    ...Object.keys(llm.profiles ?? {}),
+  ])) {
+    const anchor = usableEntry(name, llm, opts, () => undefined);
+    if (anchor) {
+      return {
+        profileName: anchor.name,
+        source: "default",
+        entry: anchor.entry,
+      };
+    }
   }
-  const workspace = llm.profiles?.[name];
-  if (workspace != null && workspace.source !== "managed") {
-    return entry;
-  }
-  return resolveDefaultProfileForProvider(undefined, name, defaultProvider);
+  return { profileName: null, source: "default", entry: null };
 }
 
 /**
@@ -298,7 +272,7 @@ function usableEntry(
   if (name == null) {
     return undefined;
   }
-  const named = providerAwareEntry(llm, name);
+  const named = lookupProfile(llm, name);
   if (named == null) {
     report(name, "missing");
     return undefined;
@@ -311,9 +285,7 @@ function usableEntry(
   const entry =
     named.mix == null
       ? named
-      : resolveProfileFragment(name, llm, opts, (n) =>
-          providerAwareEntry(llm, n),
-        );
+      : resolveProfileFragment(name, llm, opts, (n) => lookupProfile(llm, n));
   if (entry == null) {
     report(name, "missing");
     return undefined;
@@ -343,54 +315,11 @@ function usableEntry(
   return { name, entry };
 }
 
-/**
- * Resolve a default-profile intent through the default provider. A user
- * shadow that is unusable (disabled/incomplete/a broken mix) is reported and
- * the pure catalog body stands — the fallback anchor is code-owned and must
- * always resolve. A legacy disabled stub on a default is likewise reported
- * and overridden: defaults cannot be disabled through any write path, so a
- * persisted disabled stub is stale hatch-era state whose meaning ("no vellum
- * connection") `llm.defaultProvider` expresses properly.
- */
-function usableDefaultIntent(
-  intent: string,
+function lookupProfile(
   llm: z.infer<typeof LLMSchema>,
-  opts: ResolveCallSiteOpts,
-  report: (requested: string, reason: ResolutionFallbackReason) => void,
+  name: string,
 ): ProfileEntry | undefined {
-  const defaultProvider = llm.defaultProvider ?? null;
-  let entry = resolveDefaultProfileForProvider(
-    llm.profiles,
-    intent,
-    defaultProvider,
-  );
-  if (entry?.mix != null) {
-    entry = resolveProfileFragment(intent, llm, opts, (n) =>
-      providerAwareEntry(llm, n),
-    );
-  }
-  if (
-    entry != null &&
-    entry.status !== "disabled" &&
-    entry.provider != null &&
-    entry.model != null
-  ) {
-    return entry;
-  }
-  if (entry == null) {
-    report(intent, "missing");
-  } else {
-    report(intent, entry.status === "disabled" ? "disabled" : "incomplete");
-  }
-  const catalog = resolveDefaultProfileForProvider(
-    undefined,
-    intent,
-    defaultProvider,
-  );
-  if (catalog != null && catalog.provider != null && catalog.model != null) {
-    return catalog;
-  }
-  return undefined;
+  return llm.profiles?.[name];
 }
 
 /**
@@ -436,19 +365,7 @@ function resolveOverrideOrDefault(
     const implied = getCatalogProviderForModel(tweak.model);
     if (implied !== undefined) {
       tweak.provider = implied;
-      // A provider-specific connection must not pin a mismatch onto the
-      // implied provider — but the provider-agnostic Vellum managed
-      // connection routes any managed-routable upstream and must survive,
-      // or platform installs lose their only connection.
-      if (
-        !(
-          winnerFragment.provider_connection ===
-            VELLUM_MANAGED_CONNECTION_NAME &&
-          MANAGED_ROUTABLE_PROVIDERS.has(implied)
-        )
-      ) {
-        delete winnerFragment.provider_connection;
-      }
+      delete winnerFragment.provider_connection;
     }
   }
 
@@ -457,22 +374,6 @@ function resolveOverrideOrDefault(
     winnerFragment,
     tweak,
   );
-  // A vellum winner's managed routing survives a concrete-provider tweak:
-  // call-site fragments carry no connection, so a tweak pinning e.g.
-  // anthropic over a managed default would otherwise resolve to a
-  // connection-less concrete provider — stranded on platform installs with
-  // no BYOK row. The tweak keeps every field it sets; the winner contributes
-  // its routing via the provider-agnostic managed connection, which serves
-  // any managed-routable upstream.
-  if (
-    winnerFragment.provider === "vellum" &&
-    typeof merged.provider === "string" &&
-    merged.provider !== "vellum" &&
-    merged.provider_connection == null &&
-    MANAGED_ROUTABLE_PROVIDERS.has(merged.provider)
-  ) {
-    merged.provider_connection = VELLUM_MANAGED_CONNECTION_NAME;
-  }
   return finalize(merged);
 }
 
@@ -485,7 +386,6 @@ function winnerConfigFragment(entry: ProfileEntry): Mergeable {
     description: _description,
     status: _status,
     mix: _mix,
-    fallbackProfile: _fallbackProfile,
     ...config
   } = entry;
   return config as Mergeable;
@@ -628,19 +528,19 @@ export function resolveDefaultProfileKey(
 }
 
 /**
- * Returns the code-owned profile tier for catalog display when that tier is
- * available through the workspace's default provider. Workspace call-site
- * pins do not affect this value. A managed-only tier on a BYOK install returns
- * undefined so clients do not report a profile that cannot run there.
+ * Returns the profile a call site falls back to when it has no profile of its
+ * own: its helper tier's profile, else `llm.activeProfile`. Undefined when
+ * that name is not a defined profile.
  */
 export function resolveShippedDefaultProfileKey(
   callSite: LLMCallSite,
   llm: z.infer<typeof LLMSchema>,
 ): string | undefined {
-  const intent = CALL_SITE_DEFAULTS[callSite]?.profile ?? "balanced";
-  return usableDefaultIntent(intent, llm, {}, () => undefined) == null
-    ? undefined
-    : intent;
+  const helper = CALL_SITE_DEFAULTS[callSite]?.helper;
+  const name =
+    (helper != null ? llm[HELPER_PROFILE_FIELDS[helper]] : undefined) ??
+    llm.activeProfile;
+  return name != null && llm.profiles?.[name] != null ? name : undefined;
 }
 
 /**
@@ -680,7 +580,7 @@ export function resolveSingleRouteProfileKey(
   if (name == null) {
     return undefined;
   }
-  return providerAwareEntry(llm, name)?.mix == null ? name : undefined;
+  return lookupProfile(llm, name)?.mix == null ? name : undefined;
 }
 
 /**

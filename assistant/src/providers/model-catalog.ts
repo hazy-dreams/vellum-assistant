@@ -1,5 +1,3 @@
-import { PLATFORM_PROVIDER_META } from "./platform-proxy/constants.js";
-
 export type LongContextMode =
   | "native-model"
   | "provider-request-option"
@@ -162,15 +160,6 @@ export interface ProviderCatalogEntry {
     url: string;
     linkLabel: string;
   };
-  /**
-   * Whether this provider supports the `platform` auth type (Vellum-managed
-   * keys routed through the platform proxy). Derived from
-   * `PLATFORM_PROVIDER_META` at catalog build time so the two stay in lock
-   * step. Clients use this field to hide the "Platform (managed by Vellum)"
-   * option from the auth-type dropdown for providers like Fireworks or
-   * OpenRouter where managed keys are not available.
-   */
-  supportsPlatformAuth?: boolean;
   /** When set, this provider is only visible when the named feature flag is enabled. */
   featureFlag?: string;
 }
@@ -2934,42 +2923,12 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     apiKeyUrl: "https://typesafe.ai",
     apiKeyPlaceholder: "Your TypeSafe API key",
   },
-  {
-    id: "vellum",
-    displayName: "Vellum",
-    subtitle:
-      "Models served on Vellum GPU nodes through the managed connection.",
-    setupMode: "api-key",
-    setupHint:
-      "Uses the assistant API key through the Vellum managed connection. These models cannot use a bring-your-own key.",
-    featureFlag: "vellum-hosted-inference",
-    models: [
-      {
-        id: "qwen/qwen3-8b",
-        displayName: "Qwen3 8B",
-        contextWindowTokens: 32768,
-        maxOutputTokens: 32768,
-        supportsThinking: false,
-        supportsCaching: false,
-        supportsVision: false,
-        supportsToolUse: true,
-        pricing: { inputPer1mTokens: 0.3, outputPer1mTokens: 0.3 },
-        featureFlag: "vellum-hosted-inference",
-      },
-    ],
-    defaultModel: "qwen/qwen3-8b",
-  },
 ];
 
 export const PROVIDER_CATALOG: ProviderCatalogEntry[] =
   RAW_PROVIDER_CATALOG.map((entry) => ({
     ...entry,
     models: entry.models.map(catalogModel),
-    // Derive supportsPlatformAuth from PLATFORM_PROVIDER_META so the catalog
-    // and the proxy routing table can never drift. Adding a provider to
-    // PLATFORM_PROVIDER_META with `managed: true` automatically opts it into
-    // the Platform auth-type dropdown in the clients.
-    supportsPlatformAuth: PLATFORM_PROVIDER_META[entry.id]?.managed === true,
   }));
 
 /**
@@ -2977,10 +2936,7 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] =
  * `ROUTING_IDENTITY_PROVIDERS` in `inference/auth.ts`, which cannot be
  * imported here without a cycle.
  */
-const ROUTING_IDENTITY_PROVIDER_IDS: ReadonlySet<string> = new Set([
-  "vellum",
-  "chatgpt",
-]);
+const ROUTING_IDENTITY_PROVIDER_IDS: ReadonlySet<string> = new Set(["chatgpt"]);
 
 /**
  * Whether a catalog model produces free-form chat text. Unlisted providers
@@ -2994,10 +2950,8 @@ export function catalogModelSupportsText(
   if (typeof provider !== "string" || typeof modelId !== "string") {
     return true;
   }
-  // A routing identity ("vellum", "chatgpt") owns no catalog models of the
-  // upstream it dispatches to, so judge the model by its catalog owner: a
-  // managed Jev profile is `vellum` + `jev-latest`, and `jev-latest` opts out
-  // of text under `typesafe`.
+  // A routing identity ("chatgpt") owns no catalog models of the upstream it
+  // dispatches to, so judge the model by its catalog owner.
   const catalogProvider = ROUTING_IDENTITY_PROVIDER_IDS.has(provider)
     ? (getCatalogProviderForModel(modelId) ?? provider)
     : provider;

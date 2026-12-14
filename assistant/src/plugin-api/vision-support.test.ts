@@ -157,18 +157,6 @@ describe("doesSupportVision", () => {
     expect(doesSupportVision(profile("model-only"))).toBe(true);
   });
 
-  test("resolves a routing-identity profile through the model's catalog owner", () => {
-    setMockConfig({
-      managed: { provider: "vellum", model: "claude-fable-5" },
-      "managed-text": {
-        provider: "vellum",
-        model: "accounts/fireworks/models/glm-5p3",
-      },
-    });
-    expect(doesSupportVision(profile("managed"))).toBe(true);
-    expect(doesSupportVision(profile("managed-text"))).toBe(false);
-  });
-
   test("fails safe to false for a profile without a model", () => {
     // A model-less entry is not a usable resolution target, so vision
     // resolution treats it as "can't show images" (caption instead).
@@ -243,13 +231,6 @@ describe("doesSupportVision with a BYO default provider", () => {
     // The judged model must be the one the BYO install actually runs.
     setMockConfig({}, { provider: "openrouter" });
     expect(doesSupportVision(profile("cost-optimized"))).toBe(false);
-  });
-
-  test("without a default provider, a default profile judges the managed column", () => {
-    // Null-reduction: no defaultProvider resolves cost-optimized through the
-    // vellum column (deepseek-v4p1-flash, vision-capable).
-    setMockConfig({});
-    expect(doesSupportVision(profile("cost-optimized"))).toBe(true);
   });
 
   test("mix arms naming a default profile resolve through the same column", () => {

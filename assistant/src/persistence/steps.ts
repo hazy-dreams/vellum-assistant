@@ -497,6 +497,7 @@ import { migrateNormalizeOpencodeHostConnections } from "./migrations/383-normal
 import { migrateAddDocumentRevision } from "./migrations/384-add-document-revision.js";
 import { migrateCreateDocumentRevisions } from "./migrations/385-create-document-revisions.js";
 import { migrateConversationsLastReopenedAt } from "./migrations/386-conversations-last-reopened-at.js";
+import { migrateRemoveVellumManagedConnections } from "./migrations/387-remove-vellum-managed-connections.js";
 import type { MigrationStep } from "./migrations/run-migrations.js";
 
 export const migrationSteps: MigrationStep[] = [
@@ -1667,4 +1668,14 @@ export const migrationSteps: MigrationStep[] = [
   migrateAddDocumentRevision,
   migrateCreateDocumentRevisions,
   migrateConversationsLastReopenedAt,
+  {
+    name: "migrateRemoveVellumManagedConnections",
+    run: migrateRemoveVellumManagedConnections,
+    // Deletes from provider_connections, which these steps create and
+    // normalize; a database where they failed must not checkpoint this one.
+    dependsOn: [
+      "migrateCreateProviderConnections",
+      "migrateNormalizeManagedConnectionRows",
+    ],
+  },
 ];

@@ -2,10 +2,7 @@ import { isAbsolute } from "node:path";
 
 import { z } from "zod";
 
-import {
-  PROVIDERS_REQUIRING_BASE_URL_AND_MODELS,
-  ROUTING_IDENTITY_PROVIDERS,
-} from "../../providers/inference/auth.js";
+import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
 import {
   catalogModelSupportsText,
   getCatalogProviderForModel,
@@ -13,32 +10,7 @@ import {
   PROVIDER_CATALOG,
 } from "../../providers/model-catalog.js";
 import { isCodexModelId } from "../../providers/openai/codex-models.js";
-import {
-  getManagedUpstream,
-  parseVellumModel,
-} from "../../providers/vellum-model-routing.js";
-import {
-  AUTO_PROFILE_KEY,
-  DEFAULT_PROFILE_KEYS,
-  DEFAULT_PROFILE_PROVIDERS,
-  FALLBACK_PROFILE_BY_KEY,
-  isDefaultProfileKey,
-  isFlagGatedProfileKey,
-  isManagedOnlyProfileKey,
-  JEV_MANAGED_PROFILE_CALL_SITES,
-  JEV_MANAGED_PROFILE_KEY,
-  MANAGED_ONLY_PROFILE_KEYS,
-} from "../default-profile-names.js";
 import { InputModalitiesSchema } from "../input-modalities.js";
-
-/**
- * Managed-only keys that are valid reference targets on the managed column
- * whether or not a workspace stub exists. The flag-gated ones (`os-beta`,
- * `auto`) are excluded: they resolve only while their reconciled stub is
- * present, so they enter the reference set through `llm.profiles` alone.
- */
-const ALWAYS_RESOLVING_MANAGED_ONLY_PROFILE_KEYS =
-  MANAGED_ONLY_PROFILE_KEYS.filter((key) => !isFlagGatedProfileKey(key));
 
 /**
  * Unified LLM configuration schema.
@@ -82,11 +54,8 @@ export const KNOWN_LLM_PROVIDERS = [
   "ionet",
   "poolside",
   "typesafe",
-  // Routing identities: "vellum" = the platform-managed route (upstream
-  // derived from the model at dispatch) and the catalog owner of
-  // Vellum-hosted GPU models; "chatgpt" = the subscription route to OpenAI.
+  // Routing identity: "chatgpt" = the subscription route to OpenAI.
   // Dispatch substitutes a concrete upstream before adapter lookup.
-  "vellum",
   "chatgpt",
 ] as const;
 
@@ -106,18 +75,16 @@ export function unknownLlmProviderIssue(provider: string): string | null {
 }
 
 /**
- * Providers that can back `llm.defaultProvider`: the named columns of the
- * default-profile matrix plus every API-key catalog provider whose personal
- * connection can serve the shared BYOK templates (fixed base URL, and a
- * non-empty catalog `defaultModel` for the intent fallback in
- * `resolveModelIntent`). Deliberately narrower than `LLMProvider`: keyless
+ * Providers that can back `llm.defaultProvider`: the subscription routes plus
+ * every API-key catalog provider with a fixed base URL and a text-capable
+ * catalog `defaultModel`, which the hatch starter profile uses. Keyless
  * (ollama) and endpoint-supplied (openai-compatible, litellm, opencode)
- * providers have
- * no code-resolvable default profile implementation.
+ * providers have no code-known default model.
  */
 export const DEFAULT_PROVIDER_CHOICES: readonly LLMProvider[] = [
   ...new Set<LLMProvider>([
-    ...DEFAULT_PROFILE_PROVIDERS,
+    "claude-agent-sdk",
+    "chatgpt",
     ...PROVIDER_CATALOG.filter(
       (entry) =>
         entry.setupMode === "api-key" &&
@@ -136,19 +103,6 @@ export const DEFAULT_PROVIDER_CHOICES: readonly LLMProvider[] = [
 
 export function isDefaultProviderChoice(value: string): value is LLMProvider {
   return (DEFAULT_PROVIDER_CHOICES as readonly string[]).includes(value);
-}
-
-/**
- * Default-provider choices whose profiles materialize from the shared BYOK
- * templates: every choice except the routing identities (`vellum`,
- * `chatgpt`), whose defaults are pinned models on code-owned columns.
- */
-export function isByokDefaultProviderChoice(
-  value: string,
-): value is LLMProvider {
-  return (
-    !ROUTING_IDENTITY_PROVIDERS.has(value) && isDefaultProviderChoice(value)
-  );
 }
 
 const DefaultProviderEnum = z.enum(
@@ -171,22 +125,6 @@ export function routingIdentityModelIssue(
   provider: string,
   model: string | undefined,
 ): string | null {
-  if (provider === "vellum") {
-    if (!model) {
-      return 'Provider "vellum" requires an explicit model.';
-    }
-    // Stored config holds the bare native model id only. The encoded
-    // `<provider>/<model>` routing string is a telemetry/display codec —
-    // dispatch passes the stored model to the upstream adapter verbatim, so
-    // an encoded value would name a nonexistent upstream model.
-    const routed = parseVellumModel(model);
-    if (routed) {
-      return `Model "${model}" is an encoded routing string; store the native model id "${routed.model}".`;
-    }
-    return getManagedUpstream(model) === null
-      ? `Model "${model}" is not served by the Vellum managed route.`
-      : null;
-  }
   if (provider === "chatgpt") {
     if (!model) {
       return 'Provider "chatgpt" requires an explicit model.';
@@ -272,7 +210,6 @@ export const LLMCallSiteEnum = z.enum([
   "voiceEscalationJudge",
   "voiceContinuationJudge",
   "voiceContinuationLabel",
-  "autoProfileRouter",
   "trustRuleSuggestion",
   "homeGreeting",
   "homeSuggestedPrompts",
@@ -536,11 +473,8 @@ const OpenRouterDeepPartialSchema = z.object({
 // Profile metadata
 // ---------------------------------------------------------------------------
 
-/**
- * Distinguishes daemon-managed profiles (overwritten on every startup) from
- * user-created ones (never touched by the daemon).
- */
-const ProfileSource = z.enum(["managed", "user"]);
+/** Every profile is user-owned; the field is kept for on-disk compatibility. */
+const ProfileSource = z.enum(["user"]);
 type ProfileSource = z.infer<typeof ProfileSource>;
 
 // ---------------------------------------------------------------------------
@@ -581,7 +515,7 @@ export const LLMConfigBase = z.object({
   /**
    * Name of a `provider_connections` row to use for this resolved config.
    * Optional and additive: when set, the dispatcher resolves auth from the
-   * connection (mix-and-match managed/your-own per profile). When unset,
+   * connection (per-profile connection choice). When unset,
    * the dispatcher falls back to the legacy `provider` lookup.
    *
    * Lives on the merged base type so it flows through `resolveCallSiteConfig`
@@ -710,9 +644,7 @@ export const ProfileEntry = LLMConfigFragment.extend({
   inputModalities: InputModalitiesSchema.nullable().optional(),
   /**
    * Absent means active. `.nullable()` matches `label` so the PUT route's
-   * "send `null` to clear" sentinel works for status too — a managed
-   * re-enable body of `{status: null}` clears back to active-by-absence
-   * (see `applyManagedProfileReenable`).
+   * "send `null` to clear" sentinel works for status too.
    */
   status: ProfileStatusSchema.nullable().optional(),
   /**
@@ -726,13 +658,6 @@ export const ProfileEntry = LLMConfigFragment.extend({
    * may accompany `mix`.
    */
   mix: MixSchema.optional(),
-  /**
-   * Code-owned backup profile for a Vellum-managed default profile. This is
-   * read-only metadata from the default-profile catalog. Config write paths
-   * reject user-authored values because custom and BYOK fallback routes are
-   * not supported.
-   */
-  fallbackProfile: z.string().min(1).optional().meta({ readOnly: true }),
 });
 export type ProfileEntry = z.infer<typeof ProfileEntry>;
 
@@ -778,216 +703,6 @@ export type DefaultProviderConfig = z.infer<typeof DefaultProviderSchema>;
  */
 const DefaultProviderField = DefaultProviderSchema.optional().catch(undefined);
 
-/**
- * Whether the managed backup profiles (`BACKUP_PROFILE_KEYS`) resolve under a
- * given `llm.defaultProvider`.
- *
- * Backups are companions of the managed (`vellum`) column only: on a BYOK or
- * ChatGPT default provider `defaultProfileBodyForProvider` returns `undefined`
- * for them, because the install may hold no credential for the backup's
- * upstream. So a reference to one is a target that can never resolve there,
- * and the schema must reject it rather than preserve a selection the picker
- * cannot show.
- *
- * Accepts an unknown value so the raw write paths (which validate on-disk
- * shapes without a full parse) can share the rule. A missing or malformed
- * value resolves to the managed column: `DefaultProviderField` catches an
- * invalid value to `undefined`, and an install predating
- * `llm.defaultProvider` is managed by definition.
- */
-export function backupProfilesResolveUnderDefaultProvider(
-  defaultProvider: unknown,
-): boolean {
-  const provider =
-    defaultProvider != null &&
-    typeof defaultProvider === "object" &&
-    !Array.isArray(defaultProvider)
-      ? (defaultProvider as Record<string, unknown>).provider
-      : undefined;
-  return typeof provider !== "string" || provider === "vellum";
-}
-
-/**
- * Why a referenced profile name does not resolve, for the reference error
- * messages. A backup key under a non-managed default provider gets its own
- * reason: the name is real and code-defined, it just has no body outside the
- * managed column, and "not defined in llm.profiles" would send the reader
- * looking for a missing entry that was never supposed to exist.
- */
-function unresolvableProfileReason(
-  name: string,
-  backupsResolve: boolean,
-): string {
-  if (backupsResolve || !isManagedOnlyProfileKey(name)) {
-    return "is not defined in llm.profiles";
-  }
-  if (name === JEV_MANAGED_PROFILE_KEY) {
-    return "is the managed Jev profile, which resolves only while llm.defaultProvider is the managed provider";
-  }
-  if (name === AUTO_PROFILE_KEY) {
-    return "is the managed Auto profile, which resolves only while llm.defaultProvider is the managed provider";
-  }
-  return "is a managed backup profile, which resolves only while llm.defaultProvider is the managed provider";
-}
-
-/**
- * The `llm.profiles` keys that are reference targets in their own right,
- * given whether the managed backups resolve under the current
- * `llm.defaultProvider`.
- *
- * Every on-disk key qualifies but one: a reserved backup name whose entry is
- * a thin `source: "managed"` stub. The stub is not a profile, it is the
- * workspace's slot for a code-owned one, and it can reach disk on a managed
- * install through nothing more than a `config get` -> `config set` round-trip
- * of the effective profile list (`normalizeManagedProfileWrites` reduces the
- * echoed body to exactly that stub). Counting it as an ordinary raw key would
- * let it launder a backup reference past the provider gate: after a switch to
- * a BYOK or ChatGPT default provider the reference would keep validating
- * while the code-owned body it stands for has resolved to nothing, leaving a
- * selection that names a providerless stub.
- *
- * A genuinely user-owned entry under a backup name is the opposite case: it
- * carries its own body, and with no code-owned body to lose on a non-managed
- * column `resolveAgainstBody` resolves the workspace entry itself. So it
- * stays a valid target on every column. The `source` test is the same one
- * the resolver uses, which is what keeps the two in step.
- */
-function referenceableProfileKeys(
-  profiles: Record<string, unknown> | undefined,
-  backupsResolve: boolean,
-): string[] {
-  return Object.entries(profiles ?? {})
-    .filter(([name, value]) => {
-      if (backupsResolve || !isManagedOnlyProfileKey(name)) {
-        return true;
-      }
-      const entry =
-        value != null && typeof value === "object" && !Array.isArray(value)
-          ? (value as Record<string, unknown>)
-          : null;
-      return entry != null && entry.source !== "managed";
-    })
-    .map(([name]) => name);
-}
-
-// ---------------------------------------------------------------------------
-// Top-level LLM schema
-// ---------------------------------------------------------------------------
-
-/**
- * Cross-profile integrity checks for `fallbackProfile` metadata. Only the
- * exact code-owned mapping on managed default profiles is accepted. The
- * referenced profile must exist, must not be a mix, and must not declare a
- * fallback of its own.
- *
- * Shared by `LLMSchema.superRefine` (full-config load) and the config write
- * paths (`commitConfigWrite`), which persist raw config without a
- * full-schema parse. Accepts a raw or parsed `llm.profiles` record; entries
- * are read defensively so the raw on-disk shape is safe to pass.
- *
- * `defaultProvider` is the sibling `llm.defaultProvider` value (raw or
- * parsed): it decides whether the managed backups are valid targets, since
- * they resolve on the managed column alone.
- */
-export function collectFallbackProfileIssues(
-  profiles: Record<string, unknown> | undefined,
-  defaultProvider?: unknown,
-): { profileName: string; message: string }[] {
-  const issues: { profileName: string; message: string }[] = [];
-  const entries = Object.entries(profiles ?? {});
-  const readEntry = (value: unknown): Record<string, unknown> | null =>
-    value != null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  // The always-available default profiles are code-defined
-  // (`default-profile-catalog.ts`) and resolve whether or not they are
-  // materialized in `llm.profiles`, so their names are always valid
-  // fallback targets (same rule as call-site `profile` references). The
-  // managed backups resolve the same way, but on the managed column only,
-  // so they are valid targets only under a managed `llm.defaultProvider`.
-  // A persisted managed stub for a backup name does not change that, see
-  // `referenceableProfileKeys`.
-  const backupsResolve =
-    backupProfilesResolveUnderDefaultProvider(defaultProvider);
-  const profileNames = new Set([
-    ...referenceableProfileKeys(profiles, backupsResolve),
-    ...DEFAULT_PROFILE_KEYS,
-    ...(backupsResolve ? ALWAYS_RESOLVING_MANAGED_ONLY_PROFILE_KEYS : []),
-  ]);
-  const mixProfileNames = new Set(
-    entries
-      .filter(([, value]) => readEntry(value)?.mix != null)
-      .map(([name]) => name),
-  );
-  for (const [name, value] of entries) {
-    const entry = readEntry(value);
-    const fallback = entry?.fallbackProfile;
-    if (fallback == null) {
-      continue;
-    }
-    // Raw writes (e.g. `config set`) can carry a non-string value the field
-    // schema would reject on the next full parse; flag it here so it never
-    // reaches disk.
-    if (typeof fallback !== "string" || fallback.length === 0) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" declares a fallbackProfile that must be a non-empty string naming another profile.`,
-      });
-      continue;
-    }
-    const expectedFallback = isDefaultProfileKey(name)
-      ? FALLBACK_PROFILE_BY_KEY[name]
-      : undefined;
-    if (entry?.source !== "managed" || fallback !== expectedFallback) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" cannot configure fallbackProfile. Automatic fallbacks are code-owned for Vellum-managed default profiles.`,
-      });
-      continue;
-    }
-    // (e) A mix carries no route of its own to fall back from.
-    if (entry?.mix != null) {
-      issues.push({
-        profileName: name,
-        message: `Mix profile "${name}" cannot also set "fallbackProfile"; a mix only references other profiles plus metadata.`,
-      });
-      continue;
-    }
-    // (b) No self-reference.
-    if (fallback === name) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" cannot declare itself as its fallbackProfile.`,
-      });
-      continue;
-    }
-    // (a) Referenced profile must exist.
-    if (!profileNames.has(fallback)) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" declares fallbackProfile "${fallback}" which ${unresolvableProfileReason(fallback, backupsResolve)}.`,
-      });
-      continue;
-    }
-    // (c) A fallback target must be a standard (non-mix) profile.
-    if (mixProfileNames.has(fallback)) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" declares fallbackProfile "${fallback}" which is a mix profile; a fallback must be a standard profile.`,
-      });
-      continue;
-    }
-    // (d) Single hop only: the target must not declare its own fallback.
-    if (readEntry(profiles?.[fallback])?.fallbackProfile != null) {
-      issues.push({
-        profileName: name,
-        message: `Profile "${name}" declares fallbackProfile "${fallback}" which sets its own fallbackProfile; fallback is a single hop, chains are not allowed.`,
-      });
-    }
-  }
-  return issues;
-}
-
 export const LLMSchema = z
   .object({
     claudeAgentSdk: z
@@ -1022,6 +737,11 @@ export const LLMSchema = z
     // under Models & Services). It is excluded from the chat-profile pickers so
     // it can't be selected as the assistant's chat model.
     advisorProfile: z.string().min(1).optional(),
+    // Background helper profiles: a call site with no profile of its own in
+    // `callSites` runs on its tier's helper (see `CALL_SITE_DEFAULTS`), and
+    // an unset helper falls back to `activeProfile`.
+    smartHelperProfile: z.string().min(1).optional(),
+    fastHelperProfile: z.string().min(1).optional(),
     defaultProvider: DefaultProviderField,
     // TTL bounds for inference profile sessions. `defaultTtlSeconds` is read by
     // the CLI to apply when `--ttl` is omitted; the daemon handler itself only
@@ -1063,50 +783,8 @@ export const LLMSchema = z
       }
     }
 
-    // The always-available default profiles are code-defined
-    // (`default-profile-catalog.ts`) and resolve whether or not they are
-    // materialized in `llm.profiles`, so their names are always valid
-    // reference targets. The managed backups (`BACKUP_PROFILE_KEYS`) are
-    // code-defined on the same terms and are listed in the effective
-    // catalog, so a selection naming one (`activeProfile`, `advisorProfile`,
-    // a call-site pin) must survive the next load rather than being stripped
-    // back to a default. Backups are scoped to the managed column though, so
-    // they join the set only under a managed `llm.defaultProvider`: on a BYOK
-    // or ChatGPT default provider they have no body to resolve to, and
-    // keeping the reference would strand a selection the picker cannot show.
-    // The managed Jev profile (`JEV_MANAGED_PROFILE_KEY`) is scoped the same
-    // way, as a pin target for the judge call sites.
-    // The flag-gated `os-beta` is excluded: it resolves only while a
-    // workspace entry exists, so a reference to it is valid only when that
-    // entry is present in `config.profiles`. A backup name materialized as a
-    // thin managed stub does not re-enter the set on a non-managed column
-    // either, see `referenceableProfileKeys`.
-    const backupsResolve = backupProfilesResolveUnderDefaultProvider(
-      config.defaultProvider,
-    );
-    const profileNames = new Set([
-      ...referenceableProfileKeys(
-        config.profiles as Record<string, unknown> | undefined,
-        backupsResolve,
-      ),
-      ...DEFAULT_PROFILE_KEYS,
-      ...(backupsResolve ? ALWAYS_RESOLVING_MANAGED_ONLY_PROFILE_KEYS : []),
-    ]);
+    const profileNames = new Set(Object.keys(config.profiles ?? {}));
     for (const [siteId, siteConfig] of Object.entries(config.callSites ?? {})) {
-      // The Jev profile answers with structured verdicts, so only the sites
-      // built to read one may pin it; a text-producing site would receive
-      // output it cannot use. (Mix arms are covered by the profile-level
-      // mix validation below, which bars the profile from any mix.)
-      if (
-        siteConfig?.profile === JEV_MANAGED_PROFILE_KEY &&
-        !(JEV_MANAGED_PROFILE_CALL_SITES as readonly string[]).includes(siteId)
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["callSites", siteId, "profile"],
-          message: `Profile "${JEV_MANAGED_PROFILE_KEY}" returns structured answers rather than chat text, so it can only be pinned to ${JEV_MANAGED_PROFILE_CALL_SITES.join(", ")}`,
-        });
-      }
       if (siteConfig?.profile == null) {
         continue;
       }
@@ -1114,41 +792,22 @@ export const LLMSchema = z
         ctx.addIssue({
           code: "custom",
           path: ["callSites", siteId, "profile"],
-          message: `Profile "${siteConfig.profile}" referenced by call site "${siteId}" ${unresolvableProfileReason(siteConfig.profile, backupsResolve)}`,
+          message: `Profile "${siteConfig.profile}" referenced by call site "${siteId}" is not defined in llm.profiles`,
         });
       }
     }
-    if (
-      config.activeProfile != null &&
-      !profileNames.has(config.activeProfile)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["activeProfile"],
-        message: `Profile "${config.activeProfile}" referenced by llm.activeProfile ${unresolvableProfileReason(config.activeProfile, backupsResolve)}`,
-      });
-    }
-    if (
-      config.advisorProfile != null &&
-      !profileNames.has(config.advisorProfile)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["advisorProfile"],
-        message: `Profile "${config.advisorProfile}" referenced by llm.advisorProfile ${unresolvableProfileReason(config.advisorProfile, backupsResolve)}`,
-      });
-    }
-    // The managed Jev profile is a valid reference target for call-site pins
-    // only. Its model returns structured verdicts rather than chat text, so
-    // the conversation positions reject it here as well as at the write
-    // routes, which keeps a raw config write from handing the main agent or
-    // the advisor a model that cannot answer in prose.
-    for (const field of ["activeProfile", "advisorProfile"] as const) {
-      if (config[field] === JEV_MANAGED_PROFILE_KEY) {
+    for (const field of [
+      "activeProfile",
+      "advisorProfile",
+      "smartHelperProfile",
+      "fastHelperProfile",
+    ] as const) {
+      const name = config[field];
+      if (name != null && !profileNames.has(name)) {
         ctx.addIssue({
           code: "custom",
           path: [field],
-          message: `Profile "${JEV_MANAGED_PROFILE_KEY}" referenced by llm.${field} returns structured answers rather than chat text, so it cannot be the conversation or advisor profile`,
+          message: `Profile "${name}" referenced by llm.${field} is not defined in llm.profiles`,
         });
       }
     }
@@ -1156,14 +815,12 @@ export const LLMSchema = z
     // --- Mix profile validation --------------------------------------------
     // Config keys a mix profile must NOT also set (a mix only references other
     // profiles + metadata). Derived from the fragment shape plus the
-    // ProfileEntry-only `provider_connection`, `fallbackProfile` (a mix
-    // carries no config of its own, so it has no route to fall back from),
-    // and `inputModalities` so it can't drift if a new config field is added
+    // ProfileEntry-only `provider_connection` and `inputModalities` so it
+    // can't drift if a new config field is added
     // to `LLMConfigFragment`.
     const MIX_DISALLOWED_CONFIG_KEYS = [
       ...Object.keys(LLMConfigFragment.shape),
       "provider_connection",
-      "fallbackProfile",
       "inputModalities",
     ];
     const mixProfileNames = new Set(
@@ -1201,18 +858,7 @@ export const LLMSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["profiles", name, "mix", index, "profile"],
-            message: `Mix profile "${name}" references profile "${arm.profile}" which ${unresolvableProfileReason(arm.profile, backupsResolve)}.`,
-          });
-          continue;
-        }
-        // A mix is a conversation profile, so an arm that returns structured
-        // verdicts rather than text would hand a chat turn to the decision
-        // model whenever the seeded pick lands on it.
-        if (arm.profile === JEV_MANAGED_PROFILE_KEY) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["profiles", name, "mix", index, "profile"],
-            message: `Mix profile "${name}" references "${JEV_MANAGED_PROFILE_KEY}", which returns structured answers rather than chat text and cannot be a mix constituent.`,
+            message: `Mix profile "${name}" references profile "${arm.profile}" which is not defined in llm.profiles.`,
           });
           continue;
         }
@@ -1225,22 +871,6 @@ export const LLMSchema = z
           });
         }
       }
-    }
-
-    // --- fallbackProfile validation ----------------------------------------
-    // Cross-profile fallback rules live in `collectFallbackProfileIssues`
-    // (shared with the config write paths). A mix profile setting
-    // `fallbackProfile` is also rejected by the mix validation above
-    // (MIX_DISALLOWED_CONFIG_KEYS).
-    for (const issue of collectFallbackProfileIssues(
-      config.profiles,
-      config.defaultProvider,
-    )) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["profiles", issue.profileName, "fallbackProfile"],
-        message: issue.message,
-      });
     }
   });
 

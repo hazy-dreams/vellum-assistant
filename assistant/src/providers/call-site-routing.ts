@@ -42,7 +42,6 @@ import {
   ConnectionResolutionError,
   dispatchProviderResolvable,
   expectedVendorProvider,
-  isManagedConnectionRoute,
   resolveEntryConnectionName,
   resolveEntryProviderKind,
   resolveRoutingIdentity,
@@ -65,7 +64,6 @@ interface SelectedProviderRoute {
   provider: Provider;
   connectionName?: string;
   profileName?: string;
-  isManagedRoute?: boolean;
 }
 
 export class CallSiteRoutingProvider implements Provider {
@@ -154,9 +152,6 @@ export class CallSiteRoutingProvider implements Provider {
             ...(selectedRoute.profileName
               ? { profileName: selectedRoute.profileName }
               : {}),
-            ...(selectedRoute.isManagedRoute !== undefined
-              ? { isManagedRoute: selectedRoute.isManagedRoute }
-              : {}),
           });
         }
         throw error;
@@ -217,8 +212,8 @@ export class CallSiteRoutingProvider implements Provider {
     // conflicting connection cannot enable a capability the dispatched
     // transport lacks.
     const routedKind = resolved.provider_connection
-      ? connectionProviderKind(resolved.provider_connection, resolved.model)
-      : resolveEntryProviderKind(resolved.provider, resolved.model);
+      ? connectionProviderKind(resolved.provider_connection)
+      : resolveEntryProviderKind(resolved.provider);
     return shouldUseNativeWebSearch(
       getConfig(),
       routedKind ?? resolved.provider,
@@ -240,9 +235,8 @@ export class CallSiteRoutingProvider implements Provider {
    *   3. No `provider_connection` → auto-resolve a connection for the
    *      resolved provider and route through it. This runs even when the
    *      provider matches the default's name: the default transport may
-   *      ride the managed (platform-billed) connection while the profile's
-   *      intent is the user's own key, so a bare name match must not stand
-   *      in for connection resolution.
+   *      use a different connection than the profile intends, so a bare
+   *      name match must not stand in for connection resolution.
    *   4. No connection exists for the provider and it matches the
    *      default's name → reuse the default provider instance.
    *   5. Resolved profile's `provider` differs from the default but no
@@ -278,11 +272,9 @@ export class CallSiteRoutingProvider implements Provider {
 
     let connectionName = resolved.provider_connection;
 
-    // A routing-identity provider ("vellum"/"chatgpt") names its own
-    // connection row; the provider-keyed scan below cannot find it (the
-    // chatgpt row stores provider "openai"), so short-circuit to the
-    // canonical name. Unroutable vellum models throw here — loudly —
-    // instead of falling through to the default transport.
+    // A routing-identity provider ("chatgpt") names its own connection row;
+    // the provider-keyed scan below cannot find it (the chatgpt row stores
+    // provider "openai"), so short-circuit to the canonical name.
     if (!connectionName) {
       connectionName = resolveRoutingIdentity(
         resolved.provider,
@@ -302,9 +294,8 @@ export class CallSiteRoutingProvider implements Provider {
 
     // When no connection is set, auto-resolve one for the resolved provider —
     // including when the provider matches the default's name. The default
-    // transport may ride the managed (platform-billed) connection, so reusing
-    // it on a bare name match would silently bill managed credits for a
-    // profile whose intent is the user's own key. Mirrors
+    // transport may use a different connection, so reusing it on a bare name
+    // match could send the call through the wrong credential. Mirrors
     // `resolveConfiguredProvider`, which never takes a name shortcut; when no
     // connection exists for the provider, the same-name fallthrough below
     // still reuses the default transport.
@@ -333,7 +324,7 @@ export class CallSiteRoutingProvider implements Provider {
       // that is not a vendor never threads into the row-equality check.
       const connectionProvider = await this.resolveByConnection(
         connectionName,
-        expectedVendorProvider(resolved.provider, resolved.model),
+        expectedVendorProvider(resolved.provider),
         resolved.model,
       );
       if (connectionProvider) {
@@ -341,9 +332,6 @@ export class CallSiteRoutingProvider implements Provider {
           connectionName:
             connectionProvider.routeAttribution?.connectionName ??
             connectionName,
-          isManagedRoute:
-            connectionProvider.routeAttribution?.isManagedRoute ??
-            isManagedConnectionRoute(connectionName),
         };
         // The connection whose credential the call authenticates with is only
         // known here, and diagnostics for a failed request are unactionable
@@ -360,8 +348,8 @@ export class CallSiteRoutingProvider implements Provider {
         };
       }
       // Soft credential failure: the routed connection yielded no usable
-      // adapter and dispatch is landing on the default transport, which may
-      // be the platform-billed route. Keep every such degradation
+      // adapter and dispatch is landing on the default transport. Keep every
+      // such degradation
       // observable. The reason is "no adapter", not a proven credential miss:
       // adapter construction can also fail for dispatch bugs.
       log.warn(

@@ -113,8 +113,6 @@ export type ProviderErrorReason =
   | "model_restricted"
   | "model_not_found"
   | "insufficient_credits"
-  | "daily_limit_reached"
-  | "free_tier_daily_limit_reached"
   | "rate_limited"
   | "overloaded"
   | "context_overflow"
@@ -128,17 +126,15 @@ export type ProviderErrorReason =
 export type ProviderCredentialSource =
   | "byok"
   | "no-auth"
-  | "oauth-subscription"
-  | "vellum-managed";
+  | "oauth-subscription";
 
 export interface ProviderRouteAttribution {
   connectionName?: string;
   profileName?: string;
-  isManagedRoute?: boolean;
   /**
-   * Credential surface used for this request. Finer than `isManagedRoute`:
-   * it separates personal provider keys, keyless endpoints, and subscription
-   * logins from each other so error copy can name what the user must fix.
+   * Credential surface used for this request. Separates personal provider
+   * keys, keyless endpoints, and subscription logins so error copy can name
+   * what the user must fix.
    */
   credentialSource?: ProviderCredentialSource;
 }

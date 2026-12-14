@@ -25,8 +25,6 @@ import type {
   TurnChannelContext,
   TurnInterfaceContext,
 } from "../channels/types.js";
-import { getConversationProfilesForProvider } from "../config/default-profile-catalog.js";
-import { AUTO_PROFILE_KEY } from "../config/default-profile-names.js";
 import {
   contextWindowConfigFromEffective,
   type EffectiveContextWindow,
@@ -72,7 +70,6 @@ import { enqueueMemoryRetrospectiveOnCompaction } from "../plugins/defaults/memo
 import { runHook } from "../plugins/pipeline.js";
 import {
   dispatchProviderResolvable,
-  isManagedConnectionRoute,
   resolveEntryConnectionName,
 } from "../providers/connection-resolution.js";
 import {
@@ -102,12 +99,6 @@ import {
   DEFAULT_TURN_COMMIT_MAX_WAIT_MS,
 } from "./abort-watchdog.js";
 import { cleanAssistantContent } from "./assistant-attachments.js";
-import {
-  type AutoProfileRoute,
-  plainTextOf,
-  routeAutoProfile,
-  takeAutoProfilePreview,
-} from "./auto-profile-router.js";
 import { conversationSupportsDynamicUi } from "./channel-ui-capability.js";
 import type { Conversation } from "./conversation.js";
 import {
@@ -183,65 +174,6 @@ const log = getLogger("conversation-agent-loop");
 
 const DISK_PRESSURE_ERROR_CODE = "DISK_SPACE_CRITICAL" as const;
 const DISK_PRESSURE_ERROR_CATEGORY = "disk_pressure";
-
-/**
- * Assistant-voice wording persisted as the synthetic assistant row when a
- * turn terminates because managed credits ran out. The shared classification
- * (`managedBalanceClassification` in conversation-error.ts) keeps its
- * `userMessage` context-neutral because it also feeds the non-terminal
- * memory-v3 degraded notice, where a normal reply still follows; here the
- * turn truly ends with no reply, so first-person copy is accurate. Phrased
- * about the past failure, not the current balance, because the row stays in
- * the transcript (and renders as a plain bubble) after the balance recovers.
- */
-const OUT_OF_CREDITS_ASSISTANT_REPLY =
-  "I couldn't reply because you ran out of credits. Add credits in Settings → Billing and we can pick up where we left off.";
-
-/**
- * Assistant-voice wording persisted as the synthetic assistant row when a turn
- * terminates because the daily credit limit is reached. The shared
- * classification (`dailyLimitClassification` in conversation-error.ts) keeps
- * its `userMessage` in banner voice because it also feeds the live
- * `conversation_error` event the composer renders; here the row re-enters LLM
- * history and is displayed as assistant speech, so first-person copy is
- * accurate. Says "stop" rather than "reply" because the row can land mid-turn,
- * after a tool round-trip the user already saw. Phrased about the past failure,
- * not the current limit, because the row stays in the transcript (and renders
- * as a plain bubble) after the limit resets.
- */
-const DAILY_LIMIT_REACHED_ASSISTANT_REPLY =
-  "I had to stop because you hit your daily credit limit. Raise the limit in Settings → Billing and we can pick up where we left off, or I can continue once it resets.";
-
-/**
- * The free-tier counterpart: the cap is the platform's, not a setting, so the
- * ways forward are the UTC reset, an upgrade, or extra credits.
- */
-const FREE_TIER_DAILY_LIMIT_REACHED_ASSISTANT_REPLY =
-  "I had to stop because you've used today's free usage. It resets at midnight UTC, or you can upgrade or add credits in Settings → Billing and we can pick up where we left off.";
-
-/**
- * The assistant-voice text a managed-billing failure persists in place of the
- * classification's own `userMessage`, or `null` when the classification copy is
- * already right for a transcript row.
- */
-function managedBillingAssistantReply(
-  providerErrorCode: string | null,
-  providerErrorCategory: string | null,
-): string | null {
-  if (providerErrorCode !== "PROVIDER_BILLING") {
-    return null;
-  }
-  switch (providerErrorCategory) {
-    case "credits_exhausted":
-      return OUT_OF_CREDITS_ASSISTANT_REPLY;
-    case "daily_limit_reached":
-      return DAILY_LIMIT_REACHED_ASSISTANT_REPLY;
-    case "free_tier_daily_limit_reached":
-      return FREE_TIER_DAILY_LIMIT_REACHED_ASSISTANT_REPLY;
-    default:
-      return null;
-  }
-}
 
 /** Title-cased friendly labels for tool names, used in confirmation chips. */
 const TOOL_FRIENDLY_LABEL: Record<string, string> = {
@@ -670,92 +602,12 @@ export async function runAgentLoopImpl(
   // the row.
   const config = getConfig();
 
-  // With no explicit override, the resolver's own chain (the active profile
-  // for the main agent, then the call site's pin) may still select the Auto
-  // profile. That winner is named here so the router below covers every path
-  // that would otherwise dispatch the Auto body.
-  const readRequestedOverrideProfile = (): string | undefined => {
-    const explicit = options?.overrideProfile ?? resolveOverrideProfile(ctx);
-    if (explicit !== undefined) {
-      return explicit;
-    }
-    const winner = selectWinningProfile(inferenceCallSite, config.llm, {
-      selectionSeed: ctx.conversationId,
-    }).profileName;
-    return winner === AUTO_PROFILE_KEY ? AUTO_PROFILE_KEY : undefined;
-  };
-
-  // The Auto profile is a selection over the default profiles, made once per
-  // turn: the routed profile stands in for the Auto name on every read, so
-  // the whole turn (and any subagent inheriting the override) runs on one
-  // profile. A user profile that shadows the managed name is a profile of
-  // its own and is not routed. Nothing here may throw: the turn's processing
-  // state is already held and its release lives in the loop's `finally`
-  // further down, so a routing failure degrades to the Auto body instead.
-  const routeAutoProfileForTurn =
-    async (): Promise<AutoProfileRoute | null> => {
-      try {
-        const profiles = getConversationProfilesForProvider(
-          config.llm.profiles,
-          config.llm.defaultProvider ?? null,
-        );
-        if (profiles[AUTO_PROFILE_KEY]?.source !== "managed") {
-          return null;
-        }
-        const userMessage = plainTextOf(
-          getMessageById(userMessageId)?.content ?? [],
-        );
-        // A draft the composer already previewed carries its pick over, so
-        // the reply lands on the profile the pill showed with no second call.
-        const previewed = takeAutoProfilePreview({
-          conversationId: ctx.conversationId,
-          text: userMessage,
-          history: ctx.messages,
-          profiles,
-        });
-        const route =
-          previewed ??
-          (await routeAutoProfile({
-            conversationId: ctx.conversationId,
-            history: ctx.messages,
-            userMessage,
-            profiles,
-            signal: abortController.signal,
-          }));
-        rlog.info(
-          {
-            outcome: route.outcome,
-            profile: route.profile,
-            confidence: route.confidence ?? null,
-            latencyMs: route.latencyMs,
-            reusedPreview: previewed !== undefined,
-          },
-          "Auto profile routed the turn",
-        );
-        return route;
-      } catch (err) {
-        rlog.warn(
-          { err },
-          "Auto profile routing failed; running the Auto body",
-        );
-        return null;
-      }
-    };
-  const requestedOverrideProfile = readRequestedOverrideProfile();
-  const autoRoute =
-    requestedOverrideProfile === AUTO_PROFILE_KEY
-      ? await routeAutoProfileForTurn()
-      : null;
-  const withAutoRoute = (profile: string | undefined): string | undefined =>
-    profile === AUTO_PROFILE_KEY && autoRoute ? autoRoute.profile : profile;
-
-  const userExplicitOverride = withAutoRoute(requestedOverrideProfile);
+  const readCurrentOverrideProfile = (): string | undefined =>
+    options?.overrideProfile ?? resolveOverrideProfile(ctx);
+  const userExplicitOverride = readCurrentOverrideProfile();
 
   const turnOverrideProfile = userExplicitOverride;
   const forceOverrideProfile = options?.forceOverrideProfile === true;
-
-  const readCurrentOverrideProfile = (): string | undefined =>
-    withAutoRoute(readRequestedOverrideProfile());
 
   // Best-effort attribution for error classification: names the resolved
   // connection and profile so credential/connection errors point at the
@@ -793,17 +645,9 @@ export async function runAgentLoopImpl(
       // dispatch-side translation.
       connectionName ??=
         resolveEntryConnectionName(resolved.provider) ?? undefined;
-      // Managed-ness comes from the connection row, matching what dispatch
-      // decides. The profile's own provider can't stand in: a concrete
-      // provider tweak over a managed winner keeps the managed connection
-      // while replacing the provider (`llm-resolver.ts`).
-      const isManagedRoute = connectionName
-        ? isManagedConnectionRoute(connectionName)
-        : undefined;
       return {
         ...(connectionName ? { connectionName } : {}),
         ...(profileName ? { profileName } : {}),
-        ...(isManagedRoute !== undefined ? { isManagedRoute } : {}),
       };
     } catch {
       return {};
@@ -984,7 +828,6 @@ export async function runAgentLoopImpl(
   startToolProfilingRequest(ctx.conversationId);
   let turnStarted = false;
   const state = createEventHandlerState();
-  state.autoRoutedProfile = autoRoute?.profile;
   // Publish this turn's flushed-content watermark so the worker → daemon
   // persist hand-off can cap a snapshot anchor at flushed content rather than
   // the live seq counter, which runs ahead while the turn streams. Cleared in
@@ -1726,7 +1569,6 @@ export async function runAgentLoopImpl(
           supportsDynamicUi: conversationSupportsDynamicUi(ctx),
           trust: loopTrust,
           overrideProfile: turnOverrideProfile,
-          ...(autoRoute ? { overrideProfileOrigin: "auto" as const } : {}),
           ...(forceOverrideProfile ? { forceOverrideProfile: true } : {}),
           resolveOverrideProfile: refreshCurrentProfileState,
           ...(onModelCallPrepared !== undefined ? { onModelCallPrepared } : {}),
@@ -2069,16 +1911,9 @@ export async function runAgentLoopImpl(
           providerErrorCategory: state.providerErrorCategory ?? undefined,
           modeSession: ctx.modeSessions.getTurnOwner(reqId),
         };
-        // The persisted row re-enters LLM history and is displayed as
-        // assistant speech, so the managed-billing categories swap the
-        // banner-voice classification copy for assistant-voice wording.
-        const persistedErrorText =
-          managedBillingAssistantReply(
-            state.providerErrorCode,
-            state.providerErrorCategory,
-          ) ?? state.providerErrorUserMessage;
-        const errorAssistantMessage =
-          createAssistantMessage(persistedErrorText);
+        const errorAssistantMessage = createAssistantMessage(
+          state.providerErrorUserMessage,
+        );
         const errorRow = await addMessage(
           ctx.conversationId,
           "assistant",
@@ -2178,17 +2013,13 @@ export async function runAgentLoopImpl(
       // backup (via `state.exchangeProviderName` / `state.model`), so
       // attributing the profile from the primary would write a row that
       // contradicts itself. `forceOverrideProfile` floats it above the
-      // call-site profile exactly as the fallback dispatch did. The Auto
-      // origin applies only while the row's override is still the router's
-      // pick: a profile switched in mid-turn is the user's.
+      // call-site profile exactly as the fallback dispatch did.
       {
         callSite: inferenceCallSite,
         overrideProfile: mainRowOverrideProfile,
         ...(state.exchangeInferenceProfile !== undefined
           ? { forceOverrideProfile: true }
-          : autoRoute && mainRowOverrideProfile === autoRoute.profile
-            ? { overrideProfileOrigin: "auto" as const }
-            : {}),
+          : {}),
       },
       turnCronRunId,
     );
@@ -2297,9 +2128,6 @@ export async function runAgentLoopImpl(
           ...(state.lastAssistantMessageId
             ? { messageId: state.lastAssistantMessageId }
             : {}),
-          ...(state.autoRoutedProfile
-            ? { autoRoutedProfile: state.autoRoutedProfile }
-            : {}),
           modeSession: ctx.modeSessions.getTurnOwner(reqId),
         });
         publishLoopMessagesChanged();
@@ -2327,9 +2155,6 @@ export async function runAgentLoopImpl(
           // per-row treatment the history projection will hand it.
           ...(state.lastAssistantTextVisibility
             ? { assistantTextVisibility: state.lastAssistantTextVisibility }
-            : {}),
-          ...(state.autoRoutedProfile
-            ? { autoRoutedProfile: state.autoRoutedProfile }
             : {}),
         });
         if (shouldEmitQueuedConversationNotices) {

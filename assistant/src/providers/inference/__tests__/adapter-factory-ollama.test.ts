@@ -61,7 +61,6 @@ describe("adapter factory ollama", () => {
       models: null,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const resolvedAuth: ResolvedAuth = {

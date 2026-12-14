@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { QuestionRequestEvent } from "../../api/events/question-request.js";
-
 import type {
   QuestionPromptOutcome,
   QuestionPromptParams,

@@ -113,10 +113,8 @@ mock.module("../../../../../daemon/embedding-reconcile.js", () => ({
   reconcileEmbeddingIdentity: async () => {},
 }));
 
-const {
-  maybeRebuildConceptCollection,
-  maybeReseedCapabilitiesAfterManagedCredential,
-} = await import("../boot-maintenance.js");
+const { maybeRebuildConceptCollection } =
+  await import("../boot-maintenance.js");
 
 /**
  * Substrate active (or not) via the v2 injection engine, with v3 NOT live:
@@ -126,152 +124,11 @@ function configWithV2(enabled: boolean): AssistantConfig {
   return { memory: { v2: { enabled } } } as unknown as AssistantConfig;
 }
 
-/**
- * Substrate active with memory-v3 as the live injected source — the shape a
- * v3-live assistant actually carries (`v2.enabled` stays set alongside
- * `v3.live`).
- */
-function configWithV3(): AssistantConfig {
-  return {
-    memory: { v2: { enabled: true }, v3: { live: true } },
-  } as unknown as AssistantConfig;
-}
-
-/** Poll until `m` has been called at least `n` times, or `timeoutMs` elapses. */
-async function waitForCalls(
-  m: { mock: { calls: unknown[] } },
-  n: number,
-  timeoutMs = 1000,
-): Promise<void> {
-  const start = Date.now();
-  while (m.mock.calls.length < n && Date.now() - start < timeoutMs) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 afterEach(() => {
   seedSkill.mockClear();
   seedCli.mockClear();
   enqueueJob.mockClear();
   proxyState.prereqs = true;
-});
-
-describe("maybeReseedCapabilitiesAfterManagedCredential", () => {
-  test("reseeds both skill and CLI entries when v2 is enabled and managed-proxy prereqs are satisfied", async () => {
-    proxyState.prereqs = true;
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV2(true));
-
-    expect(seedSkill).toHaveBeenCalledTimes(1);
-    expect(seedCli).toHaveBeenCalledTimes(1);
-  });
-
-  test("enqueues a v3 maintain pass after reseeding when v3 is live", async () => {
-    proxyState.prereqs = true;
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV3());
-
-    expect(enqueueJob).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).toHaveBeenCalledWith("memory_v3_maintain", {});
-  });
-
-  test("reseeds but does not enqueue a v3 maintain pass when v3 is not live", async () => {
-    proxyState.prereqs = true;
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV2(true));
-
-    expect(seedSkill).toHaveBeenCalledTimes(1);
-    expect(seedCli).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).not.toHaveBeenCalled();
-  });
-
-  test("no-op when v2 memory is disabled", async () => {
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV2(false));
-
-    expect(seedSkill).not.toHaveBeenCalled();
-    expect(seedCli).not.toHaveBeenCalled();
-    expect(enqueueJob).not.toHaveBeenCalled();
-  });
-
-  test("no-op for non-managed assistants (managed-proxy prereqs not satisfied)", async () => {
-    proxyState.prereqs = false;
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV2(true));
-
-    expect(seedSkill).not.toHaveBeenCalled();
-    expect(seedCli).not.toHaveBeenCalled();
-    expect(enqueueJob).not.toHaveBeenCalled();
-  });
-
-  test("swallows a seed failure and still reseeds the other catalog", async () => {
-    proxyState.prereqs = true;
-    seedSkill.mockImplementationOnce(async () => {
-      throw new Error('Embedding backend "gemini" is not configured');
-    });
-
-    // Must not reject — the helper contains each seed's failure so a doomed
-    // embed never propagates back to the credential-store caller.
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV2(true));
-
-    expect(seedCli).toHaveBeenCalledTimes(1);
-  });
-
-  test("enqueues the v3 maintain pass even when one catalog reseed rejects", async () => {
-    proxyState.prereqs = true;
-    seedSkill.mockImplementationOnce(async () => {
-      throw new Error('Embedding backend "gemini" is not configured');
-    });
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV3());
-
-    // The CLI catalog seeded, so v3 must still rebuild its lanes — a single
-    // catalog failure cannot suppress the maintain pass.
-    expect(seedCli).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).toHaveBeenCalledWith("memory_v3_maintain", {});
-  });
-
-  test("enqueues the v3 maintain pass without blocking when a catalog reseed exceeds the timeout", async () => {
-    proxyState.prereqs = true;
-    // Skill reseed never settles — mirrors the wedged getCatalog()/embed seen in
-    // the field. The CLI reseed completes normally.
-    seedSkill.mockImplementationOnce(() => new Promise<void>(() => {}));
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV3(), {
-      reseedTimeoutMs: 20,
-    });
-
-    // An unbounded `Promise.all` barrier would hang here forever; the bounded
-    // barrier lets the CLI catalog's maintain pass enqueue regardless.
-    expect(seedCli).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).toHaveBeenCalledTimes(1);
-    expect(enqueueJob).toHaveBeenCalledWith("memory_v3_maintain", {});
-  });
-
-  test("re-enqueues the v3 maintain pass when a straggler catalog finishes after the timeout", async () => {
-    proxyState.prereqs = true;
-    let resolveSkill!: () => void;
-    seedSkill.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveSkill = resolve;
-        }),
-    );
-
-    await maybeReseedCapabilitiesAfterManagedCredential(configWithV3(), {
-      reseedTimeoutMs: 10,
-    });
-
-    // Post-barrier enqueue fires once even though the skill catalog is still
-    // embedding.
-    expect(enqueueJob).toHaveBeenCalledTimes(1);
-
-    // The straggler lands; maintain re-enqueues so its late capability rows are
-    // reconciled without waiting out the 6h backstop.
-    resolveSkill();
-    await waitForCalls(enqueueJob, 2);
-    expect(enqueueJob).toHaveBeenCalledTimes(2);
-  });
 });
 
 /**

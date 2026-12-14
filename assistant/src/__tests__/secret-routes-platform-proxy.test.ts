@@ -7,26 +7,15 @@ import { getDb } from "../persistence/db-connection.js";
 import { providerConnections } from "../persistence/schema/inference.js";
 import { credentialKey } from "../security/credential-key.js";
 
-let lastGeminiConstructorOpts: Record<string, unknown> | null = null;
 let secureKeyStore: Record<string, string | undefined> = {};
 const metadataUpserts: Array<{ service: string; field: string }> = [];
 const metadataDeletes: Array<{ service: string; field: string }> = [];
 let providerRefreshCalls = 0;
-let identitySyncCalls = 0;
-let avatarSyncCalls = 0;
 let failSecureKeyWrites = false;
 
 const PLATFORM_BASE_URL = "https://platform.example.com";
 const ASSISTANT_API_KEY_PATH = credentialKey("vellum", "assistant_api_key");
 const PLATFORM_BASE_URL_PATH = credentialKey("vellum", "platform_base_url");
-const MANAGED_PROVIDERS = [
-  "anthropic",
-  "openai",
-  "gemini",
-  "fireworks",
-  "together",
-  "typesafe",
-] as const;
 
 let platformBaseUrlOverride: string | undefined;
 let platformAssistantIdOverride: string | undefined;
@@ -35,9 +24,7 @@ let platformUserIdOverride: string | undefined;
 
 mock.module("@google/genai", () => ({
   GoogleGenAI: class MockGoogleGenAI {
-    constructor(opts: Record<string, unknown>) {
-      lastGeminiConstructorOpts = opts;
-    }
+    constructor(_opts: Record<string, unknown>) {}
     models = {
       generateContentStream: async () => ({
         [Symbol.asyncIterator]: async function* () {
@@ -119,19 +106,6 @@ mock.module("../plugins/defaults/memory/substrate/boot-maintenance.js", () => ({
   maybeReseedCapabilitiesAfterManagedCredential: async () => {},
 }));
 
-// Live platform registration (`vellum login` against a running assistant)
-// must re-enqueue the name and avatar syncs that no-op'd at startup.
-mock.module("../platform/sync-identity.js", () => ({
-  syncWorkspaceIdentityToPlatform: () => {
-    identitySyncCalls++;
-  },
-}));
-mock.module("../platform/sync-avatar.js", () => ({
-  syncAvatarToPlatform: () => {
-    avatarSyncCalls++;
-  },
-}));
-
 // secret-routes evicts conversations after a credential change so the next turn
 // rebuilds against the new providers; count the calls to assert that happens.
 mock.module("../daemon/conversation-store.js", () => ({
@@ -141,11 +115,7 @@ mock.module("../daemon/conversation-store.js", () => ({
 }));
 
 import { initializeDb } from "../persistence/db-init.js";
-import {
-  getProviderRoutingSource,
-  initializeProviders,
-  listProviders,
-} from "../providers/registry.js";
+import { initializeProviders } from "../providers/registry.js";
 import {
   notifyCesOfAssistantApiKeyUpdate,
   ROUTES,
@@ -194,43 +164,17 @@ describe("secret routes managed proxy registry sync", () => {
     secureKeyStore = {};
     metadataUpserts.length = 0;
     metadataDeletes.length = 0;
-    lastGeminiConstructorOpts = null;
     platformBaseUrlOverride = undefined;
     platformAssistantIdOverride = undefined;
     platformOrganizationIdOverride = undefined;
     platformUserIdOverride = undefined;
     providerRefreshCalls = 0;
-    identitySyncCalls = 0;
-    avatarSyncCalls = 0;
     failSecureKeyWrites = false;
     getDb()
       .delete(providerConnections)
       .where(eq(providerConnections.name, "openrouter-connection"))
       .run();
     await initializeProviders(getConfig());
-  });
-
-  test("adding vellum:assistant_api_key bootstraps managed fallback providers immediately", async () => {
-    expect(listProviders()).toEqual([]);
-
-    const result = await addCredential(
-      "vellum:assistant_api_key",
-      "ast-managed-key",
-    );
-
-    expect(result).toEqual(expect.objectContaining({ success: true }));
-    expect(secureKeyStore[ASSISTANT_API_KEY_PATH]).toBe("ast-managed-key");
-    expect(metadataUpserts).toEqual([
-      { service: "vellum", field: "assistant_api_key" },
-    ]);
-
-    const providers = listProviders();
-    expect(providers).toHaveLength(MANAGED_PROVIDERS.length);
-    for (const provider of MANAGED_PROVIDERS) {
-      expect(providers).toContain(provider);
-      expect(getProviderRoutingSource(provider)).toBe("managed-proxy");
-    }
-    expect(lastGeminiConstructorOpts).toBeDefined();
   });
 
   test("the CES key-update notification with no CES client logs a warning", async () => {
@@ -346,37 +290,6 @@ describe("secret routes managed proxy registry sync", () => {
     expect(providerRefreshCalls).toBe(0);
   });
 
-  test("storing a platform registration credential enqueues name and avatar syncs", async () => {
-    for (const name of [
-      "vellum:assistant_api_key",
-      "vellum:platform_base_url",
-    ]) {
-      identitySyncCalls = 0;
-      avatarSyncCalls = 0;
-      await addCredential(name, "value");
-      expect(identitySyncCalls).toBe(1);
-      expect(avatarSyncCalls).toBe(1);
-    }
-  });
-
-  test("unrelated credentials do not enqueue platform syncs", async () => {
-    await addCredential("openrouter:api_key", "openrouter-key");
-
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
-  });
-
-  test("a failed platform credential write does not enqueue platform syncs", async () => {
-    failSecureKeyWrites = true;
-
-    await expect(
-      addCredential("vellum:platform_base_url", "https://managed.example.com"),
-    ).rejects.toThrow("Failed to store credential");
-
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
-  });
-
   test("unknown vellum credentials are rejected without persisting or binding identity", async () => {
     platformAssistantIdOverride = "existing-asst";
     platformOrganizationIdOverride = "existing-org";
@@ -405,8 +318,6 @@ describe("secret routes managed proxy registry sync", () => {
     expect(platformAssistantIdOverride).toBe("existing-asst");
     expect(platformOrganizationIdOverride).toBe("existing-org");
     expect(platformUserIdOverride).toBe("existing-user");
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
   });
 
   test("an unknown vellum credential does not delete leftover vault copies", async () => {
@@ -421,8 +332,6 @@ describe("secret routes managed proxy registry sync", () => {
     expect(secureKeyStore[key]).toBe("leftover-asst");
     expect(platformAssistantIdOverride).toBe("asst-1");
     expect(metadataDeletes).toEqual([]);
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
   });
 
   test("storing vellum:platform_base_url sets override and triggers initializeProviders", async () => {
@@ -438,24 +347,5 @@ describe("secret routes managed proxy registry sync", () => {
     expect(metadataUpserts).toEqual([
       { service: "vellum", field: "platform_base_url" },
     ]);
-  });
-
-  test("storing both vellum:platform_base_url and vellum:assistant_api_key enables managed proxy", async () => {
-    expect(listProviders()).toEqual([]);
-
-    await addCredential(
-      "vellum:platform_base_url",
-      "https://managed.example.com",
-    );
-    expect(platformBaseUrlOverride).toBe("https://managed.example.com");
-
-    await addCredential("vellum:assistant_api_key", "ast-managed-key");
-
-    const providers = listProviders();
-    expect(providers).toHaveLength(MANAGED_PROVIDERS.length);
-    for (const provider of MANAGED_PROVIDERS) {
-      expect(providers).toContain(provider);
-      expect(getProviderRoutingSource(provider)).toBe("managed-proxy");
-    }
   });
 });

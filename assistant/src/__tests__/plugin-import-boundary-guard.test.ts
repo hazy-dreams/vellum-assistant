@@ -103,7 +103,6 @@ const BASELINE: Record<string, readonly string[]> = {
     "../../../../api/remember-tool.js",
     "../../../../api/responses/memory-v3-selection-log.js",
     "../../../../config/assistant-feature-flags.js",
-    "../../../../config/default-profile-catalog.js",
     "../../../../config/loader.js",
     // Sibling of the already-sanctioned memory-v3-gate: `memoryTier()` is
     // defined as fully derived from that module's predicates, and the stats
@@ -128,7 +127,6 @@ const BASELINE: Record<string, readonly string[]> = {
     "../../../../daemon/conversation-notices.js",
     "../../../../daemon/conversation-registry.js",
     "../../../../daemon/conversation-runtime-assembly.js",
-    "../../../../daemon/embedding-reconcile.js",
     "../../../../daemon/trust-context.js",
     "../../../../daemon/turn-latency-sub-spans.js",
     // mcp-setup capability cards list configured server names from the
@@ -154,7 +152,6 @@ const BASELINE: Record<string, readonly string[]> = {
     "../../../../prompts/persona-resolver.js",
     "../../../../prompts/system-prompt.js",
     "../../../../prompts/template-detection.js",
-    "../../../../providers/platform-proxy/context.js",
     "../../../../runtime/assistant-event-hub.js",
     "../../../../runtime/auth/route-policy.js",
     "../../../../runtime/background-job-runner.js",

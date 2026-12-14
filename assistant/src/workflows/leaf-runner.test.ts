@@ -133,6 +133,7 @@ mock.module("../providers/provider-send-message.js", () => ({
 // Module under test (after mocks).
 // ---------------------------------------------------------------------------
 
+import { NAMED_TEST_PROFILES } from "../__tests__/helpers/named-profiles.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { conversations } from "../persistence/schema/index.js";
@@ -163,7 +164,7 @@ beforeEach(() => {
   disposeCalls = 0;
   // Reset to defaults each test (all tests share one workspace config.json):
   // no active profile, memory enabled by default.
-  setConfig("llm", {});
+  setConfig("llm", { profiles: NAMED_TEST_PROFILES });
 });
 
 describe("runLeaf — schema path", () => {
@@ -683,7 +684,10 @@ describe("runLeaf — persona path", () => {
   };
 
   test("injects identity system prompt and runs the memory pipeline", async () => {
-    setConfig("llm", { activeProfile: "balanced" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "balanced",
+    });
     const schema = z.object({ a: z.string() });
     responseQueue = [personaResponse];
 
@@ -714,7 +718,10 @@ describe("runLeaf — persona path", () => {
   });
 
   test("resolves the workspace active profile by default", async () => {
-    setConfig("llm", { activeProfile: "balanced" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "balanced",
+    });
     const schema = z.object({ a: z.string() });
     responseQueue = [personaResponse];
 
@@ -724,7 +731,10 @@ describe("runLeaf — persona path", () => {
   });
 
   test("explicit profile beats the persona active-profile default", async () => {
-    setConfig("llm", { activeProfile: "balanced" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "balanced",
+    });
     const schema = z.object({ a: z.string() });
     responseQueue = [personaResponse];
 
@@ -751,7 +761,10 @@ describe("runLeaf — persona path", () => {
   });
 
   test("anonymous leaf carries no identity and skips the memory pipeline", async () => {
-    setConfig("llm", { activeProfile: "balanced" });
+    setConfig("llm", {
+      profiles: NAMED_TEST_PROFILES,
+      activeProfile: "balanced",
+    });
     const schema = z.object({ a: z.string() });
     responseQueue = [personaResponse];
 
@@ -777,7 +790,10 @@ describe("runLeaf — persona path", () => {
     const savedAuth = process.env.DISABLE_HTTP_AUTH;
     delete process.env.DISABLE_HTTP_AUTH;
     try {
-      setConfig("llm", { activeProfile: "balanced" });
+      setConfig("llm", {
+        profiles: NAMED_TEST_PROFILES,
+        activeProfile: "balanced",
+      });
       const schema = z.object({ a: z.string() });
       responseQueue = [personaResponse];
 

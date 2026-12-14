@@ -160,6 +160,7 @@ import { renameCollidingJevProfileNameMigration } from "./159-rename-colliding-j
 import { repairRetiredFireworksModelIdsMigration } from "./160-repair-retired-fireworks-model-ids.js";
 import { repairRetiredFireworksGlm5p2ModelIdMigration } from "./161-repair-retired-fireworks-glm-5p2-model-id.js";
 import { convertPinnedSubscriptionProfilesToChatgptMigration } from "./162-convert-pinned-subscription-profiles-to-chatgpt.js";
+import { retireDefaultProfilesMigration } from "./163-retire-default-profiles.js";
 import { migrateToWorkspaceVolumeMigration } from "./migrate-to-workspace-volume.js";
 import type { WorkspaceMigration } from "./types.js";
 
@@ -335,4 +336,5 @@ export const WORKSPACE_MIGRATIONS: WorkspaceMigration[] = [
   repairRetiredFireworksModelIdsMigration,
   repairRetiredFireworksGlm5p2ModelIdMigration,
   convertPinnedSubscriptionProfilesToChatgptMigration,
+  retireDefaultProfilesMigration,
 ];

@@ -65,7 +65,7 @@ export function resolveEffectiveContextWindow({
     ? getCatalogProviderForModel(resolved.model)
     : PROVIDER_CATALOG.some((p) => p.id === resolved.provider)
       ? resolved.provider
-      : (resolveEntryProviderKind(resolved.provider, resolved.model) ??
+      : (resolveEntryProviderKind(resolved.provider) ??
         getCatalogProviderForModel(resolved.model));
   const catalogModel = PROVIDER_CATALOG.find(
     (provider) => provider.id === catalogProviderId,

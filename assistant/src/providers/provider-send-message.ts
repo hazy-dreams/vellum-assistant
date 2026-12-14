@@ -238,7 +238,7 @@ export async function resolveConfiguredProvider(
   const connectionProvider = await tryResolveProviderForConnectionName(
     connectionName,
     config,
-    expectedVendorProvider(inferenceProvider, resolved.model),
+    expectedVendorProvider(inferenceProvider),
     resolved.model,
   );
   if (!connectionProvider) {
@@ -275,9 +275,8 @@ export async function resolveConfiguredProvider(
     // provider reports its row's kind so provider-keyed consumers
     // (telemetry, pricing) never see a label that matches no catalog id.
     configuredProviderName:
-      (entryRoute
-        ? connectionProviderKind(entryRoute, resolved.model)
-        : undefined) ?? inferenceProvider,
+      (entryRoute ? connectionProviderKind(entryRoute) : undefined) ??
+      inferenceProvider,
     entryRouted: entryRoute !== null,
   };
 }

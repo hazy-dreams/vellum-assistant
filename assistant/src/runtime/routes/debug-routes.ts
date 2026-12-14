@@ -12,10 +12,7 @@ import { getDbMigrationReadiness } from "../../daemon/daemon-readiness.js";
 import { countConversations } from "../../persistence/conversation-queries.js";
 import { getMemoryJobCounts } from "../../persistence/jobs-store.js";
 import { rawMemoryAll } from "../../persistence/raw-query.js";
-import {
-  getProviderRoutingSource,
-  listProviders,
-} from "../../providers/registry.js";
+import { listProviders } from "../../providers/registry.js";
 import { countSchedules } from "../../schedule/schedule-store.js";
 import { getDbPath } from "../../util/platform.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -64,10 +61,6 @@ function getDebugInfo() {
 
   const config = getConfig();
   const registeredProviders = listProviders();
-  const routingSources: Record<string, string | undefined> = {};
-  for (const name of registeredProviders) {
-    routingSources[name] = getProviderRoutingSource(name);
-  }
 
   return {
     session: {
@@ -78,7 +71,6 @@ function getDebugInfo() {
       configuredProvider: resolveCallSiteConfig("mainAgent", config.llm)
         .provider,
       registeredProviders,
-      routingSources,
     },
     memory: {
       conversationCount,

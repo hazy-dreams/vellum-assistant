@@ -27,17 +27,19 @@ import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import { ROUTES } from "../runtime/routes/conversation-management-routes.js";
 import { BadRequestError, NotFoundError } from "../runtime/routes/errors.js";
 import { resetDbForTesting } from "./db-test-helpers.js";
+import {
+  NAMED_TEST_CONNECTION,
+  NAMED_TEST_PROFILES,
+} from "./helpers/named-profiles.js";
+import { setConfig } from "./helpers/set-config.js";
 import { waitFor } from "./helpers/wait-for.js";
-
 await initializeDb();
+setConfig("llm", { profiles: NAMED_TEST_PROFILES });
 
-// The Vellum-managed connection row the managed presets resolve to.
 getDb()
   .insert(providerConnections)
   .values({
-    name: "vellum",
-    provider: "vellum",
-    auth: JSON.stringify({ type: "platform" }),
+    ...NAMED_TEST_CONNECTION,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   })

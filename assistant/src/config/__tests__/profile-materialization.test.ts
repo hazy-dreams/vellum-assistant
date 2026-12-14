@@ -14,7 +14,6 @@ mock.module("../../providers/inference/connections.js", () => ({
     connectionRows.get(name) ?? null,
 }));
 
-import { VELLUM_MANAGED_CONNECTION_NAME } from "../../providers/vellum-model-routing.js";
 import { completeCustomProfile } from "../profile-materialization.js";
 import { LLMConfigBase, ProfileEntry } from "../schemas/llm.js";
 
@@ -184,23 +183,6 @@ describe("completeCustomProfile", () => {
     expect(completed.provider_connection).toBeUndefined();
   });
 
-  test("a managed default's binding becomes the routing identity, never a stamped field", () => {
-    const managedDefault = LLMConfigBase.parse({
-      ...fullDefault,
-      provider_connection: VELLUM_MANAGED_CONNECTION_NAME,
-    });
-    const implied = completeCustomProfile(managedDefault, { model: "gpt-5.5" });
-    expect(implied.provider).toBe("vellum");
-    expect(implied.provider_connection).toBeUndefined();
-
-    const explicit = completeCustomProfile(managedDefault, {
-      provider: "openai",
-      model: "gpt-5.4",
-    });
-    expect(explicit.provider).toBe("vellum");
-    expect(explicit.provider_connection).toBeUndefined();
-  });
-
   test("inherits the binding as the entry name even for a model unknown to the catalog", () => {
     const completed = completeCustomProfile(fullDefault, {
       model: "totally-custom-model",
@@ -243,20 +225,6 @@ describe("completeCustomProfile", () => {
     }
   });
 
-  test("a managed default binding is not inherited when the identity cannot serve the model", () => {
-    const managedDefault = LLMConfigBase.parse({
-      ...fullDefault,
-      provider_connection: VELLUM_MANAGED_CONNECTION_NAME,
-    });
-    const completed = completeCustomProfile(managedDefault, {
-      model: "totally-custom-model",
-    });
-    // Dispatch auto-resolves by vendor instead of pinning an unservable
-    // managed route.
-    expect(completed.provider).toBe("anthropic");
-    expect(completed.provider_connection).toBeUndefined();
-  });
-
   test("passes mix profiles through untouched", () => {
     const mix: ProfileEntry = {
       label: "A/B",
@@ -266,11 +234,6 @@ describe("completeCustomProfile", () => {
       ],
     };
     expect(completeCustomProfile(fullDefault, mix)).toBe(mix);
-  });
-
-  test("passes managed profiles through untouched", () => {
-    const managed: ProfileEntry = { source: "managed", topP: 0.9 };
-    expect(completeCustomProfile(fullDefault, managed)).toBe(managed);
   });
 
   test("preserves metadata fields", () => {

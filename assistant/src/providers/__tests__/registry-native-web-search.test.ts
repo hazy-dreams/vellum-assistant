@@ -80,19 +80,6 @@ const openRouterConnection: ProviderConnection = {
   models: null,
   createdAt: 1,
   updatedAt: 1,
-  isManaged: false,
-};
-
-const vellumConnection: ProviderConnection = {
-  name: "vellum",
-  provider: "vellum",
-  auth: { type: "platform" },
-  label: "Vellum",
-  baseUrl: null,
-  models: null,
-  createdAt: 1,
-  updatedAt: 1,
-  isManaged: true,
 };
 
 describe("resolveProviderFromConnection native web search selection", () => {
@@ -169,41 +156,6 @@ describe("resolveProviderFromConnection connection cache TTL", () => {
       model: "anthropic/claude-opus-4-7",
     });
     expect(adapterCalls).toHaveLength(2);
-  });
-});
-
-describe("resolveProviderFromConnection vellum GPU upstream", () => {
-  beforeEach(() => {
-    adapterCalls.length = 0;
-    clearConnectionProviderCache();
-  });
-
-  test("a GPU model with providerOverride vellum builds an adapter", async () => {
-    const adapter = await resolveProviderFromConnection(
-      vellumConnection,
-      makeConfig(),
-      { model: "qwen/qwen3-8b", providerOverride: "vellum" },
-    );
-    expect(adapter).not.toBeNull();
-    expect(adapterCalls).toHaveLength(1);
-    expect(adapterCalls[0].opts).toMatchObject({
-      model: "qwen/qwen3-8b",
-      provider: "vellum",
-    });
-  });
-
-  test("providerOverride vellum is a factory id, not an unresolved identity", async () => {
-    const adapter = await resolveProviderFromConnection(
-      vellumConnection,
-      makeConfig(),
-      { model: "claude-opus-4-8", providerOverride: "vellum" },
-    );
-    expect(adapter).not.toBeNull();
-    expect(adapterCalls).toHaveLength(1);
-    expect(adapterCalls[0].opts).toMatchObject({
-      model: "claude-opus-4-8",
-      provider: "vellum",
-    });
   });
 });
 

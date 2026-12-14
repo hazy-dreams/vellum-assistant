@@ -32,9 +32,8 @@ describe("opencode adapter factory", () => {
       streamTimeoutMs: 60_000,
       useNativeWebSearch: false,
     }) as OpenCodeProvider;
-    const client = (
-      adapter as unknown as { client: { baseURL?: string } }
-    ).client;
+    const client = (adapter as unknown as { client: { baseURL?: string } })
+      .client;
     expect(client.baseURL).toBe(OPENCODE_ZEN_BASE_URL);
   });
 
@@ -48,7 +47,6 @@ describe("opencode adapter factory", () => {
       models: [{ id: "mimo-v2.5-free" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const resolvedAuth: ResolvedAuth = {
@@ -75,7 +73,6 @@ describe("opencode adapter factory", () => {
       models: [{ id: "mimo-v2.5-free" }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      isManaged: false,
     };
 
     const adapter = createAdapterFromConnection(

@@ -272,33 +272,21 @@ mock.module("../providers/registry.js", () => ({
   resolveProviderFromConnection: async () => anthropicStub,
 }));
 
-import { VELLUM_MANAGED_CONNECTION_NAME } from "../providers/vellum-model-routing.js";
-
 // Connection-aware resolver path: satisfy
 // `tryResolveProviderForConnectionName` lookups so resolveDefaultProvider
 // returns a usable provider for any connection name the winning profile
-// references. The managed connection must be the platform-auth sentinel row:
-// a managed profile routing through anything else resolves to the platform
-// instead. Other names behave as personal anthropic connections.
+// references. Every name behaves as a personal anthropic connection.
 mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) =>
-    name === VELLUM_MANAGED_CONNECTION_NAME
-      ? {
-          id: 1,
-          name,
-          provider: "vellum",
-          auth: { type: "platform" },
-        }
-      : {
-          id: 1,
-          name,
-          provider: "anthropic",
-          auth_strategy: "user_managed_credential",
-          credential_alias: null,
-          metadata_json: null,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
+  getConnection: (_db: unknown, name: string) => ({
+    id: 1,
+    name,
+    provider: "anthropic",
+    auth_strategy: "user_managed_credential",
+    credential_alias: null,
+    metadata_json: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }),
 }));
 
 /**
@@ -316,6 +304,7 @@ function seedLlmConfig(options?: {
       fast: {
         source: "user",
         provider: "anthropic",
+        provider_connection: "anthropic-personal",
         model: "claude-haiku-4-5-20251001",
       },
     },

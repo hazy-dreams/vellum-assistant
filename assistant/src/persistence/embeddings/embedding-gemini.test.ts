@@ -294,99 +294,6 @@ describe("GeminiEmbeddingBackend", () => {
       expect(result[1]).toEqual([0.2, 0.4]);
     });
   });
-
-  describe("managed proxy transport", () => {
-    test("routes through managed proxy base URL when managedBaseUrl is set", async () => {
-      const backend = new GeminiEmbeddingBackend(
-        "ast-managed-key",
-        "gemini-embedding-2",
-        {
-          managedBaseUrl:
-            "https://platform.example.com/v1/runtime-proxy/gemini",
-        },
-      );
-      await backend.embed(["hello"]);
-
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe(
-        "https://platform.example.com/v1/runtime-proxy/gemini/v1beta/models/gemini-embedding-2:embedContent",
-      );
-      // Should NOT have key= query param
-      expect(url).not.toContain("key=");
-      // Should have Bearer auth header
-      const headers = init.headers as Record<string, string>;
-      expect(headers["Authorization"]).toBe("Bearer ast-managed-key");
-      // Managed path must NOT include `model` in the body — Gemini models it
-      // as a protobuf oneof populated from the URL path (internally `_model`)
-      // and rejects the duplicate with "oneof field '_model' is already set".
-      // See the comment in embedSingle() for the full invariant.
-      const body = JSON.parse(init.body as string);
-      expect(body.model).toBeUndefined();
-      expect(body._model).toBeUndefined();
-    });
-
-    test("never sets `model` or `_model` in the request body (oneof invariant)", async () => {
-      // Regression for JARVIS-587: every embed_segment job was failing with
-      // `Invalid value (oneof), oneof field '_model' is already set. Cannot
-      // set 'model'`. Ensure neither field is ever present on the wire,
-      // regardless of transport.
-      const managedBackend = new GeminiEmbeddingBackend(
-        "ast-managed-key",
-        "gemini-embedding-2",
-        {
-          managedBaseUrl:
-            "https://platform.example.com/v1/runtime-proxy/gemini",
-          taskType: "RETRIEVAL_DOCUMENT",
-          dimensions: 3072,
-        },
-      );
-      await managedBackend.embed(["hello"]);
-
-      const directBackend = new GeminiEmbeddingBackend(
-        "direct-key",
-        "test-model",
-      );
-      await directBackend.embed(["hello"]);
-
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      for (const call of mockFetch.mock.calls) {
-        const [, init] = call as [string, RequestInit];
-        const body = JSON.parse(init.body as string);
-        expect(body.model).toBeUndefined();
-        expect(body._model).toBeUndefined();
-      }
-    });
-
-    test("uses direct Google API URL when managedBaseUrl is not set", async () => {
-      const backend = new GeminiEmbeddingBackend("direct-key", "test-model");
-      await backend.embed(["hello"]);
-
-      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-      expect(url).toContain("generativelanguage.googleapis.com");
-      expect(url).toContain("key=direct-key");
-      // Should NOT have Authorization header
-      const headers = init.headers as Record<string, string>;
-      expect(headers["Authorization"]).toBeUndefined();
-    });
-
-    test("includes outputDimensionality with managed proxy", async () => {
-      const backend = new GeminiEmbeddingBackend(
-        "ast-managed-key",
-        "gemini-embedding-2",
-        {
-          managedBaseUrl:
-            "https://platform.example.com/v1/runtime-proxy/gemini",
-          dimensions: 3072,
-        },
-      );
-      await backend.embed(["hello"]);
-
-      const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-      const body = JSON.parse(init.body as string);
-      expect(body.outputDimensionality).toBe(3072);
-    });
-  });
 });
 
 /** The input index encoded in a `t<n>` fixture text. */
@@ -473,23 +380,6 @@ describe("GeminiEmbeddingBackend: batched text inputs", () => {
     );
     expect(sizes).toEqual([100, 100, 50]);
     expect(vectors.map((v) => v[0])).toEqual(texts(250).map(textIndex));
-  });
-
-  test("managed text inputs use single calls from the first request and preserve vector order", async () => {
-    const fetchMock = routedFetch();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    const backend = new GeminiEmbeddingBackend("test-key", "test-model", {
-      managedBaseUrl: "https://proxy.example.com/v1/runtime-proxy/gemini",
-      interCallDelayMs: 0,
-    });
-
-    expect(await backend.embed(texts(3))).toEqual([[0], [1], [2]]);
-    expect(await backend.embed(["t4", "t5"])).toEqual([[4], [5]]);
-    expect(calledUrls(fetchMock)).toEqual(
-      Array(5).fill(
-        "https://proxy.example.com/v1/runtime-proxy/gemini/v1beta/models/test-model:embedContent",
-      ),
-    );
   });
 
   test("each batched request names the model with the models/ prefix and carries taskType and outputDimensionality", async () => {

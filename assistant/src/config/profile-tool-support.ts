@@ -1,7 +1,6 @@
 import type { z } from "zod";
 
 import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
-import { resolveDefaultProfileForProvider } from "./default-profile-catalog.js";
 import { selectWinningProfile } from "./llm-resolver.js";
 import type { AssistantConfig } from "./schema.js";
 import type { LLMSchema } from "./schemas/llm.js";
@@ -54,11 +53,7 @@ function mixArms(
   profileKey: string,
   llm: z.infer<typeof LLMSchema>,
 ): string[] | undefined {
-  const entry = resolveDefaultProfileForProvider(
-    llm.profiles,
-    profileKey,
-    llm.defaultProvider ?? null,
-  );
+  const entry = llm.profiles?.[profileKey];
   return entry?.mix?.map((arm) => arm.profile);
 }
 

@@ -136,7 +136,6 @@ import { LLMSchema } from "../config/schemas/llm.js";
 import { ConnectionResolutionError } from "../providers/connection-resolution.js";
 import {
   getProvider,
-  getProviderRoutingSource,
   initializeProviders,
   listProviders,
 } from "../providers/registry.js";
@@ -224,7 +223,7 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
     }
   });
 
-  // ── Gate 2: initializeProviders populates routingSources ────────────────
+  // ── Gate 2: initializeProviders registers the keyed providers ────────────────
 
   test("initializeProviders registers anthropic user-key when vault has a credential", async () => {
     mockVault[credentialKey("anthropic", "api_key")] = "sk-ant-test-key";
@@ -232,7 +231,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
     await initializeProviders(makeConfig());
 
     expect(listProviders()).toContain("anthropic");
-    expect(getProviderRoutingSource("anthropic")).toBe("user-key");
   });
 
   test("initializeProviders skips anthropic when vault has no credential", async () => {
@@ -240,7 +238,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
     await initializeProviders(makeConfig());
 
     expect(listProviders()).not.toContain("anthropic");
-    expect(getProviderRoutingSource("anthropic")).toBeUndefined();
   });
 
   test("initializeProviders registers multiple providers independently", async () => {
@@ -251,8 +248,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
 
     expect(listProviders()).toContain("anthropic");
     expect(listProviders()).toContain("openai");
-    expect(getProviderRoutingSource("anthropic")).toBe("user-key");
-    expect(getProviderRoutingSource("openai")).toBe("user-key");
     expect(listProviders()).not.toContain("gemini");
   });
 

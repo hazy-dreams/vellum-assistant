@@ -188,7 +188,9 @@ describe("inbound trust verdict → TrustContext", () => {
           },
         ),
       );
-      if (res.status !== 200) throw new Error(await res.text());
+      if (res.status !== 200) {
+        throw new Error(await res.text());
+      }
 
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ accepted: true });

@@ -46,7 +46,6 @@ const supportedConfigKeys = new Set([
   "stop_sequences",
   "callSite",
   "overrideProfile",
-  "overrideProfileOrigin",
   "forceOverrideProfile",
   "nativeWebSearchSentinel",
   "selectionSeed",
@@ -55,7 +54,6 @@ const supportedConfigKeys = new Set([
   "usageTracking",
   "mutableLatestUserMessage",
   "requestHeaders",
-  "usageAttributionHeaders",
 ]);
 const toolChoiceSchema = z.union([
   z.enum(["auto", "none", "required"]),

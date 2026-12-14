@@ -12,11 +12,6 @@
 import { ConfigError } from "../util/errors.js";
 import { CHATGPT_SUBSCRIPTION_CONNECTION_NAME } from "./inference/auth.js";
 import { isCodexModelId } from "./openai/codex-models.js";
-import {
-  getManagedUpstream,
-  VELLUM_MANAGED_CONNECTION_NAME,
-  VELLUM_MANAGED_PROVIDER,
-} from "./vellum-model-routing.js";
 
 /**
  * Error raised when a `provider_connection` reference cannot be resolved
@@ -38,8 +33,6 @@ export class ConnectionResolutionError extends ConfigError {
       | "missing_connection"
       | "model_incompatible"
       | "missing_credential"
-      | "platform_unauthenticated"
-      | "unroutable_managed_model"
       | "adapter_unavailable",
     message: string,
     options?: { cause?: unknown; model?: string; profileName?: string },
@@ -52,34 +45,16 @@ export class ConnectionResolutionError extends ConfigError {
 }
 
 /**
- * Translate a routing-identity provider into its dispatch target. "vellum"
- * derives the managed upstream from the model and routes through the
- * canonical vellum connection; "chatgpt" routes through the
- * chatgpt-subscription connection with an openai upstream. Returns null for
- * real providers. Throws `unroutable_managed_model` when a vellum model has
- * no managed upstream, and `model_incompatible` when a chatgpt model is not a
- * bare model ID. Both are loud and explainable, never a soft
- * fall-through to the (possibly platform-billed) default transport.
+ * Translate a routing-identity provider into its dispatch target. "chatgpt"
+ * routes through the chatgpt-subscription connection with an openai
+ * upstream. Returns null for real providers. Throws `model_incompatible` when
+ * a chatgpt model is not a bare model ID: loud and explainable, never a soft
+ * fall-through to the default transport.
  */
 export function resolveRoutingIdentity(
   provider: string | undefined,
   model: string | undefined,
 ): { connectionName: string; expectedProvider: string } | null {
-  if (provider === VELLUM_MANAGED_PROVIDER) {
-    const upstream = model ? getManagedUpstream(model) : null;
-    if (!upstream) {
-      throw new ConnectionResolutionError(
-        VELLUM_MANAGED_CONNECTION_NAME,
-        "unroutable_managed_model",
-        `provider "vellum" cannot route model "${model ?? "<unset>"}" — no managed upstream serves it. Pick a model from the Vellum catalog or set a concrete provider.`,
-        { model },
-      );
-    }
-    return {
-      connectionName: VELLUM_MANAGED_CONNECTION_NAME,
-      expectedProvider: upstream,
-    };
-  }
   if (provider === "chatgpt") {
     if (model && !isCodexModelId(model)) {
       throw new ConnectionResolutionError(

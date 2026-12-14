@@ -15,7 +15,6 @@ import {
   isUserCancellation,
 } from "../daemon/conversation-error.js";
 import { ConnectionResolutionError } from "../providers/connection-resolution.js";
-import { normalizeOpenAIAPIError } from "../providers/openai/api-error-normalization.js";
 import {
   type AbortReasonKind,
   createAbortReason,
@@ -125,37 +124,6 @@ describe("classifyConversationError", () => {
       });
     }
 
-    it("classifies managed-proxy daily quota responses as MANAGED_USAGE_LIMIT", () => {
-      const err = new ProviderError(
-        'Anthropic API error (429): 429 {"code":"daily_quota_exceeded","detail":"You\'ve reached your usage limit for today. You\'ve made 1000 requests, but your current plan allows 1000 per day.","provider":"anthropic"}',
-        "anthropic",
-        429,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(result.retryable).toBe(true);
-      expect(result.userMessage).toContain("Vellum managed inference");
-      expect(result.userMessage).toContain("not an AI provider outage");
-      expect(result.errorCategory).toBe("managed_usage_limit");
-    });
-
-    it("classifies managed-proxy routed 429s as MANAGED_USAGE_LIMIT", () => {
-      providerRoutingSources.anthropic = "managed-proxy";
-      const err = new ProviderError(
-        "Anthropic API error (429): Too many requests",
-        "anthropic",
-        429,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(result.userMessage).toContain("Vellum managed inference");
-      expect(result.errorCategory).toBe("managed_usage_limit");
-    });
-
     it("keeps provider copy for direct provider 429s", () => {
       providerRoutingSources.anthropic = "user-key";
       const err = new ProviderError(
@@ -183,74 +151,10 @@ describe("classifyConversationError", () => {
       const result = classifyConversationError(err, {
         ...baseCtx,
         connectionName: "chatgpt-subscription",
-        isManagedRoute: false,
       });
 
       expect(result.code).toBe("PROVIDER_RATE_LIMIT");
       expect(result.userMessage).toContain("AI provider");
-      expect(result.errorCategory).toBe("rate_limit");
-    });
-
-    it("prefers the failed call's direct route over stale managed turn attribution", () => {
-      providerRoutingSources.openai = "managed-proxy";
-      const err = new ProviderError(
-        "OpenAI API error (429): Too many requests",
-        "openai",
-        429,
-        { reason: "rate_limited" },
-      );
-      err.attachRouteAttribution({
-        connectionName: "chatgpt-subscription",
-        profileName: "chatgpt",
-        isManagedRoute: false,
-      });
-
-      const result = classifyConversationError(err, {
-        ...baseCtx,
-        connectionName: "vellum",
-        profileName: "managed",
-        isManagedRoute: true,
-      });
-
-      expect(result.code).toBe("PROVIDER_RATE_LIMIT");
-      expect(result.userMessage).toContain("AI provider");
-      expect(result.errorCategory).toBe("rate_limit");
-    });
-
-    it("prefers the failed call's managed fallback over stale direct turn attribution", () => {
-      const err = new ProviderError(
-        "Anthropic API error (429): Too many requests",
-        "anthropic",
-        429,
-        { reason: "rate_limited" },
-      );
-      err.attachRouteAttribution({
-        profileName: "direct",
-        isManagedRoute: true,
-      });
-
-      const result = classifyConversationError(err, {
-        ...baseCtx,
-        connectionName: "anthropic-key",
-        profileName: "direct",
-        isManagedRoute: false,
-      });
-
-      expect(result.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(result.userMessage).toContain("Vellum managed inference");
-      expect(result.errorCategory).toBe("managed_usage_limit");
-    });
-
-    it("does not apply a managed LLM route to a plain rate-limit error", () => {
-      const result = classifyConversationError(
-        new Error("429 Too Many Requests from a tool API"),
-        {
-          ...baseCtx,
-          isManagedRoute: true,
-        },
-      );
-
-      expect(result.code).toBe("PROVIDER_RATE_LIMIT");
       expect(result.errorCategory).toBe("rate_limit");
     });
 
@@ -265,16 +169,6 @@ describe("classifyConversationError", () => {
 
       expect(result.connectionName).toBe("anthropic-key");
       expect(result.profileName).toBe("direct");
-    });
-
-    it("still recognizes a rewrapped Vellum quota body", () => {
-      const result = classifyConversationError(
-        new Error('429 {"code":"daily_quota_exceeded"}'),
-        baseCtx,
-      );
-
-      expect(result.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(result.errorCategory).toBe("managed_usage_limit");
     });
   });
 
@@ -854,42 +748,6 @@ describe("classifyConversationError", () => {
       expect(result.userMessage).not.toContain("API key");
     });
 
-    it("classifies managed-proxy auth failures as managed credential refresh failures", () => {
-      providerRoutingSources.anthropic = "managed-proxy";
-      const err = new ProviderError(
-        'Anthropic API error (403): {"detail":"API key has expired."}',
-        "anthropic",
-        403,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_KEY_INVALID");
-      expect(result.userMessage).toBe(
-        "Vellum's managed inference credential was rejected. This isn't a personal provider API key — Vellum provisions this one, so there's nothing to update in Settings.",
-      );
-      expect(result.retryable).toBe(false);
-      expect(result.errorCategory).toBe("managed_key_invalid");
-    });
-
-    it("keeps credential-shaped 4xx failures on the request's managed route", () => {
-      providerRoutingSources.anthropic = "user-key";
-      const err = new ProviderError(
-        "Authentication error: invalid API key",
-        "anthropic",
-        400,
-      );
-      err.attachRouteAttribution({ credentialSource: "vellum-managed" });
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_KEY_INVALID");
-      expect(result.errorCategory).toBe("managed_key_invalid");
-      expect(result.userMessage).toBe(
-        "Vellum's managed inference credential was rejected. This isn't a personal provider API key — Vellum provisions this one, so there's nothing to update in Settings.",
-      );
-    });
-
     it("classifies ProviderError 401 with 'invalid x-api-key' message as PROVIDER_INVALID_KEY", () => {
       // Regex-match branch — Anthropic's standard 401 wording.
       const err = new ProviderError(
@@ -940,22 +798,6 @@ describe("classifyConversationError", () => {
       expect(result.connectionName).toBe("anthropic-personal");
       expect(result.userMessage).toBe(
         'Your personal Anthropic API key for connection "anthropic-personal" was rejected by Anthropic. Update that key in Settings → Models & Services.',
-      );
-    });
-
-    it("uses the request's managed attribution when the same provider also has a BYOK route", () => {
-      providerRoutingSources.anthropic = "user-key";
-      const err = new ProviderError("Unauthorized", "anthropic", 401);
-      err.attachRouteAttribution({
-        credentialSource: "vellum-managed",
-        connectionName: "vellum",
-      });
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_KEY_INVALID");
-      expect(result.userMessage).toBe(
-        "Vellum's managed inference credential was rejected. This isn't a personal provider API key — Vellum provisions this one, so there's nothing to update in Settings.",
       );
     });
 
@@ -1052,127 +894,6 @@ describe("classifyConversationError", () => {
     });
   });
 
-  describe("OpenRouter billing classification", () => {
-    it("keeps managed-proxy OpenRouter 402 responses as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "managed-proxy";
-      const err = new ProviderError(
-        "OpenRouter API error (402): Payment Required",
-        "openrouter",
-        402,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("credits_exhausted");
-      expect(result.retryable).toBe(false);
-      expect(result.userMessage).toBe(
-        "You're out of credits. Add credits in Settings → Billing to continue.",
-      );
-    });
-
-    it("classifies direct Anthropic, OpenAI, and OpenRouter 402 responses as provider_billing", () => {
-      providerRoutingSources.anthropic = "user-key";
-      providerRoutingSources.openai = "user-key";
-      providerRoutingSources.openrouter = "user-key";
-
-      for (const provider of ["anthropic", "openai", "openrouter"]) {
-        const err = new ProviderError(
-          `${provider} API error (402): Payment Required`,
-          provider,
-          402,
-        );
-
-        const result = classifyConversationError(err, baseCtx);
-
-        expect(result.code).toBe("PROVIDER_BILLING");
-        expect(result.errorCategory).toBe("provider_billing");
-        expect(result.retryable).toBe(false);
-        expect(result.userMessage).toContain("provider");
-        expect(result.userMessage).toContain("Settings");
-      }
-    });
-
-    it("classifies OpenRouter 400 credit-limit messages as provider_billing", () => {
-      const cases = [
-        "OpenRouter API error (400): This request requires more credits",
-        "OpenRouter API error (400): You can only afford 1000 tokens",
-      ];
-
-      for (const message of cases) {
-        const err = new ProviderError(message, "openrouter", 400);
-
-        const result = classifyConversationError(err, baseCtx);
-
-        expect(result.code).toBe("PROVIDER_BILLING");
-        expect(result.errorCategory).toBe("provider_billing");
-        expect(result.retryable).toBe(false);
-      }
-    });
-
-    it("classifies OpenRouter 403 spend-cap ('Key limit exceeded') as provider_billing, not invalid key", () => {
-      providerRoutingSources.openrouter = "user-key";
-      // Derive the reason the way the provider does — run the raw 403 body
-      // through normalizeOpenAIAPIError — so this exercises the deriveReason
-      // spend-cap regex end to end rather than asserting a hardcoded reason. A
-      // reason-less 403 would otherwise short-circuit to the invalid-key path.
-      const normalized = normalizeOpenAIAPIError(
-        {
-          status: 403,
-          message: "403 status code",
-          headers: new Headers(),
-        } as unknown as Parameters<typeof normalizeOpenAIAPIError>[0],
-        '{"error":{"code":403,"message":"Key limit exceeded"}}',
-      );
-      expect(normalized.reason).toBe("insufficient_credits");
-
-      const err = new ProviderError(
-        "OpenRouter API error (403): Key limit exceeded",
-        "openrouter",
-        403,
-        { reason: normalized.reason },
-      );
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("provider_billing");
-      expect(result.retryable).toBe(false);
-      expect(result.code).not.toBe("PROVIDER_INVALID_KEY");
-    });
-
-    it("classifies managed-proxy OpenRouter insufficient_balance bodies as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "managed-proxy";
-      const err = new ProviderError(
-        'OpenRouter API error (402): {"code":"insufficient_balance","detail":"Managed balance exhausted"}',
-        "openrouter",
-        402,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("credits_exhausted");
-      expect(result.retryable).toBe(false);
-    });
-
-    it("classifies direct OpenRouter insufficient_balance bodies as provider_billing", () => {
-      providerRoutingSources.openrouter = "user-key";
-      const err = new ProviderError(
-        'OpenRouter API error (402): {"code":"insufficient_balance","detail":"Provider account balance exhausted"}',
-        "openrouter",
-        402,
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("provider_billing");
-      expect(result.retryable).toBe(false);
-      expect(result.userMessage).toContain("provider");
-      expect(result.userMessage).toContain("Settings");
-    });
-  });
-
   describe("reason-driven classification (ProviderError.reason)", () => {
     it("classifies reason=request_shape_unsupported as a friendly capability-mismatch message", () => {
       // GIVEN a chat-template 400 that the provider stamped with the
@@ -1256,22 +977,6 @@ describe("classifyConversationError", () => {
       );
     });
 
-    it("routes reason=invalid_credentials to MANAGED_KEY_INVALID under managed-proxy", () => {
-      providerRoutingSources["vercel-ai-gateway"] = "managed-proxy";
-      const err = new ProviderError(
-        "Vercel AI Gateway API error (401): unauthorized",
-        "vercel-ai-gateway",
-        401,
-        { reason: "invalid_credentials" },
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("MANAGED_KEY_INVALID");
-      expect(result.errorCategory).toBe("managed_key_invalid");
-      expect(result.retryable).toBe(false);
-    });
-
     it("routes reason=invalid_credentials to PROVIDER_INVALID_KEY under a user key", () => {
       providerRoutingSources.openai = "user-key";
       const err = new ProviderError(
@@ -1287,42 +992,6 @@ describe("classifyConversationError", () => {
       expect(result.errorCategory).toBe("provider_invalid_key");
     });
 
-    it("overlays reason=rate_limited both ways (managed vs user)", () => {
-      providerRoutingSources.openrouter = "managed-proxy";
-      const managed = classifyConversationError(
-        new ProviderError("rate limited", "openrouter", 429, {
-          reason: "rate_limited",
-        }),
-        baseCtx,
-      );
-      expect(managed.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(managed.errorCategory).toBe("managed_usage_limit");
-
-      providerRoutingSources.openai = "user-key";
-      const user = classifyConversationError(
-        new ProviderError("rate limited", "openai", 429, {
-          reason: "rate_limited",
-        }),
-        baseCtx,
-      );
-      expect(user.code).toBe("PROVIDER_RATE_LIMIT");
-      expect(user.errorCategory).toBe("rate_limit");
-    });
-
-    it("classifies reason=rate_limited managed quota bodies as MANAGED_USAGE_LIMIT even without a managed routing source", () => {
-      // Per-connection platform auth path leaves routingSource unset, so the
-      // managed quota body pattern must still win over PROVIDER_RATE_LIMIT.
-      providerRoutingSources.openai = "user-key";
-      const result = classifyConversationError(
-        new ProviderError('{"code":"daily_quota_exceeded"}', "openai", 429, {
-          reason: "rate_limited",
-        }),
-        baseCtx,
-      );
-      expect(result.code).toBe("MANAGED_USAGE_LIMIT");
-      expect(result.errorCategory).toBe("managed_usage_limit");
-    });
-
     it("defers reason=bad_request to the existing status/regex fallback", () => {
       const err = new ProviderError(
         "context_length_exceeded: your prompt is too long",
@@ -1336,77 +1005,6 @@ describe("classifyConversationError", () => {
       // Falls through to the 4xx context-too-large branch, unchanged.
       expect(result.code).toBe("CONTEXT_TOO_LARGE");
       expect(result.errorCategory).toBe("context_too_large");
-    });
-
-    it("routes reason=daily_limit_reached to PROVIDER_BILLING/daily_limit_reached under managed-proxy", () => {
-      providerRoutingSources["vercel-ai-gateway"] = "managed-proxy";
-      const err = new ProviderError(
-        'Vercel AI Gateway API error (402): {"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
-        "vercel-ai-gateway",
-        402,
-        { reason: "daily_limit_reached" },
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("daily_limit_reached");
-      expect(result.retryable).toBe(false);
-      expect(result.userMessage).toContain("daily credit limit");
-      expect(result.userMessage).toContain("Billing settings");
-    });
-
-    it("routes reason=free_tier_daily_limit_reached to PROVIDER_BILLING/free_tier_daily_limit_reached", () => {
-      providerRoutingSources.openai = "user-key";
-      const err = new ProviderError(
-        'OpenAI API error (402): {"code":"free_tier_daily_limit_reached","detail":"free usage"}',
-        "openai",
-        402,
-        { reason: "free_tier_daily_limit_reached" },
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("free_tier_daily_limit_reached");
-      expect(result.retryable).toBe(false);
-      expect(result.userMessage).toContain("today's free usage");
-      expect(result.userMessage).toContain("midnight UTC");
-    });
-
-    it("classifies reason=daily_limit_reached as daily_limit_reached even when the routing map says user-key", () => {
-      // Per-connection platform-auth routes can leave the global routing map
-      // at user-key; the stamped reason comes only from the platform proxy's
-      // body code, so it must win regardless of the map.
-      providerRoutingSources.openai = "user-key";
-      const err = new ProviderError(
-        'OpenAI API error (402): {"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
-        "openai",
-        402,
-        { reason: "daily_limit_reached" },
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("daily_limit_reached");
-      expect(result.retryable).toBe(false);
-    });
-
-    it("keeps a plain managed-proxy 402 without the daily-limit code as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "managed-proxy";
-      const err = new ProviderError(
-        "OpenRouter API error (402): Payment Required",
-        "openrouter",
-        402,
-        { reason: "insufficient_credits" },
-      );
-
-      const result = classifyConversationError(err, baseCtx);
-
-      expect(result.code).toBe("PROVIDER_BILLING");
-      expect(result.errorCategory).toBe("credits_exhausted");
-      expect(result.retryable).toBe(false);
     });
 
     it("honors a stamped reason on a statusless ProviderError (no HTTP status)", () => {
@@ -1734,23 +1332,6 @@ describe("ConnectionResolutionError classification", () => {
     expect(result.userMessage).toContain("Restart the assistant");
   });
 
-  it("classifies adapter_unavailable for a Vellum-hosted GPU model", () => {
-    const err = new ConnectionResolutionError(
-      "vellum",
-      "adapter_unavailable",
-      "no adapter",
-      { model: "qwen/qwen3-8b", profileName: "steer" },
-    );
-    const result = classifyConversationError(err, errCtx);
-    expect(result.code).toBe("PROVIDER_NOT_CONFIGURED");
-    expect(result.userMessage).toContain("qwen/qwen3-8b");
-    expect(result.userMessage).toContain("Vellum GPU route");
-    expect(result.userMessage).toContain('profile "steer"');
-    expect(result.userMessage).toContain(
-      "was not sent through another provider",
-    );
-  });
-
   it("classifies missing_credential naming the connection and fix", () => {
     const err = new ConnectionResolutionError(
       "anthropic-personal",
@@ -1763,33 +1344,6 @@ describe("ConnectionResolutionError classification", () => {
     expect(result.userMessage).toContain('"anthropic-personal"');
     expect(result.userMessage).toContain("no stored credential");
     expect(result.userMessage).toContain('profile "custom-fast"');
-  });
-
-  it("classifies platform_unauthenticated with a log-in fix on a non-platform install", () => {
-    const err = new ConnectionResolutionError(
-      "vellum",
-      "platform_unauthenticated",
-      "not logged in",
-    );
-    const result = classifyConversationError(err, errCtx);
-    expect(result.userMessage).toContain("platform login");
-    expect(result.userMessage).toContain("Log in");
-  });
-
-  it("classifies platform_unauthenticated as a re-provision hint on a platform-managed assistant", () => {
-    const err = new ConnectionResolutionError(
-      "vellum",
-      "platform_unauthenticated",
-      "unavailable",
-    );
-    process.env.IS_PLATFORM = "true";
-    try {
-      const result = classifyConversationError(err, errCtx);
-      expect(result.userMessage).toContain("re-provisioned");
-      expect(result.userMessage).not.toContain("Log in");
-    } finally {
-      delete process.env.IS_PLATFORM;
-    }
   });
 
   it("is a structured VellumError (ConfigError) for logging/monitoring", () => {

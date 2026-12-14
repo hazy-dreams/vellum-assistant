@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { resolveDefaultProfileForProvider } from "../../config/default-profile-catalog.js";
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
 import {
   DEFAULT_PROVIDER_CHOICES,
@@ -29,7 +28,6 @@ const connection: ProviderConnection = {
   models: null,
   createdAt: 1,
   updatedAt: 1,
-  isManaged: false,
 };
 
 describe("Claude subscription registration", () => {
@@ -45,37 +43,6 @@ describe("Claude subscription registration", () => {
     });
     expect(deriveAuthForProvider(provider)).toEqual({ type: "none" });
     expect(API_KEY_PROVIDERS).not.toContain(provider);
-  });
-
-  test("default profiles resolve all auxiliary calls through the subscription", () => {
-    const config = LLMSchema.parse({
-      defaultProvider: { provider, connectionName: connection.name },
-    });
-    for (const [name, model] of [
-      ["balanced", "sonnet"],
-      ["quality-optimized", "opus"],
-      ["cost-optimized", "haiku"],
-      ["latency-optimized", "haiku"],
-    ]) {
-      const profile = resolveDefaultProfileForProvider(
-        {},
-        name,
-        config.defaultProvider ?? null,
-      );
-      expect(profile).toMatchObject({
-        provider,
-        model,
-        provider_connection: connection.name,
-      });
-      expect(profile?.fallbackProfile).toBeUndefined();
-    }
-    for (const site of [
-      "mainAgent",
-      "conversationTitle",
-      "memoryV3SelectL2",
-    ] as const) {
-      expect(resolveCallSiteConfig(site, config).provider).toBe(provider);
-    }
   });
 
   test("explicit API profile selection stays on its chosen provider", () => {
@@ -95,31 +62,6 @@ describe("Claude subscription registration", () => {
         overrideProfile: "api-model",
       }),
     ).toMatchObject({ provider: "anthropic", model: "claude-sonnet-4-6" });
-  });
-
-  test("API active profile affects chat while auxiliary defaults remain subscription-backed", () => {
-    const config = LLMSchema.parse({
-      defaultProvider: { provider, connectionName: connection.name },
-      activeProfile: "api-model",
-      profiles: {
-        "api-model": {
-          provider: "anthropic",
-          model: "claude-sonnet-4-6",
-          provider_connection: "anthropic-personal",
-          source: "user",
-        },
-      },
-    });
-    expect(resolveCallSiteConfig("mainAgent", config)).toMatchObject({
-      provider: "anthropic",
-      model: "claude-sonnet-4-6",
-      provider_connection: "anthropic-personal",
-    });
-    expect(resolveCallSiteConfig("conversationTitle", config)).toMatchObject({
-      provider,
-      model: "haiku",
-      provider_connection: connection.name,
-    });
   });
 
   test("explicit API call-site model pins replace SDK identity and connection", () => {
@@ -179,7 +121,6 @@ describe("Claude subscription registration", () => {
       model: "opus",
       provider_connection: connection.name,
     });
-    expect(config.profiles.subscription.fallbackProfile).toBeUndefined();
   });
 
   test("builds an SDK adapter and preserves identity through wrappers", () => {

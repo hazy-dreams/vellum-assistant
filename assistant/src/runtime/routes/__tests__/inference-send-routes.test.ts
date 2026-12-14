@@ -10,6 +10,7 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { NAMED_TEST_PROFILES } from "../../../__tests__/helpers/named-profiles.js";
 import { LLMSchema } from "../../../config/schemas/llm.js";
 import type { ConfiguredProviderOptions } from "../../../providers/provider-send-message.js";
 import type {
@@ -60,7 +61,7 @@ mock.module("../../../providers/provider-send-message.js", () => ({
 
 // The route reads `llm` for the profile checks only; drive it from the test so
 // a case can present an unusable profile without touching the workspace config.
-let configuredLlm = LLMSchema.parse({});
+let configuredLlm = LLMSchema.parse({ profiles: NAMED_TEST_PROFILES });
 mock.module("../../../config/loader.js", () => ({
   getConfigReadOnly: () => ({ llm: configuredLlm }),
   getConfig: () => ({ llm: configuredLlm }),
@@ -90,7 +91,7 @@ function baseResponse(overrides: Partial<ProviderResponse>): ProviderResponse {
 }
 
 beforeEach(() => {
-  configuredLlm = LLMSchema.parse({});
+  configuredLlm = LLMSchema.parse({ profiles: NAMED_TEST_PROFILES });
   nextResponse = baseResponse({});
   sendMessageImpl = undefined;
   getConfiguredProviderOptions = undefined;
@@ -247,13 +248,6 @@ describe("inference_send profile usability", () => {
       (err: Error) => err,
     );
   }
-
-  test("rejects a disabled profile instead of running the managed default", async () => {
-    const err = await rejection({ ...hermes, status: "disabled" });
-    expect(err).toBeInstanceOf(BadRequestError);
-    expect(err.message).toContain("disabled");
-    expect(err.message).toContain("deepseek-v4p1-flash");
-  });
 
   test("rejects a profile that lost its provider", async () => {
     const err = await rejection({ model: hermes.model, source: "user" });

@@ -463,37 +463,9 @@ describe("AssistantConfigSchema", () => {
     ).toBe(false);
     expect(
       AssistantConfigSchema.safeParse({
-        llm: { profiles: { custom: { provider: "vellum" } } },
-      }).success,
-    ).toBe(false);
-    expect(
-      AssistantConfigSchema.safeParse({
-        llm: {
-          profiles: {
-            custom: { provider: "vellum", model: "not-a-real-model" },
-          },
-        },
-      }).success,
-    ).toBe(false);
-    expect(
-      AssistantConfigSchema.safeParse({
         llm: {
           profiles: {
             custom: { provider: "chatgpt", model: "openai/gpt-4o" },
-          },
-        },
-      }).success,
-    ).toBe(false);
-    // Encoded routing strings are a telemetry/display codec, not a stored
-    // model id — dispatch would pass one to the upstream adapter verbatim.
-    expect(
-      AssistantConfigSchema.safeParse({
-        llm: {
-          profiles: {
-            custom: {
-              provider: "vellum",
-              model: "fireworks/accounts/fireworks/models/glm-5p2",
-            },
           },
         },
       }).success,

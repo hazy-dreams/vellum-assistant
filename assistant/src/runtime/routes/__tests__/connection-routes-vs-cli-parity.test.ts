@@ -97,34 +97,6 @@ describe("CLI vs HTTP route parity", () => {
     expect(normalizeTimestamps(httpRow!)).toEqual(normalizeTimestamps(cliRow!));
   });
 
-  test("platform connection: CLI createConnection and HTTP POST produce identical DB rows", async () => {
-    const payload = {
-      name: "parity-vellum-managed",
-      provider: "vellum" as const,
-      auth: { type: "platform" as const },
-    };
-
-    const cliResult = createConnection(getDb(), payload);
-    expect(cliResult.ok).toBe(true);
-    if (!cliResult.ok) {
-      throw new Error("CLI create failed");
-    }
-    const cliRow = getConnection(getDb(), payload.name);
-
-    clearConnections();
-
-    await findHandler("inference_provider_connections_create")({
-      body: {
-        name: payload.name,
-        provider: payload.provider,
-        auth: payload.auth,
-      },
-    });
-    const httpRow = getConnection(getDb(), payload.name);
-
-    expect(normalizeTimestamps(httpRow!)).toEqual(normalizeTimestamps(cliRow!));
-  });
-
   test("none auth connection: CLI createConnection and HTTP POST produce identical DB rows", async () => {
     const payload = {
       name: "parity-ollama",

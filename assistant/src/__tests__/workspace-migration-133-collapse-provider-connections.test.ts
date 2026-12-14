@@ -9,9 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { AssistantConfigSchema } from "../config/schema.js";
-import { resolveRoutingIdentity } from "../providers/connection-resolution.js";
 import { collapseProviderConnectionsMigration } from "../workspace/migrations/133-collapse-provider-connections.js";
 
 let workspaceDir: string;
@@ -316,42 +314,6 @@ describe("133-collapse-provider-connections migration", () => {
       provider: "vellum",
       model: "MiniMaxAI/MiniMax-M3",
     });
-  });
-
-  test("resolution parity: the rewritten shape dispatches to the same target", () => {
-    const pre = {
-      llm: {
-        activeProfile: "my-managed",
-        profiles: {
-          "my-managed": {
-            source: "user" as const,
-            provider: "anthropic",
-            provider_connection: "vellum",
-            model: "claude-opus-4-8",
-          },
-        },
-      },
-    };
-    writeConfig(pre);
-    const preParsed = AssistantConfigSchema.parse(pre);
-    const preResolved = resolveCallSiteConfig("mainAgent", preParsed.llm);
-    expect(preResolved.provider_connection).toBe("vellum");
-    expect(preResolved.provider).toBe("anthropic");
-
-    run();
-    const postParsed = AssistantConfigSchema.parse(readConfig());
-    const postResolved = resolveCallSiteConfig("mainAgent", postParsed.llm);
-    // The identity translation lands on the same connection row with the
-    // same upstream the pre-migration shape named explicitly.
-    const identity = resolveRoutingIdentity(
-      postResolved.provider,
-      postResolved.model,
-    );
-    expect(identity).toEqual({
-      connectionName: "vellum",
-      expectedProvider: "anthropic",
-    });
-    expect(postResolved.model).toBe(preResolved.model);
   });
 
   test("a schema-dead vellum connection on a call site is dropped, never a rewrite signal", () => {

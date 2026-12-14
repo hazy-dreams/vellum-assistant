@@ -91,8 +91,10 @@ import {
 } from "../schedule/schedule-store.js";
 import { getWorkspacePluginsDir } from "../util/platform.js";
 import { setOverridesForTesting } from "./feature-flag-test-helpers.js";
-
+import { NAMED_TEST_PROFILES } from "./helpers/named-profiles.js";
+import { setConfig } from "./helpers/set-config.js";
 await initializeDb();
+setConfig("llm", { profiles: NAMED_TEST_PROFILES });
 
 function clearTables(): void {
   const db = getDb();

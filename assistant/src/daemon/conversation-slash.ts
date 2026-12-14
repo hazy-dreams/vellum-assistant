@@ -1,5 +1,4 @@
 import type { InterfaceId } from "../channels/types.js";
-import { getConversationProfilesForProvider } from "../config/default-profile-catalog.js";
 import { resolveEffectiveContextWindow } from "../config/llm-context-resolution.js";
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import {
@@ -9,6 +8,7 @@ import {
   saveRawConfig,
 } from "../config/loader.js";
 import { orderProfileKeys } from "../config/profile-order.js";
+import { getConversationProfiles } from "../config/profile-text-generation.js";
 import { getConversationOverrideProfile } from "../persistence/conversation-crud.js";
 import { getConfiguredProviders } from "../providers/provider-availability.js";
 import { getVisibleProviderCatalog } from "../providers/provider-catalog-visibility.js";
@@ -148,10 +148,7 @@ async function resolveModelCommand(
   parse: ModelCommandParse,
 ): Promise<SlashResolution> {
   const config = getConfig();
-  const profiles = getConversationProfilesForProvider(
-    config.llm.profiles,
-    config.llm.defaultProvider ?? null,
-  );
+  const profiles = getConversationProfiles(config.llm.profiles);
   const profileNames = orderProfileKeys(profiles, config.llm.profileOrder);
   const activeProfile = config.llm.activeProfile;
 

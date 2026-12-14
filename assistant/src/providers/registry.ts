@@ -17,17 +17,10 @@ import {
 // Per-connection provider cache (mix-and-match support)
 // ---------------------------------------------------------------------------
 import type { ProviderConnection } from "./inference/auth.js";
-import {
-  effectiveConnectionAuth,
-  ROUTING_IDENTITY_PROVIDERS,
-} from "./inference/auth.js";
+import { ROUTING_IDENTITY_PROVIDERS } from "./inference/auth.js";
 import { resolveAuth } from "./inference/resolve-auth.js";
 import { isModelInCatalog, PROVIDER_CATALOG } from "./model-catalog.js";
 import { getProviderDefaultModel } from "./model-intents.js";
-import {
-  buildManagedBaseUrl,
-  resolveManagedProxyContext,
-} from "./platform-proxy/context.js";
 import { RetryProvider } from "./retry.js";
 import type { Provider } from "./types.js";
 import { UsageTrackingProvider } from "./usage-tracking.js";
@@ -35,7 +28,6 @@ import { UsageTrackingProvider } from "./usage-tracking.js";
 const log = getLogger("provider-registry");
 
 const providers = new Map<string, Provider>();
-const routingSources = new Map<string, "user-key" | "managed-proxy">();
 const NATIVE_WEB_SEARCH_PROVIDER_IDS = new Set(["anthropic", "openai"]);
 
 /**
@@ -44,8 +36,8 @@ const NATIVE_WEB_SEARCH_PROVIDER_IDS = new Set(["anthropic", "openai"]);
  * The credential store is the source of truth for a connection's API key; a
  * resolved provider bakes that key into its auth headers and is only a cache of
  * it. `expiresAt` bounds how long a cached provider is trusted before the key
- * is re-read from the store, so a credential rotated out-of-band (e.g. the
- * platform reprovisioning the assistant API key) is picked up on its own — in
+ * is re-read from the store, so a credential rotated out-of-band is picked up
+ * on its own, in
  * every process that holds this cache, with no cross-process invalidation.
  */
 interface CachedConnectionProvider {
@@ -71,8 +63,8 @@ function getConnectionProviderCacheKey(
   effectiveProvider: string,
 ): string {
   // `effectiveProvider` differs from `connection.provider` only for the
-  // provider-agnostic Vellum-managed connection, where one connection name
-  // serves multiple upstreams — include it so those entries don't collide.
+  // ChatGPT-subscription row, which dispatches as "openai"; include it so
+  // entries never collide.
   return `${connection.name}\u0000${effectiveProvider}\u0000${model}`;
 }
 
@@ -90,12 +82,6 @@ export function getProvider(name: string): Provider {
 
 export function listProviders(): string[] {
   return Array.from(providers.keys());
-}
-
-export function getProviderRoutingSource(
-  name: string,
-): "user-key" | "managed-proxy" | undefined {
-  return routingSources.get(name);
 }
 
 export interface ProvidersConfig {
@@ -163,39 +149,10 @@ export function shouldUseNativeWebSearch(
   );
 }
 
-/**
- * Resolve provider credentials. User key takes precedence; managed proxy is
- * used as a fallback when platform prerequisites are available.
- *
- * The routing decision is now derived from credential availability rather than
- * the removed `services.inference.mode` config field.
- */
-async function resolveProviderCredentials(providerName: string): Promise<{
-  apiKey: string;
-  baseURL?: string;
-  source: "user-key" | "managed-proxy";
-} | null> {
-  const userKey = await getProviderKeyAsync(providerName);
-  if (userKey) {
-    return { apiKey: userKey, source: "user-key" };
-  }
-  const managedBaseUrl = await buildManagedBaseUrl(providerName);
-  if (managedBaseUrl) {
-    const ctx = await resolveManagedProxyContext();
-    return {
-      apiKey: ctx.assistantApiKey,
-      baseURL: managedBaseUrl,
-      source: "managed-proxy",
-    };
-  }
-  return null;
-}
-
 export async function initializeProviders(
   config: ProvidersConfig,
 ): Promise<void> {
   providers.clear();
-  routingSources.clear();
   connectionProviders.clear();
 
   const streamTimeoutMs =
@@ -215,14 +172,10 @@ export async function initializeProviders(
 
     const isKeyless = entry.setupMode === "keyless";
 
-    // Credential resolution: user key first, managed proxy second. Keyless
-    // providers (e.g. ollama) skip both — they only need to be configured as
-    // the mainAgent provider, or have a key present (rare keyed-mode), to
-    // boot. Boot order matches catalog order; routingSources tracks which
-    // credential surface served each provider.
+    // Keyed providers boot only with a stored key. Keyless providers (e.g.
+    // ollama) boot when configured as the mainAgent provider or when a key is
+    // present (rare keyed-mode). Boot order matches catalog order.
     let apiKey = "";
-    let baseURL: string | undefined;
-    let source: "user-key" | "managed-proxy" = "user-key";
     if (entry.id === "claude-agent-sdk") {
       // Authentication is checked before each SDK query, never at startup.
       apiKey = "";
@@ -234,13 +187,11 @@ export async function initializeProviders(
       }
       apiKey = key ?? "";
     } else {
-      const creds = await resolveProviderCredentials(entry.id);
-      if (!creds) {
+      const key = await getProviderKeyAsync(entry.id);
+      if (!key) {
         continue;
       }
-      apiKey = creds.apiKey;
-      baseURL = creds.baseURL;
-      source = creds.source;
+      apiKey = key;
     }
 
     const model = resolveModel(config, entry.id);
@@ -253,7 +204,6 @@ export async function initializeProviders(
       apiKey,
       model,
       streamTimeoutMs,
-      baseURL,
       useNativeWebSearch,
     });
     if (!adapter) {
@@ -270,18 +220,11 @@ export async function initializeProviders(
     registerProvider(
       entry.id,
       new RetryProvider(adapter, {
-        forwardUsageAttributionHeaders: source === "managed-proxy",
         // A keyless provider booted without a key has no credential to blame,
         // so don't let its rejections render as "update your personal key".
-        credentialSource:
-          source === "managed-proxy"
-            ? "vellum-managed"
-            : isKeyless && !apiKey
-              ? "no-auth"
-              : "byok",
+        credentialSource: isKeyless && !apiKey ? "no-auth" : "byok",
       }),
     );
-    routingSources.set(entry.id, source);
   }
 
   log.info({ providerCount: providers.size }, "Providers initialized");
@@ -303,7 +246,7 @@ export async function initializeProviders(
  *
  * Returns null when:
  *   - The connection doesn't exist in the DB
- *   - Auth resolution fails (missing credential, platform unavailable, v2 type)
+ *   - Auth resolution fails (missing credential, token exchange, v2 type)
  *   - The provider/auth combination yields no usable adapter
  */
 export async function resolveProviderFromConnection(
@@ -311,20 +254,15 @@ export async function resolveProviderFromConnection(
   config: ProvidersConfig,
   opts: { model?: string; providerOverride?: string } = {},
 ): Promise<Provider | null> {
-  // The provider-agnostic Vellum-managed connection carries only the `vellum`
-  // sentinel on its row, so callers pass the resolved profile's provider here.
-  // For every other connection this is `undefined` and the effective provider
-  // is the connection's own — no behavior change.
+  // The ChatGPT-subscription row carries the `chatgpt` routing identity, so
+  // callers pass its upstream here. For every other connection this is
+  // `undefined` and the effective provider is the connection's own.
   const effectiveProvider = opts.providerOverride ?? connection.provider;
   const model = opts.model ?? resolveModel(config, effectiveProvider);
   // Routing identities must already be translated to a factory id
   // (`resolveRoutingIdentity`). `chatgpt` has no factory and must not
-  // reach adapter construction. `vellum` is a catalog factory, so it is
-  // a valid effectiveProvider after that translation.
-  if (
-    ROUTING_IDENTITY_PROVIDERS.has(effectiveProvider) &&
-    !PROVIDER_CATALOG.some((entry) => entry.id === effectiveProvider)
-  ) {
+  // reach adapter construction.
+  if (ROUTING_IDENTITY_PROVIDERS.has(effectiveProvider)) {
     throw new Error(
       `resolveProviderFromConnection received unresolved routing identity "${effectiveProvider}": translate to a real upstream before adapter construction`,
     );
@@ -342,18 +280,16 @@ export async function resolveProviderFromConnection(
   // re-read from the store below, so a key rotated since the entry was cached
   // is picked up here rather than served stale forever.
 
-  const authResult = await resolveAuth(
-    effectiveConnectionAuth(connection),
-    effectiveProvider,
-    { baseUrl: connection.baseUrl },
-  );
+  const authResult = await resolveAuth(connection.auth, effectiveProvider, {
+    baseUrl: connection.baseUrl,
+  });
   if (!authResult.ok) {
     const err = authResult.error;
     if (err.code === "not_implemented") {
       log.warn(
         { connectionName: connection.name, authType: err.authType },
         `Auth type '${err.authType}' is not yet implemented (v2). ` +
-          "Update the connection to use 'api_key', 'platform', or 'none'.",
+          "Update the connection to use 'api_key' or 'none'.",
       );
     } else if (err.code === "credential_not_found") {
       log.warn(
@@ -363,7 +299,7 @@ export async function resolveProviderFromConnection(
     } else {
       log.warn(
         { connectionName: connection.name },
-        `Platform auth unavailable for connection '${connection.name}'.`,
+        `Token exchange failed for connection '${connection.name}'.`,
       );
     }
     return null;

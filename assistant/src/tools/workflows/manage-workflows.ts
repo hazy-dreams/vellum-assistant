@@ -15,8 +15,8 @@
 
 import { z } from "zod";
 
-import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { loadConfig } from "../../config/loader.js";
+import { getConversationProfiles } from "../../config/profile-text-generation.js";
 import { callerOwnsWorkflowRun } from "../../workflows/capabilities.js";
 import type { WorkflowRun } from "../../workflows/journal-store.js";
 import { getWorkflowRunManager } from "../../workflows/run-manager.js";
@@ -201,10 +201,7 @@ export async function executeManageWorkflows(
       const { llm } = loadConfig();
       // A workflow leaf runs chat turns, so this is the conversation view,
       // which leaves out the managed Jev profile.
-      const profiles = getConversationProfilesForProvider(
-        llm?.profiles,
-        llm?.defaultProvider ?? null,
-      );
+      const profiles = getConversationProfiles(llm?.profiles);
       return {
         content: JSON.stringify({
           profiles: Object.keys(profiles).sort(),

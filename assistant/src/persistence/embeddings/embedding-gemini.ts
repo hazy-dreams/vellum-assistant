@@ -44,8 +44,6 @@ const BATCH_ROUTE_UNAVAILABLE_STATUSES = new Set([404, 405, 501]);
 export interface GeminiEmbeddingOptions {
   taskType?: EmbeddingTaskType;
   dimensions?: number;
-  /** When set, routes requests through the managed proxy at this base URL. */
-  managedBaseUrl?: string;
   /**
    * Milliseconds to sleep between sequential embed calls to yield to the
    * event loop. Defaults to 5000 in production; set to 0 in tests.
@@ -59,7 +57,6 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
   private readonly apiKey: string;
   private readonly taskType?: EmbeddingTaskType;
   private readonly dimensions?: number;
-  private readonly managedBaseUrl?: string;
   private readonly interCallDelayMs: number;
   /**
    * Set once the batch route has answered that it does not exist, so later
@@ -72,18 +69,11 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
     this.model = model;
     this.taskType = options?.taskType;
     this.dimensions = options?.dimensions;
-    this.managedBaseUrl = options?.managedBaseUrl;
     this.interCallDelayMs = options?.interCallDelayMs ?? 100;
   }
 
-  /** True when requests route through the managed platform proxy. */
-  get managed(): boolean {
-    return Boolean(this.managedBaseUrl);
-  }
-
   /**
-   * Embed `inputs` in order. Managed requests use single `embedContent`
-   * calls because Vertex does not expose the batch route. Direct text runs use
+   * Embed `inputs` in order. Text runs use
    * `batchEmbedContents`, {@link GEMINI_EMBED_BATCH_SIZE} texts per round
    * trip, so a corpus re-embed costs one request per hundred sections rather
    * than one per section; a lone text and every multimodal input take the
@@ -111,7 +101,6 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
       // Gather the run of text inputs starting here, up to one batch.
       let end = i;
       while (
-        !this.managed &&
         !this.batchRouteUnavailable &&
         end < normalized.length &&
         end - i < GEMINI_EMBED_BATCH_SIZE &&
@@ -215,7 +204,7 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
       if (BATCH_ROUTE_UNAVAILABLE_STATUSES.has(response.status)) {
         this.batchRouteUnavailable = true;
         log.warn(
-          { status: response.status, managed: this.managed },
+          { status: response.status },
           "Gemini batch embeddings route unavailable; embedding one text per call from here on",
         );
         return null;
@@ -271,9 +260,7 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
     // Do NOT set `model` in the body. Gemini's embedContent API models `model`
     // as a protobuf oneof populated from the URL path (internally `_model`),
     // so adding it to the body triggers a 400: "oneof field '_model' is
-    // already set. Cannot set 'model'". This holds for both the direct API
-    // and the managed proxy, which forwards the body unchanged; the platform
-    // billing layer parses the model from the URL path instead.
+    // already set. Cannot set 'model'".
     if (this.taskType) {
       body.taskType = this.taskType;
     }
@@ -305,22 +292,14 @@ export class GeminiEmbeddingBackend implements EmbeddingBackend {
     return values;
   }
 
-  /** The model's `:embedContent` or `:batchEmbedContents` URL, direct or via the managed proxy. */
+  /** The model's `:embedContent` or `:batchEmbedContents` URL. */
   private endpointUrl(method: "embedContent" | "batchEmbedContents"): string {
     const model = encodeURIComponent(this.model);
-    return this.managedBaseUrl
-      ? `${this.managedBaseUrl}/v1beta/models/${model}:${method}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}?key=${encodeURIComponent(this.apiKey)}`;
+    return `https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}?key=${encodeURIComponent(this.apiKey)}`;
   }
 
   private headers(): Record<string, string> {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (this.managedBaseUrl) {
-      headers["Authorization"] = `Bearer ${this.apiKey}`;
-    }
-    return headers;
+    return { "Content-Type": "application/json" };
   }
 
   private buildParts(input: MultimodalEmbeddingInput): unknown[] {

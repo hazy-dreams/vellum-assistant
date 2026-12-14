@@ -140,55 +140,6 @@ describe("preflightResolvedConfig", () => {
     ).resolves.toBeUndefined();
   });
 
-  test("a vellum identity without a platform login throws platform_unauthenticated", async () => {
-    connectionsByName["vellum"] = {
-      name: "vellum",
-      provider: "vellum",
-      auth: { type: "platform" },
-    };
-    platformLoggedIn = false;
-    const err = await preflightError(
-      resolved({ provider: "vellum", provider_connection: "" }),
-    );
-    expect(err?.reason).toBe("platform_unauthenticated");
-  });
-
-  test("a user-owned row claiming the vellum name preflights the platform", async () => {
-    // Dispatch ignores that row, so its credential is irrelevant to the
-    // verdict: signed in passes, signed out is the platform's own failure.
-    connectionsByName["vellum"] = {
-      name: "vellum",
-      provider: "openai",
-      auth: { type: "api_key", credential: "credential/openai/api_key" },
-    };
-    secureKeys["credential/openai/api_key"] = "sk-openai";
-    const collided = resolved({
-      provider: "vellum",
-      provider_connection: "",
-      model: "gpt-5.6-luna",
-    });
-
-    platformLoggedIn = true;
-    await expect(
-      preflightResolvedConfig(collided, {}),
-    ).resolves.toBeUndefined();
-
-    platformLoggedIn = false;
-    const err = await preflightError(collided);
-    expect(err?.reason).toBe("platform_unauthenticated");
-  });
-
-  test("an unroutable vellum model throws unroutable_managed_model", async () => {
-    const err = await preflightError(
-      resolved({
-        provider: "vellum",
-        provider_connection: "",
-        model: "not-a-real-model",
-      }),
-    );
-    expect(err?.reason).toBe("unroutable_managed_model");
-  });
-
   test("a chatgpt identity preflights the subscription row's credential", async () => {
     connectionsByName["chatgpt-subscription"] = {
       name: "chatgpt-subscription",
@@ -299,26 +250,6 @@ describe("preflightResolvedConfig", () => {
     expect(err?.reason).toBe("model_incompatible");
   });
 
-  test("the vellum managed connection serves managed-routable providers when logged in", async () => {
-    connectionsByName = {
-      vellum: {
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      },
-    };
-    platformLoggedIn = true;
-    expect(
-      await preflightError(resolved({ provider_connection: "vellum" })),
-    ).toBeUndefined();
-
-    platformLoggedIn = false;
-    const err = await preflightError(
-      resolved({ provider_connection: "vellum" }),
-    );
-    expect(err?.reason).toBe("platform_unauthenticated");
-  });
-
   test("the vellum managed connection rejects non-managed-routable providers", async () => {
     connectionsByName = {
       vellum: {
@@ -332,19 +263,6 @@ describe("preflightResolvedConfig", () => {
       resolved({ provider: "openrouter", provider_connection: "vellum" }),
     );
     expect(err?.reason).toBe("provider_mismatch");
-  });
-
-  test("platform-auth connections require a platform login", async () => {
-    connectionsByName["anthropic-personal"] = {
-      name: "anthropic-personal",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    };
-    const err = await preflightError(resolved());
-    expect(err?.reason).toBe("platform_unauthenticated");
-
-    platformLoggedIn = true;
-    expect(await preflightError(resolved())).toBeUndefined();
   });
 
   test("a credential-store outage on platform auth passes silently — never reported as logout", async () => {
@@ -364,57 +282,5 @@ describe("preflightResolvedConfig", () => {
       auth: { type: "none" },
     };
     expect(await preflightError(resolved())).toBeUndefined();
-  });
-});
-
-describe("preflightResolvedConfig platform-managed credential messaging", () => {
-  const platformManaged = () => {
-    connectionsByName = {
-      vellum: {
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      },
-    };
-    process.env.IS_PLATFORM = "true";
-  };
-  const managedRoute = () => resolved({ provider_connection: "vellum" });
-
-  test("store unreachable surfaces a retriable message with no login text", async () => {
-    platformManaged();
-    cesUnreachable = true;
-    const err = await preflightError(managedRoute());
-    expect(err?.reason).toBe("platform_unauthenticated");
-    expect(err?.message).toContain("temporarily unavailable");
-    expect(err?.message).not.toContain("log in");
-  });
-
-  test("credential absent asks for platform re-provisioning, not a login", async () => {
-    platformManaged();
-    // Logged out with a reachable store means the credential is genuinely absent.
-    const err = await preflightError(managedRoute());
-    expect(err?.reason).toBe("platform_unauthenticated");
-    expect(err?.message).toContain("must be re-provisioned");
-    expect(err?.message).not.toContain("log in");
-  });
-
-  test("a healthy platform login passes silently", async () => {
-    platformManaged();
-    platformLoggedIn = true;
-    expect(await preflightError(managedRoute())).toBeUndefined();
-  });
-
-  test("non-platform install keeps the log-in-or-switch wording", async () => {
-    connectionsByName = {
-      vellum: {
-        name: "vellum",
-        provider: "vellum",
-        auth: { type: "platform" },
-      },
-    };
-    // IS_PLATFORM left unset covers both local and self-hosted Docker installs.
-    const err = await preflightError(managedRoute());
-    expect(err?.reason).toBe("platform_unauthenticated");
-    expect(err?.message).toContain("log in or pick a different provider");
   });
 });

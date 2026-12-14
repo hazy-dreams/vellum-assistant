@@ -12,7 +12,6 @@
         "url": "https://code.claude.com/docs/en/authentication",
         "linkLabel": "Claude Code authentication"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "sonnet",
       "models": [
         {
@@ -60,7 +59,6 @@
         "url": "https://console.anthropic.com/settings/keys",
         "linkLabel": "Open Anthropic Console"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "claude-opus-4-8",
       "models": [
         {
@@ -326,7 +324,6 @@
         "url": "https://platform.openai.com/api-keys",
         "linkLabel": "Open OpenAI Platform"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "gpt-5.5",
       "models": [
         {
@@ -667,7 +664,6 @@
         "url": "https://aistudio.google.com/apikey",
         "linkLabel": "Open Google AI Studio"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "gemini-2.5-flash",
       "models": [
         {
@@ -935,7 +931,6 @@
         "url": "https://ollama.com/download",
         "linkLabel": "Download Ollama"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "llama3.2",
       "models": [
         {
@@ -977,7 +972,6 @@
         "url": "https://fireworks.ai/account/api-keys",
         "linkLabel": "Open Fireworks Dashboard"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "accounts/fireworks/models/deepseek-v4p1-flash",
       "models": [
         {
@@ -1083,7 +1077,6 @@
         "url": "https://api.together.ai/settings/api-keys",
         "linkLabel": "Open Together Dashboard"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "MiniMaxAI/MiniMax-M3",
       "models": [
         {
@@ -1118,7 +1111,6 @@
         "url": "https://openrouter.ai/keys",
         "linkLabel": "Open OpenRouter"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "x-ai/grok-4.20",
       "models": [
         {
@@ -2248,7 +2240,6 @@
         "url": "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
         "linkLabel": "Open Vercel Dashboard"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "anthropic/claude-sonnet-4.6",
       "models": [
         {
@@ -2557,7 +2548,6 @@
         "url": "https://docs.litellm.ai/docs/proxy/quick_start",
         "linkLabel": "LiteLLM Proxy Quick Start"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "",
       "models": []
     },
@@ -2574,7 +2564,6 @@
         "url": "https://opencode.ai",
         "linkLabel": "OpenCode"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "",
       "models": []
     },
@@ -2585,7 +2574,6 @@
       "setupMode": "api-key",
       "setupHint": "Enter the base URL of your endpoint and at least one model identifier.",
       "apiKeyPlaceholder": "Your provider's API key",
-      "supportsPlatformAuth": false,
       "defaultModel": "",
       "models": []
     },
@@ -2602,7 +2590,6 @@
         "url": "https://platform.minimax.io/",
         "linkLabel": "Open MiniMax Dashboard"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "MiniMax-M2.7",
       "models": [
         {
@@ -2644,7 +2631,6 @@
         "url": "https://www.atlascloud.ai/console",
         "linkLabel": "Open Atlas Cloud Console"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "deepseek-ai/deepseek-v4-pro",
       "models": [
         {
@@ -2674,7 +2660,6 @@
         "url": "https://app.baseten.co/settings/api_keys",
         "linkLabel": "Open Baseten Dashboard"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "thinkingmachines/inkling",
       "models": [
         {
@@ -2709,7 +2694,6 @@
         "url": "https://io.net/docs/guides/intelligence/api-keys-and-secrets",
         "linkLabel": "Open io.net"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "meta-llama/Llama-3.3-70B-Instruct",
       "models": [
         {
@@ -2746,7 +2730,6 @@
         "url": "https://poolside.ai",
         "linkLabel": "Open Poolside"
       },
-      "supportsPlatformAuth": false,
       "defaultModel": "poolside/laguna-s-2.1",
       "models": [
         {
@@ -2788,7 +2771,6 @@
         "url": "https://typesafe.ai",
         "linkLabel": "Open TypeSafe"
       },
-      "supportsPlatformAuth": true,
       "defaultModel": "jev-latest",
       "models": [
         {
@@ -2807,35 +2789,6 @@
             "inputPer1mTokens": 0.042,
             "outputPer1mTokens": 0
           }
-        }
-      ]
-    },
-    {
-      "id": "vellum",
-      "displayName": "Vellum",
-      "subtitle": "Models served on Vellum GPU nodes through the managed connection.",
-      "setupMode": "api-key",
-      "setupHint": "Uses the assistant API key through the Vellum managed connection. These models cannot use a bring-your-own key.",
-      "supportsPlatformAuth": true,
-      "featureFlag": "vellum-hosted-inference",
-      "defaultModel": "qwen/qwen3-8b",
-      "models": [
-        {
-          "id": "qwen/qwen3-8b",
-          "displayName": "Qwen3 8B",
-          "contextWindowTokens": 32768,
-          "maxOutputTokens": 32768,
-          "defaultContextWindowTokens": 32768,
-          "longContextMode": "unsupported",
-          "supportsThinking": false,
-          "supportsCaching": false,
-          "supportsVision": false,
-          "supportsToolUse": true,
-          "pricing": {
-            "inputPer1mTokens": 0.3,
-            "outputPer1mTokens": 0.3
-          },
-          "featureFlag": "vellum-hosted-inference"
         }
       ]
     }
