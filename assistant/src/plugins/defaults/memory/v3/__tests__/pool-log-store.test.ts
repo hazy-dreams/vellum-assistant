@@ -27,7 +27,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { OrchestrateResult } from "../orchestrate.js";
+import type { FinderCandidate, OrchestrateResult } from "../orchestrate.js";
 import {
   ensureMemoryV3PoolInputsSchema,
   ensureMemoryV3PoolsSchema,
@@ -102,21 +102,28 @@ function section(article: Slug, title: string, ordinal: number): Section {
 function orchestrated(): OrchestrateResult {
   const recent = section("core/page", "Recent", 3);
   const lead = section("topic/a", "", 0);
-  const finder = [
-    { slug: "topic/a", section: lead, descriptor: "", lane: "needle" as const },
+  const finder: FinderCandidate[] = [
+    {
+      slug: "topic/a",
+      section: lead,
+      descriptor: "",
+      lane: "needle",
+      score: { kind: "keyword", value: 7.5 },
+    },
     {
       slug: "core/page",
       section: recent,
       descriptor: "",
-      lane: "dense" as const,
+      lane: "dense",
+      score: { kind: "meaning", value: 0.71 },
     },
     {
       slug: "topic/b",
       section: section("topic/b", "Details", 2),
       descriptor: "",
-      lane: "entity" as const,
+      lane: "entity",
     },
-    { slug: "topic/c", descriptor: "", lane: "edge" as const },
+    { slug: "topic/c", descriptor: "", lane: "edge" },
   ];
   return {
     selections: [
@@ -143,6 +150,7 @@ function orchestrated(): OrchestrateResult {
         slug: line.slug,
         lane: line.lane,
         section: line.section,
+        score: line.score,
         descriptor: line.descriptor || `${line.slug} lead`,
       })),
     },
@@ -197,6 +205,8 @@ const card = (
   lane,
   section_title: null,
   section_key: null,
+  score: null,
+  score_kind: null,
   chosen,
 });
 
@@ -214,6 +224,8 @@ describe("buildPoolRecord", () => {
         lane: "needle",
         section_title: "",
         section_key: "",
+        score: 7.5,
+        score_kind: "keyword",
         chosen: true,
       },
       // The dense lane also hit the core page: it is listed again as a finder
@@ -223,6 +235,8 @@ describe("buildPoolRecord", () => {
         lane: "dense",
         section_title: "Recent",
         section_key: "Recent",
+        score: 0.71,
+        score_kind: "meaning",
         chosen: true,
       },
       {
@@ -230,6 +244,8 @@ describe("buildPoolRecord", () => {
         lane: "entity",
         section_title: "Details",
         section_key: "Details",
+        score: null,
+        score_kind: null,
         chosen: false,
       },
       card("topic/c", "edge", true),

@@ -414,8 +414,10 @@ rows written before the column existed.
 
 `memory_v3_pools` (`v3/pool-log-store.ts`) holds one row per turn: the
 selector's full candidate pool (every stable-prefix card and finder line, in
-pool order, with lane, matched section, and a per-line verdict) for the
-inspector's Memory tab, plus `selector_ran`. A page carries one finder line
+pool order, with lane, matched section, a per-line verdict, and for a needle,
+dense, reply, or span line the raw score of the hit that pooled it with its
+scale, `keyword` BM25F or `meaning` cosine) for the inspector's Memory tab
+and offline tuning, plus `selector_ran`. A page carries one finder line
 per distinct matched section, at most `memory.v3.finderSectionsPerPage` in
 surfacing order (needle, dense, reply, span) plus its entity and rare-term
 lines, and selecting a line selects that section; the selection log keeps
@@ -457,7 +459,13 @@ per conversation.
 
 **v3 finder lanes.** The per-turn finder lanes (`v3/orchestrate.ts`) surface
 candidates in a fixed order, needle, dense, reply, span, entity, rare, then
-edge and learned, and each only ever adds lines. The entity lane
+edge and learned, and each only ever adds lines. Current-message needle and
+dense hits, and each span chunk's dense hits, pass `memory.v3.relevanceCutoff`
+before they pool or seed edge expansion (`v3/relevance-cutoff.ts`): a needle
+hit must score a fraction of the turn's best needle score and a dense hit must
+sit within a cosine margin of its query's best, because raw BM25F scales with
+the query and the embedder's cosines crowd a narrow band. The injection gate
+scores the uncut hits, and the reply pass is not cut. The entity lane
 (`v3/entity-lane.ts`, `memory.v3.entity`) and the rare-term lane
 (`v3/rare-term-lane.ts`, `memory.v3.rareTerm`) key on one strong token rather
 than the whole message: a distinctive `## ` heading token the message names,

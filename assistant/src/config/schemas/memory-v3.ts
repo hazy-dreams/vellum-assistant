@@ -371,6 +371,33 @@ const MemoryV3PoolLogSchema = z
   })
   .describe("Memory v3 selector pool audit options.");
 
+const MemoryV3RelevanceCutoffSchema = z
+  .object({
+    needleFractionOfTop: z
+      .number({
+        error: "memory.v3.relevanceCutoff.needleFractionOfTop must be a number",
+      })
+      .min(0)
+      .max(1)
+      .default(0.3)
+      .describe(
+        "Keyword (BM25F needle) hits on the current message scoring below this fraction of the turn's best keyword score stay out of the candidate pool. Relative because raw BM25F has no fixed scale and grows with message length. 0 keeps every hit.",
+      ),
+    denseMarginFromTop: z
+      .number({
+        error: "memory.v3.relevanceCutoff.denseMarginFromTop must be a number",
+      })
+      .min(0)
+      .max(2)
+      .default(0.08)
+      .describe(
+        "Dense (embedding) hits on the current message, and on each span chunk, scoring more than this cosine below that query's best hit stay out of the candidate pool. Relative because embedders place related and unrelated sections in a narrow cosine band. 2 keeps every hit.",
+      ),
+  })
+  .describe(
+    "Memory v3 relevance cutoffs applied to current-message finder hits before pooling, measured against the turn's best hit. The reply-query pass and the injection gate are not cut.",
+  );
+
 // Persisted config files can carry unsupported tuning keys this object does
 // not declare; zod's default unknown-key stripping accepts and drops them, so
 // such a config keeps parsing. Do not make this object `.strict()`.
@@ -428,6 +455,9 @@ export const MemoryV3ConfigSchema = z
       .describe(
         "Per-chunk article budget for the span-query dense pass: the current message's clause spans (merged into at most 8 contiguous chunks) re-run through the dense lane as separate queries, union-additive into the candidate pool. 0 disables the pass; it is also inert when denseK is 0 or the message yields fewer than two chunks. Deliberately small next to denseK — the pass rescues motifs a long message's single query vector averages away, not a second full sweep.",
       ),
+    relevanceCutoff: MemoryV3RelevanceCutoffSchema.default(
+      MemoryV3RelevanceCutoffSchema.parse({}),
+    ),
     finderSectionsPerPage: z
       .number({ error: "memory.v3.finderSectionsPerPage must be a number" })
       .int("memory.v3.finderSectionsPerPage must be an integer")

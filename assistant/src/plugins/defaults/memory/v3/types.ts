@@ -288,3 +288,10 @@ export type SelectionSource = (typeof SELECTION_SOURCES)[number];
  * finder lane there widens this automatically.
  */
 export type FinderLane = Exclude<SelectionSource, "core" | "hot" | "fresh">;
+
+/** A finder hit's raw retrieval score: BM25F for a keyword match, cosine for
+ *  a meaning (dense) match. The two scales are not comparable. */
+export interface HitScore {
+  kind: "keyword" | "meaning";
+  value: number;
+}

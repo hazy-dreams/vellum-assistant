@@ -875,6 +875,8 @@ describe("memory-v3 engine", () => {
       lane,
       section_title: null,
       section_key: null,
+      score: null,
+      score_kind: null,
       chosen,
     });
     expect(JSON.parse(pools[0]!.candidates_json)).toEqual([
@@ -888,6 +890,8 @@ describe("memory-v3 engine", () => {
         lane: "needle",
         section_title: "",
         section_key: "",
+        score: null,
+        score_kind: null,
         chosen: true,
       },
       {
@@ -895,6 +899,8 @@ describe("memory-v3 engine", () => {
         lane: "dense",
         section_title: "",
         section_key: "",
+        score: null,
+        score_kind: null,
         chosen: true,
       },
       card("page-3", "edge", true),
@@ -941,6 +947,8 @@ describe("memory-v3 engine", () => {
         lane: "rare",
         section_title: "Inventory",
         section_key: "Inventory",
+        score: null,
+        score_kind: null,
         chosen: true,
       },
     ]);
@@ -1510,6 +1518,17 @@ describe("memory-v3 engine", () => {
     expect(deps.edgeGraph).toBeDefined();
     expect(deps.coreSlugs).toEqual([]);
     expect(deps.hotSlugs).toEqual([]);
+  });
+
+  test("orchestrate receives the configured relevance cutoff", async () => {
+    await observeTurn("conv-1", 0);
+    const deps = (
+      orchestrateSpy.mock.calls as unknown as unknown[][]
+    )[0]![1] as { relevanceCutoff?: unknown };
+    expect(deps.relevanceCutoff).toEqual({
+      needleFractionOfTop: 0.3,
+      denseMarginFromTop: 0.08,
+    });
   });
 
   test("learned-edge graph init is skipped when the configured cap is zero", async () => {

@@ -22,6 +22,7 @@ describe("MemoryV3ConfigSchema", () => {
       denseK: 100,
       replyQueryK: 12,
       spanQueryK: 0,
+      relevanceCutoff: { needleFractionOfTop: 0.3, denseMarginFromTop: 0.08 },
       finderSectionsPerPage: 3,
       selectorEnabled: true,
       selectorMaxPages: 10,
@@ -230,6 +231,29 @@ describe("MemoryV3ConfigSchema", () => {
     ).toBe(true);
     expect(() =>
       MemoryV3ConfigSchema.parse({ poolLog: { captureInput: "yes" } }),
+    ).toThrow();
+  });
+
+  test("relevanceCutoff accepts in-range overrides and rejects the rest", () => {
+    expect(
+      MemoryV3ConfigSchema.parse({
+        relevanceCutoff: { needleFractionOfTop: 0 },
+      }).relevanceCutoff,
+    ).toEqual({ needleFractionOfTop: 0, denseMarginFromTop: 0.08 });
+    expect(
+      MemoryV3ConfigSchema.parse({
+        relevanceCutoff: { denseMarginFromTop: 2 },
+      }).relevanceCutoff.denseMarginFromTop,
+    ).toBe(2);
+    expect(() =>
+      MemoryV3ConfigSchema.parse({
+        relevanceCutoff: { needleFractionOfTop: 1.5 },
+      }),
+    ).toThrow();
+    expect(() =>
+      MemoryV3ConfigSchema.parse({
+        relevanceCutoff: { denseMarginFromTop: -0.1 },
+      }),
     ).toThrow();
   });
 
