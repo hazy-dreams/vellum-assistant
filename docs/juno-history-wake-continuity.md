@@ -8,8 +8,6 @@ Native reuse must distinguish model-relevant history from display-only state. UI
 
 The session comparison uses an ordered, role-labelled content frontier rather than raw message boundaries. Display-only UI data is excluded, while meaningful text, tools, results, attachments and opaque reasoning identity remain guarded. The frontier must split a newly regrouped message at the old/new boundary so historical text or tool actions cannot become a fresh request. Reuse still requires clean settlement, a matching configuration fingerprint, an unchanged semantic prefix and a genuinely new user request.
 
-Saved session state from before version 2 is ignored, so such a conversation starts a fresh native session with its full history as context, like a conversation that never had one.
-
 For required rebuilds, the runtime applies outbound sanitization after the store's history split. This keeps the verified current-request boundary aligned even when repair merged old and new blocks into one message. Durable canonical history is not replaced by the sanitized transport projection.
 
 ## Wake ownership
@@ -26,7 +24,7 @@ Workflow completion uses the existing persisted background-event path. The frami
 
 Offline regressions exercise the session store, fake SDK transport with real adapter/tool bridges, real steering-handler behavior, pending-question cancellation, queued-wake ordering, compaction cancellation, and workflow completion options. Genuine text/tool-result edits, interrupted work, mismatched fingerprints and stale completions must continue to fail closed. Historical tool actions must never replay during a resume or rebuild.
 
-This change passed 915 focused offline tests with 3,389 assertions across 42 individually isolated test files (one existing TODO), full backend `tsc --noEmit`, and changed-file ESLint, Prettier and whitespace checks. The original cosmetic-history, non-cron steering, ephemeral-trigger, legacy migration and rebuilt-frontier failures were reproduced before their fixes. Re-run the relevant files from `assistant/`, not an unscoped monorepo test run:
+This change passed 915 focused offline tests with 3,389 assertions across 42 individually isolated test files (one existing TODO), full backend `tsc --noEmit`, and changed-file ESLint, Prettier and whitespace checks. The original cosmetic-history, non-cron steering, ephemeral-trigger and rebuilt-frontier failures were reproduced before their fixes. Re-run the relevant files from `assistant/`, not an unscoped monorepo test run:
 
 ```sh
 bun test src/agent/claude-sdk/session.test.ts

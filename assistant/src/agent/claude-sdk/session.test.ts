@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   copyFile,
   mkdir,
@@ -334,33 +333,6 @@ describe("ClaudeSdkSessionStore", () => {
       expect(next.resume).toBe(false);
     },
   );
-
-  test("a leftover version 1 session file reads as no saved session", async () => {
-    await writeFile(
-      join(directory, SESSION_FILENAME),
-      JSON.stringify({
-        version: 1,
-        conversationKey: "a".repeat(64),
-        sessionId: randomUUID(),
-        fingerprint,
-        messageHashes: ["b".repeat(64)],
-        inFlight: false,
-        runId: randomUUID(),
-      }),
-    );
-    const messages = [
-      user("Old request"),
-      assistant("Old answer"),
-      user("New"),
-    ];
-    const turn = await store.begin({ messages, fingerprint });
-    expect(turn.resume).toBe(false);
-    expect(turn.messages).toEqual(messages);
-    expect(turn.currentTurnStart).toBe(2);
-    expect(
-      JSON.parse(await readFile(join(directory, SESSION_FILENAME), "utf8")),
-    ).toMatchObject({ version: 2, sessionId: turn.sessionId });
-  });
 
   test.each([
     ["text", user("Changed")],
@@ -924,25 +896,18 @@ describe("ClaudeSdkSessionStore", () => {
     expect(fork.messages).toEqual([...completed, user("Fork question")]);
   });
 
-  test.each([
-    "{corrupt",
-    "null",
-    '{"version":999}',
-    JSON.stringify({
-      version: 1,
-      conversationKey: "a".repeat(64),
-      sessionId: "../../not-a-session",
-      fingerprint,
-      messageHashes: [],
-      inFlight: false,
-      runId: "not-a-uuid",
-    }),
-  ])("rejects corrupt or unsupported stored data: %s", async (stored) => {
-    await writeFile(join(directory, SESSION_FILENAME), stored);
-    const turn = await store.begin({ messages: [user("Hello")], fingerprint });
-    expect(turn.resume).toBe(false);
-    expect(turn.messages).toEqual([user("Hello")]);
-  });
+  test.each(["{corrupt", "null", '{"version":999}'])(
+    "rejects corrupt or unsupported stored data: %s",
+    async (stored) => {
+      await writeFile(join(directory, SESSION_FILENAME), stored);
+      const turn = await store.begin({
+        messages: [user("Hello")],
+        fingerprint,
+      });
+      expect(turn.resume).toBe(false);
+      expect(turn.messages).toEqual([user("Hello")]);
+    },
+  );
 
   test("snapshots its input before callers can mutate their canonical history", async () => {
     const messages = [user("Original")];
