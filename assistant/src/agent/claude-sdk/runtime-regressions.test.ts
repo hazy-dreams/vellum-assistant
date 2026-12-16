@@ -1504,206 +1504,77 @@ describe("Claude SDK root runtime regressions", () => {
     expect(visibleText(f.events)).toBe("");
   });
 
-  test("synthetic tool continuation includes private post-tool guidance only in SDK input", async () => {
-    let modelCalls = 0;
-    registerHooks({
-      "post-model-call": async (context: PostModelCallContext) => {
-        if (++modelCalls === 1) {
-          context.content.push({
-            type: "tool_use",
-            id: "synthetic-call",
-            name: "first_tool",
-            input: { value: "synthetic" },
-          });
-        }
-      },
-      "post-tool-use": async (context: PostToolUseContext) => {
-        context.additionalContext =
-          "Private instruction for the next model call";
-      },
-    });
-    const f = transport(async function* ({ nextPrompt }) {
-      yield* textBlocks("before-synthetic", ["Checking"]);
-      yield result();
-      expect((await nextPrompt()).done).toBe(false);
-      yield* textBlocks("after-synthetic", ["Checked"]);
-      yield result();
-    });
-    const output = await runClaudeSdkAgent(f.options);
-    expect(output.error).toBeUndefined();
-    expect(f.execute).toHaveBeenCalledTimes(1);
-    expect(f.execute.mock.calls[0]?.[1]).toEqual({ value: "synthetic" });
-    expect(f.prompts).toHaveLength(2);
-    expect(JSON.stringify(f.prompts[1])).toContain("Performed once");
-    expect(JSON.stringify(f.prompts[1])).toContain(
-      "Private instruction for the next model call",
-    );
-    const usage = f.events.filter((event) => event.type === "usage");
-    expect(usage).toHaveLength(2);
-    expect(usage[0]?.estimatedInputTokens).toBe(rawEstimate(f.options));
-    expect(usage[1]?.estimatedInputTokens).toBe(
-      rawEstimate(f.options, output.history.slice(0, -1)),
-    );
-    expect(JSON.stringify(output.history)).not.toContain(
-      "Private instruction for the next model call",
-    );
-    expect(JSON.stringify(f.events)).not.toContain(
-      "Private instruction for the next model call",
-    );
-  });
-
-  test("cancelling a hung synthetic tool returns after the grace window and ignores its late result", async () => {
+  test("a hook that adds a tool call fails the turn without running it", async () => {
     registerHooks({
       "post-model-call": async (context: PostModelCallContext) => {
         context.content.push({
           type: "tool_use",
-          id: "hung-synthetic",
+          id: "hook-call",
           name: "first_tool",
-          input: { value: "synthetic" },
+          input: { value: "from-hook" },
         });
       },
     });
-    const started = deferred();
-    const release = deferred();
-    const executed = deferred();
-    const abort = new AbortController();
     const f = transport(async function* () {
-      yield* textBlocks("before-cancel", ["Checking"]);
+      yield* textBlocks("hook-added", ["Checking"]);
       yield result();
     });
-    f.options.run.signal = abort.signal;
-    f.execute.mockImplementation(async () => {
-      started.resolve();
-      await release.promise;
-      executed.resolve();
-      return { content: "Late synthetic side effect", isError: false };
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.reason).toBe("error");
+    expect(output.error?.message).toContain("added a tool call");
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  test("a rejected interrupt during checkpoint shutdown closes the query without an unhandled rejection", async () => {
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("shutdown-race");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "shutdown-race");
+      await invoke(client, "shutdown-race");
+      await checkpoint(options);
+      yield result();
     });
-    try {
-      const running = runClaudeSdkAgent(f.options);
-      await started.promise;
-      abort.abort();
-      const output = await running;
-      expect(output.reason).toBe("aborted_via_error");
-      expect(f.execute).toHaveBeenCalledTimes(1);
-      expect(
-        f.events.filter((event) => event.type === "tool_result"),
-      ).toHaveLength(1);
-      expect(
-        f.events.find((event) => event.type === "tool_result"),
-      ).toMatchObject({
-        toolUseId: "hung-synthetic",
-        cancelled: true,
-        isError: true,
-      });
-      const recorded = JSON.stringify(output.newMessages);
-      const eventCount = f.events.length;
-      release.resolve();
-      await executed.promise;
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(JSON.stringify(output.newMessages)).toBe(recorded);
-      expect(f.events).toHaveLength(eventCount);
-      expect(f.prompts).toHaveLength(1);
-    } finally {
-      release.resolve();
-    }
-  }, 10_000);
+    f.interrupt.mockImplementation(async () => {
+      throw new Error("The fixture transport already closed");
+    });
+    f.options.run.onCheckpoint = async () => "handoff" as const;
+    const output = await runClaudeSdkAgent(f.options);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(output.error).toBeUndefined();
+    expect(output.reason).toBe("checkpoint_handoff");
+    expect(f.interrupt).toHaveBeenCalledTimes(1);
+    expect(f.close).toHaveBeenCalledTimes(2);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
 
-  test.each(["checkpoint", "synthetic-yield"] as const)(
-    "a rejected interrupt during %s shutdown closes the query without an unhandled rejection",
-    async (mode) => {
-      const f = transport(async function* ({ options }) {
-        yield* toolFrames("shutdown-race");
-        const client = await connect(options.mcpServers?.vellum);
-        await authorize(options, "shutdown-race");
-        await invoke(client, "shutdown-race");
-        await checkpoint(options);
-        yield result();
-      });
-      f.interrupt.mockImplementation(async () => {
-        throw new Error("The fixture transport already closed");
-      });
-      if (mode === "checkpoint") {
-        f.options.run.onCheckpoint = async () => "handoff" as const;
-      } else {
-        registerHooks({
-          "post-model-call": async (context: PostModelCallContext) => {
-            context.content.push({
-              type: "tool_use",
-              id: "synthetic-yield",
-              name: "first_tool",
-              input: { value: "synthetic" },
-            });
-          },
-        });
-        f.execute.mockImplementation(async (_name, _args, _output, id) => ({
-          content: "Yielding",
-          isError: false,
-          yieldToUser: id === "synthetic-yield",
-        }));
-      }
-      const output = await runClaudeSdkAgent(f.options);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(output.error).toBeUndefined();
-      expect(output.reason).toBe(
-        mode === "checkpoint" ? "checkpoint_handoff" : "yield_to_user",
+  test("the CLI's error exit after our own checkpoint interrupt is a handoff, not a crash", async () => {
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("handoff-exit");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "handoff-exit");
+      await invoke(client, "handoff-exit");
+      await checkpoint(options);
+      // Real Claude Code exits non-zero after interrupt; the SDK rethrows it.
+      throw new Error(
+        "Claude Code returned an error result: [ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use",
       );
-      expect(f.interrupt).toHaveBeenCalledTimes(1);
-      expect(f.close).toHaveBeenCalledTimes(2);
-      expect(f.execute).toHaveBeenCalledTimes(mode === "checkpoint" ? 1 : 2);
-    },
-  );
-
-  test.each(["checkpoint", "synthetic-yield"] as const)(
-    "the CLI's error exit after our own %s interrupt is a handoff, not a crash",
-    async (mode) => {
-      const f = transport(async function* ({ options }) {
-        yield* toolFrames("handoff-exit");
-        const client = await connect(options.mcpServers?.vellum);
-        await authorize(options, "handoff-exit");
-        await invoke(client, "handoff-exit");
-        await checkpoint(options);
-        // Real Claude Code exits non-zero after interrupt; the SDK rethrows it.
-        throw new Error(
-          "Claude Code returned an error result: [ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use",
-        );
-      });
-      if (mode === "checkpoint") {
-        f.options.run.onCheckpoint = async () => "handoff" as const;
-      } else {
-        registerHooks({
-          "post-model-call": async (context: PostModelCallContext) => {
-            context.content.push({
-              type: "tool_use",
-              id: "synthetic-yield",
-              name: "first_tool",
-              input: { value: "synthetic" },
-            });
-          },
-        });
-        f.execute.mockImplementation(async (_name, _args, _output, id) => ({
-          content: "Yielding",
-          isError: false,
-          yieldToUser: id === "synthetic-yield",
-        }));
-      }
-      const output = await runClaudeSdkAgent(f.options);
-      expect(output.error).toBeUndefined();
-      expect(output.reason).toBe(
-        mode === "checkpoint" ? "checkpoint_handoff" : "yield_to_user",
-      );
-      expect(output.exitReason).toBe(mode === "checkpoint" ? "handoff" : null);
-      expect(
-        f.events.filter(
-          (event) => event.type === "error" || event.type === "provider_error",
-        ),
-      ).toHaveLength(0);
-      expect(f.execute).toHaveBeenCalledTimes(mode === "checkpoint" ? 1 : 2);
-      const results = output.newMessages
-        .flatMap((message) => message.content)
-        .filter((block) => block.type === "tool_result");
-      expect(results).toHaveLength(mode === "checkpoint" ? 1 : 2);
-    },
-  );
+    });
+    f.options.run.onCheckpoint = async () => "handoff" as const;
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+    expect(output.reason).toBe("checkpoint_handoff");
+    expect(output.exitReason).toBe("handoff");
+    expect(
+      f.events.filter(
+        (event) => event.type === "error" || event.type === "provider_error",
+      ),
+    ).toHaveLength(0);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    const results = output.newMessages
+      .flatMap((message) => message.content)
+      .filter((block) => block.type === "tool_result");
+    expect(results).toHaveLength(1);
+  });
 
   test("an unrelated CLI error exit is still reported as a failure", async () => {
     const f = transport(async function* () {

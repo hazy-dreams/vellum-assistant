@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type {
   Options,
   Query,
@@ -175,13 +173,11 @@ export async function runClaudeSdkAgent(
   let sessionDiverged = false;
   let sawSuccess = false;
   let nativeYieldRequested = false;
-  let yieldInterrupted = false;
   let yieldStopSignal: AbortSignal | undefined;
   let yieldStopContinued = false;
   const cleanNativeYield = (): boolean =>
     getReason() === "yield_to_user" &&
     nativeYieldRequested &&
-    !yieldInterrupted &&
     !!yieldStopSignal &&
     !yieldStopSignal.aborted &&
     !yieldStopContinued;
@@ -292,10 +288,7 @@ export async function runClaudeSdkAgent(
   let closed = false;
   const completedCalls = new Set<string>();
   const executionResults = new Map<string, Promise<ClaudeSdkToolResult>>();
-  const syntheticTasks = new Set<Promise<unknown>>();
   const deferredCalls = new Set<string>();
-  let syntheticCalls: ToolUseContent[] = [];
-  let syntheticContext: string | undefined;
   const modelOnlyContext: string[] = [];
   let guidanceAwaitingModel = false;
   const guidanceSignals: AbortSignal[] = [];
@@ -463,7 +456,6 @@ export async function runClaudeSdkAgent(
   const onToolResult = async (
     call: ClaudeSdkToolCall,
     result: ClaudeSdkToolResult,
-    synthetic = false,
   ): Promise<void> => {
     if (closed || completedCalls.has(call.id)) {
       return;
@@ -485,72 +477,10 @@ export async function runClaudeSdkAgent(
     }
     if (yieldToUser && getReason() !== "checkpoint_handoff") {
       reason = "yield_to_user";
-      if (synthetic) {
-        // Hook-inserted tools are not native calls; preserve their existing
-        // interrupted, non-resumable boundary rather than certifying delivery.
-        yieldInterrupted = true;
-        void query?.interrupt().catch(() => query?.close());
-        input.end();
-      } else {
-        // Let the MCP result finish delivery before stopping at PostToolBatch.
-        // Interrupting here races that delivery and dirties a completed turn.
-        nativeYieldRequested = true;
-      }
+      // Let the MCP result finish delivery before stopping at PostToolBatch.
+      // Interrupting here races that delivery and dirties a completed turn.
+      nativeYieldRequested = true;
     }
-  };
-  const runSyntheticTools = async (): Promise<string | undefined> => {
-    if (!syntheticCalls.length) {
-      return undefined;
-    }
-    const calls = syntheticCalls;
-    syntheticCalls = [];
-    const task = Promise.all(
-      calls.map(async (call) => {
-        observedCalls.add(call.id);
-        await onToolStart(call);
-        let result: ClaudeSdkToolResult;
-        try {
-          result = await execute(
-            call.name,
-            call.input,
-            (chunk) => onToolOutput(call, chunk),
-            call.id,
-          );
-        } catch {
-          result = {
-            content: "Assistant tool execution failed",
-            isError: true,
-          };
-        }
-        result = await finalizeToolResult(call, result);
-        await onToolResult(call, result, true);
-        return {
-          name: call.name,
-          input: call.input,
-          result: result.content,
-          isError: result.isError,
-        };
-      }),
-    );
-    syntheticTasks.add(task);
-    let abort: (() => void) | undefined;
-    const cancelled = new Promise<never>((_resolve, reject) => {
-      abort = () => reject(terminalError("Claude subscription turn cancelled"));
-      controller.signal.addEventListener("abort", abort, { once: true });
-      if (controller.signal.aborted) {
-        abort();
-      }
-    });
-    let results: Awaited<typeof task>;
-    try {
-      results = await Promise.race([task, cancelled]);
-    } finally {
-      if (abort) {
-        controller.signal.removeEventListener("abort", abort);
-      }
-      void task.finally(() => syntheticTasks.delete(task)).catch(() => {});
-    }
-    return `The assistant's conversation hooks requested these additional tools. These are completed results, not requests to execute them again:\n${JSON.stringify(results)}`;
   };
   const makeBridge = (tools: ToolDefinition[]) => {
     const bridge = createClaudeSdkToolBridge({
@@ -652,18 +582,17 @@ export async function runClaudeSdkAgent(
     const seenIds = new Set<string>();
     const batch = message.content.filter((block) => block.type === "tool_use");
     for (const block of batch) {
-      if (!block.id || seenIds.has(block.id) || approvedCalls.has(block.id)) {
-        if (nativeIds.has(block.id)) {
-          throw terminalError("Claude repeated an existing tool invocation ID");
-        }
-        block.id = randomUUID();
+      // Claude Code runs only the calls Claude made, so a hook cannot add one.
+      if (!nativeIds.has(block.id)) {
+        throw terminalError(
+          "A conversation hook added a tool call to a Claude subscription reply",
+        );
+      }
+      if (seenIds.has(block.id) || approvedCalls.has(block.id)) {
+        throw terminalError("Claude repeated an existing tool invocation ID");
       }
       seenIds.add(block.id);
       approvedCalls.set(block.id, block);
-      if (!nativeIds.has(block.id)) {
-        syntheticCalls.push(block);
-        sessionDiverged = true;
-      }
     }
     const exclusive = batch.find(
       (block) => getTool(block.name)?.exclusive === true,
@@ -833,9 +762,8 @@ export async function runClaudeSdkAgent(
                 async (_input, _toolUseId, hookOptions) => {
                   activeBatchHooks++;
                   try {
-                    const synthetic = await runSyntheticTools();
                     const guidance = modelOnlyContext.slice();
-                    const additionalContext = [synthetic, ...guidance]
+                    const additionalContext = guidance
                       .filter(Boolean)
                       .join("\n");
                     if (options.resolveTools) {
@@ -894,8 +822,7 @@ export async function runClaudeSdkAgent(
                     }
                     if (
                       getReason() === "yield_to_user" &&
-                      nativeYieldRequested &&
-                      !yieldInterrupted
+                      nativeYieldRequested
                     ) {
                       // The native terminal result must acknowledge this stop.
                       // No next model frame means queued guidance stays pending;
@@ -1158,11 +1085,7 @@ export async function runClaudeSdkAgent(
         streamedOutputTokens = 0;
         streamedCallCount = 0;
         await finalizeMessage(event.stop_reason);
-        if (
-          controller.signal.aborted ||
-          getReason() === "checkpoint_handoff" ||
-          yieldInterrupted
-        ) {
+        if (controller.signal.aborted || getReason() === "checkpoint_handoff") {
           input.end();
           continue;
         }
@@ -1181,37 +1104,8 @@ export async function runClaudeSdkAgent(
           input.end();
           continue;
         }
-        syntheticContext = await runSyntheticTools();
         if (getReason() !== "no_tool_calls") {
           input.end();
-          continue;
-        }
-        if (
-          syntheticContext &&
-          !controller.signal.aborted &&
-          getReason() === "no_tool_calls"
-        ) {
-          const message: Message = {
-            role: "user",
-            content: [{ type: "text", text: syntheticContext }],
-          };
-          append(message);
-          const guidance = modelOnlyContext.splice(0).join("\n");
-          input.push(
-            await prepareSdkPrompt([
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: [syntheticContext, guidance]
-                      .filter(Boolean)
-                      .join("\n"),
-                  },
-                ],
-              },
-            ]),
-          );
           continue;
         }
         if (continueMessages && ++continuationCount <= 5) {
@@ -1263,9 +1157,7 @@ export async function runClaudeSdkAgent(
     } else if (
       !sawSuccess &&
       (getReason() === "no_tool_calls" ||
-        (nativeYieldRequested &&
-          !yieldInterrupted &&
-          getReason() === "yield_to_user"))
+        (nativeYieldRequested && getReason() === "yield_to_user"))
     ) {
       throw terminalError(
         "Claude subscription connection closed before a result was received",
@@ -1288,8 +1180,6 @@ export async function runClaudeSdkAgent(
       pendingStarts.size === 0 &&
       pendingToolCalls === 0 &&
       toolsSettled &&
-      syntheticCalls.length === 0 &&
-      syntheticTasks.size === 0 &&
       session &&
       store &&
       (getReason() === "no_tool_calls" || cleanNativeYield())
@@ -1315,22 +1205,19 @@ export async function runClaudeSdkAgent(
           pendingStarts: pendingStarts.size,
           pendingToolCalls,
           toolsSettled,
-          pendingSynthetic: syntheticCalls.length + syntheticTasks.size,
         },
         "Claude SDK session left non-resumable",
       );
     }
   } catch (cause) {
-    const selfInterrupted =
-      getReason() === "checkpoint_handoff" ||
-      (getReason() === "yield_to_user" && yieldInterrupted);
+    const selfInterrupted = getReason() === "checkpoint_handoff";
     if (controller.signal.aborted) {
       reason = "aborted_via_error";
     } else if (selfInterrupted) {
-      // We interrupted Claude Code ourselves (queued user message or a
-      // synthetic yield-to-user tool). Its CLI then exits with an error result
-      // (ede_diagnostic stop_reason=tool_use); that is the expected end of
-      // the handoff, not a provider failure. Keep the handoff reason.
+      // We interrupted Claude Code ourselves for a checkpoint handoff. Its CLI
+      // then exits with an error result (ede_diagnostic stop_reason=tool_use);
+      // that is the expected end of the handoff, not a provider failure. Keep
+      // the handoff reason.
       log.info(
         { conversationId, reason: getReason(), err: String(cause) },
         "Claude SDK interrupt for handoff ended the stream (expected)",
@@ -1371,10 +1258,7 @@ export async function runClaudeSdkAgent(
     query?.close();
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
-      Promise.allSettled([
-        ...bridges.map((item) => item.settle()),
-        ...syntheticTasks,
-      ]),
+      Promise.allSettled(bridges.map((item) => item.settle())),
       new Promise<void>((resolve) => {
         graceTimer = setTimeout(resolve, 2000);
       }),

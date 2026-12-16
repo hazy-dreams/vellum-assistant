@@ -23,10 +23,10 @@ import, OAuth proxy, API-key conversion, or Vellum-hosted login flow.
   tool completion ahead of the next inference round.
 - The pre-model hook runs at the Vellum dispatch boundary. Post-model and
   post-tool hooks run for streamed SDK messages and Vellum tool results.
-  Hook-added tools use the same executor. Model-only hook guidance stays out of
-  client tool output. Append-only continuation nudges are supported; rewriting
-  earlier history during an active SDK query fails explicitly, rather than
-  silently losing the rewrite or replaying actions.
+  Model-only hook guidance stays out of client tool output. Append-only
+  continuation nudges are supported. Adding a tool call to Claude's reply, or
+  rewriting earlier history during an active SDK query, fails explicitly rather
+  than running an action Claude Code never made or silently losing the rewrite.
 - SDK internal rounds do not re-run the Vellum pre-model context preparation or
   its mid-loop compactor. Confirmed profile changes take effect on a subsequent
   Vellum dispatch. These are explicit integration boundaries, not claims of
