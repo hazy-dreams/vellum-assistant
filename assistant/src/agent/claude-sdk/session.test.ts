@@ -1,4 +1,3 @@
-import { createHash, randomUUID } from "node:crypto";
 import {
   copyFile,
   mkdir,
@@ -9,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -19,7 +18,6 @@ import { createInlineAttachment } from "../../persistence/attachments-store.js";
 import { createConversation } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { ContentBlock, Message } from "../../providers/types.js";
-import { ConfigError } from "../../util/errors.js";
 import {
   ClaudeSdkSessionStore,
   createSdkSessionFingerprint,
@@ -335,299 +333,6 @@ describe("ClaudeSdkSessionStore", () => {
       expect(next.resume).toBe(false);
     },
   );
-
-  // Authentic ca17637c v1 hashes: stable JSON of each WHOLE raw message,
-  // not v2 role-labelled blocks. Keep this independent of the new projection.
-  function legacyHash(value: unknown): string {
-    const serialized = JSON.stringify(value, (_key, entry: unknown) => {
-      if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-        return Object.fromEntries(
-          Object.entries(entry).sort(([a], [b]) =>
-            a < b ? -1 : a > b ? 1 : 0,
-          ),
-        );
-      }
-      return entry;
-    });
-    return createHash("sha256").update(serialized!).digest("hex");
-  }
-
-  async function writeLegacy(messages: Message[], inFlight: boolean) {
-    const legacy = {
-      version: 1,
-      conversationKey: legacyHash(resolve(directory)),
-      sessionId: randomUUID(),
-      fingerprint,
-      messageHashes: messages.map(legacyHash),
-      inFlight,
-      runId: randomUUID(),
-    };
-    await writeFile(join(directory, SESSION_FILENAME), JSON.stringify(legacy));
-    return legacy;
-  }
-
-  test.each([false, true])(
-    "genuine v1 unchanged history cannot replay (inFlight=%s)",
-    async (inFlight) => {
-      const messages = [user("Old request"), assistant("Old answer")];
-      const legacy = await writeLegacy(messages, inFlight);
-      await expect(store.begin({ messages, fingerprint })).rejects.toThrow(
-        "completed or interrupted prompt cannot be replayed",
-      );
-      expect(
-        JSON.parse(await readFile(join(directory, SESSION_FILENAME), "utf8")),
-      ).toEqual(legacy);
-    },
-  );
-
-  test.each([false, true])(
-    "genuine v1 appended request rebuilds once with old effects inert (inFlight=%s)",
-    async (inFlight) => {
-      const historical: Message[] = [
-        user("Old request"),
-        {
-          role: "assistant",
-          content: [
-            {
-              type: "tool_use",
-              id: "old-effect",
-              name: "write_file",
-              input: { path: "old.txt" },
-            },
-          ],
-        },
-        {
-          role: "user",
-          content: [
-            {
-              type: "tool_result",
-              tool_use_id: "old-effect",
-              content: "written",
-            },
-          ],
-        },
-        assistant("Old answer"),
-      ];
-      const legacy = await writeLegacy(historical, inFlight);
-      const messages = [...historical, user("New request")];
-      const next = await store.begin({ messages, fingerprint });
-      expect(next.resume).toBe(false);
-      expect(next.sessionId).not.toBe(legacy.sessionId);
-      expect(next.currentTurnStart).toBe(historical.length);
-      const text = promptText(
-        await prepareSdkPrompt(next.messages, undefined, next.currentTurnStart),
-      );
-      const [past, live] = text.split("Current request:");
-      expect(past).toContain('"text":"Old request"');
-      expect(past).toContain('"name":"write_file"');
-      expect(live).toBe("\nNew request");
-      const state = JSON.parse(
-        await readFile(join(directory, SESSION_FILENAME), "utf8"),
-      );
-      expect(state).toMatchObject({
-        version: 2,
-        inFlight: true,
-        sessionId: next.sessionId,
-      });
-      expect(state).not.toHaveProperty("messageHashes");
-      expect(state.blockHashes).toHaveLength(5);
-      // A stale pre-upgrade completion cannot clean the migrated run.
-      expect(
-        await store.complete(
-          { ...next, sessionId: legacy.sessionId, runId: legacy.runId },
-          messages,
-        ),
-      ).toBe(false);
-      expect(
-        await store.complete(next, [...messages, assistant("New answer")]),
-      ).toBe(true);
-      const resumed = await store.begin({
-        messages: [...messages, assistant("New answer"), user("Third")],
-        fingerprint,
-      });
-      expect(resumed.resume).toBe(true);
-      expect(resumed.sessionId).toBe(next.sessionId);
-      expect(resumed.messages).toEqual([user("Third")]);
-    },
-  );
-
-  test("genuine dirty v1 user-only frontier rejects replay and keeps old user text inert on rebuild", async () => {
-    const historical = [user("Interrupted request")];
-    const legacy = await writeLegacy(historical, true);
-    await expect(
-      store.begin({ messages: historical, fingerprint }),
-    ).rejects.toThrow("cannot be replayed");
-    const next = await store.begin({
-      messages: [...historical, user("Genuinely new request")],
-      fingerprint: createSdkSessionFingerprint({ model: "changed" }),
-    });
-    expect(next.resume).toBe(false);
-    expect(next.sessionId).not.toBe(legacy.sessionId);
-    expect(next.currentTurnStart).toBe(1);
-    const [past, live] = promptText(
-      await prepareSdkPrompt(next.messages, undefined, next.currentTurnStart),
-    ).split("Current request:");
-    expect(past).toContain('"text":"Interrupted request"');
-    expect(live).toBe("\nGenuinely new request");
-  });
-
-  test("genuine v1 UI/tool-only append is not a new request", async () => {
-    const historical = [user("Old request"), assistant("Answer")];
-    const legacy = await writeLegacy(historical, false);
-    await expect(
-      store.begin({
-        messages: [
-          ...historical,
-          {
-            role: "user",
-            content: [
-              {
-                type: "tool_result",
-                tool_use_id: "old-effect",
-                content: "done",
-              },
-              { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-            ],
-          },
-        ],
-        fingerprint,
-      }),
-    ).rejects.toThrow("cannot be replayed");
-    expect(
-      JSON.parse(await readFile(join(directory, SESSION_FILENAME), "utf8")),
-    ).toEqual(legacy);
-  });
-
-  test("concurrent genuine v1 migration cannot admit the same appended request twice", async () => {
-    const historical = [user("Old request"), assistant("Answer")];
-    await writeLegacy(historical, false);
-    const options = {
-      messages: [...historical, user("New request")],
-      fingerprint,
-    };
-    const [first, second] = await Promise.allSettled([
-      store.begin(options),
-      new ClaudeSdkSessionStore(directory).begin(options),
-    ]);
-    expect(first.status).toBe("fulfilled");
-    expect(second.status).toBe("rejected");
-    if (second.status === "rejected") {
-      expect(second.reason).toBeInstanceOf(ConfigError);
-    }
-  });
-
-  test.each([
-    "changed",
-    "regrouped",
-    "ui",
-    "opaque",
-    "media",
-    "role",
-    "copied",
-    "empty",
-    "v2 hashes",
-  ])(
-    "genuine v1 unproved prefix fails closed without replacing state (%s)",
-    async (kind) => {
-      const historical: Message[] = [
-        user("Old request"),
-        user("More"),
-        {
-          role: "assistant",
-          content: [
-            { type: "thinking", thinking: "opaque", signature: "signature" },
-            {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: "image/png",
-                data: PNG_B64,
-              },
-            },
-            ...assistant("Answer").content,
-          ],
-        },
-      ];
-      const legacy = await writeLegacy(historical, false);
-      let changed = structuredClone(historical);
-      if (kind === "changed") {
-        changed[0] = user("Changed");
-      }
-      if (kind === "regrouped") {
-        changed = [
-          {
-            role: "user",
-            content: [...historical[0]!.content, ...historical[1]!.content],
-          },
-          historical[2]!,
-        ];
-      }
-      if (kind === "ui") {
-        changed[2]!.content.push({
-          type: "ui_surface",
-          surfaceId: "card",
-          surfaceType: "card",
-        });
-      }
-      if (kind === "opaque") {
-        changed[2]!.content.shift();
-      }
-      if (kind === "media") {
-        changed[2]!.content.splice(1, 1);
-      }
-      if (kind === "role") {
-        changed[0]!.role = "assistant";
-      }
-      if (kind === "copied") {
-        legacy.conversationKey = "a".repeat(64);
-      }
-      if (kind === "empty") {
-        legacy.messageHashes = [];
-      }
-      if (kind === "v2 hashes") {
-        legacy.messageHashes = historical.flatMap((message) =>
-          message.content.map((block) =>
-            legacyHash({ role: message.role, block }),
-          ),
-        );
-      }
-      await writeFile(
-        join(directory, SESSION_FILENAME),
-        JSON.stringify(legacy),
-      );
-      const attempt = store.begin({
-        messages: [...changed, user("New request")],
-        fingerprint,
-      });
-      await expect(attempt).rejects.toBeInstanceOf(ConfigError);
-      await expect(attempt).rejects.toThrow(
-        "Cannot safely migrate legacy Claude session history",
-      );
-      expect(
-        JSON.parse(await readFile(join(directory, SESSION_FILENAME), "utf8")),
-      ).toEqual(legacy);
-    },
-  );
-
-  test("complete never rewrites a genuine legacy state as v2", async () => {
-    const messages = [user("Old request")];
-    const legacy = await writeLegacy(messages, true);
-    expect(
-      await store.complete(
-        {
-          sessionId: legacy.sessionId,
-          runId: legacy.runId,
-          resume: false,
-          messages,
-          currentTurnStart: 0,
-        },
-        [...messages, assistant("Answer")],
-      ),
-    ).toBe(false);
-    expect(
-      JSON.parse(await readFile(join(directory, SESSION_FILENAME), "utf8")),
-    ).toEqual(legacy);
-  });
 
   test.each([
     ["text", user("Changed")],
@@ -1191,25 +896,18 @@ describe("ClaudeSdkSessionStore", () => {
     expect(fork.messages).toEqual([...completed, user("Fork question")]);
   });
 
-  test.each([
-    "{corrupt",
-    "null",
-    '{"version":999}',
-    JSON.stringify({
-      version: 1,
-      conversationKey: "a".repeat(64),
-      sessionId: "../../not-a-session",
-      fingerprint,
-      messageHashes: [],
-      inFlight: false,
-      runId: "not-a-uuid",
-    }),
-  ])("rejects corrupt or unsupported stored data: %s", async (stored) => {
-    await writeFile(join(directory, SESSION_FILENAME), stored);
-    const turn = await store.begin({ messages: [user("Hello")], fingerprint });
-    expect(turn.resume).toBe(false);
-    expect(turn.messages).toEqual([user("Hello")]);
-  });
+  test.each(["{corrupt", "null", '{"version":999}'])(
+    "rejects corrupt or unsupported stored data: %s",
+    async (stored) => {
+      await writeFile(join(directory, SESSION_FILENAME), stored);
+      const turn = await store.begin({
+        messages: [user("Hello")],
+        fingerprint,
+      });
+      expect(turn.resume).toBe(false);
+      expect(turn.messages).toEqual([user("Hello")]);
+    },
+  );
 
   test("snapshots its input before callers can mutate their canonical history", async () => {
     const messages = [user("Original")];

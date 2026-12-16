@@ -39,26 +39,7 @@ const SessionSchema = z
   })
   .strict();
 
-// v1 hashes identify whole raw messages. They must never be interpreted as
-// v2 block hashes or discarded as absent: either would permit old work replay.
-const LegacySessionSchema = z
-  .object({
-    version: z.literal(1),
-    conversationKey: HashSchema,
-    sessionId: z.string().uuid(),
-    fingerprint: HashSchema,
-    messageHashes: z.array(HashSchema),
-    inFlight: z.boolean(),
-    runId: z.string().uuid(),
-  })
-  .strict();
-const StoredSessionSchema = z.discriminatedUnion("version", [
-  SessionSchema,
-  LegacySessionSchema,
-]);
-
 type SessionState = z.infer<typeof SessionSchema>;
-type StoredSessionState = z.infer<typeof StoredSessionSchema>;
 type PromptBlock = TextBlockParam | ImageBlockParam | DocumentBlockParam;
 
 export interface ClaudeSdkTurn {
@@ -222,30 +203,13 @@ export class ClaudeSdkSessionStore {
       }
       const canonicalMessages = structuredClone(options.messages);
       const inputHashes = historyHashes(canonicalMessages);
-      const stored = await this.readState();
-      const previous = stored?.version === 2 ? stored : undefined;
+      const previous = await this.readState();
       const restart =
         options.restartTurn === true &&
         lastRequestIndex(canonicalMessages) >= 0;
       let frontier: number | undefined;
       if (restart) {
         // The interrupted run's transcript ends mid-turn, so it can't be resumed.
-      } else if (stored?.version === 1) {
-        // Migration proves only the original exact raw-message prefix, including
-        // opaque/media/UI fields. Harmless regrouping may be safe under v2, but
-        // v1 did not store enough evidence to prove it. Fail closed, not fresh.
-        if (
-          stored.conversationKey !== this.conversationKey ||
-          stored.messageHashes.length === 0 ||
-          !hashesMatchPrefix(stored.messageHashes, canonicalMessages.map(hash))
-        ) {
-          throw new ConfigError(
-            "Cannot safely migrate legacy Claude session history: the saved conversation prefix could not be verified. Restore the unchanged conversation history before adding a new request, or start a new conversation. The old prompt will not be replayed automatically.",
-          );
-        }
-        frontier = historyHashes(
-          canonicalMessages.slice(0, stored.messageHashes.length),
-        ).length;
       } else if (
         previous?.conversationKey === this.conversationKey &&
         hashesMatchPrefix(previous.blockHashes, inputHashes)
@@ -277,17 +241,13 @@ export class ClaudeSdkSessionStore {
           : -1;
         sessionLog.info(
           {
-            hasPrevious: !!stored,
-            keyMatch: stored?.conversationKey === this.conversationKey,
-            previousLength: stored
-              ? stored.version === 1
-                ? stored.messageHashes.length
-                : stored.blockHashes.length
-              : null,
+            hasPrevious: !!previous,
+            keyMatch: previous?.conversationKey === this.conversationKey,
+            previousLength: previous?.blockHashes.length ?? null,
             inputLength: inputHashes.length,
             firstMismatch,
-            previousInFlight: stored?.inFlight ?? null,
-            fingerprintMatch: stored?.fingerprint === options.fingerprint,
+            previousInFlight: previous?.inFlight ?? null,
+            fingerprintMatch: previous?.fingerprint === options.fingerprint,
           },
           "Claude SDK session not resumed",
         );
@@ -332,7 +292,6 @@ export class ClaudeSdkSessionStore {
       const blockHashes = historyHashes(completedCanonicalMessages);
       if (
         !current ||
-        current.version !== 2 ||
         !current.inFlight ||
         current.conversationKey !== this.conversationKey ||
         current.runId !== turn.runId ||
@@ -346,7 +305,7 @@ export class ClaudeSdkSessionStore {
     });
   }
 
-  private async readState(): Promise<StoredSessionState | undefined> {
+  private async readState(): Promise<SessionState | undefined> {
     let text: string;
     try {
       text = await readFile(this.path, "utf8");
@@ -369,7 +328,7 @@ export class ClaudeSdkSessionStore {
     } catch {
       return undefined;
     }
-    const parsed = StoredSessionSchema.safeParse(raw);
+    const parsed = SessionSchema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   }
 
