@@ -41,7 +41,9 @@ import, OAuth proxy, API-key conversion, or Vellum-hosted login flow.
 
 `auth.ts` resolves the installed executable and runs read-only version and
 `auth status` probes with the same working directory and restricted environment
-used for inference. API/cloud/federation/token overrides are rejected. No
+used for inference. That environment is an allowlist, so API keys, tokens and
+cloud provider selectors in the assistant's own environment never reach Claude
+Code. No
 credential file or keychain contents are read by Vellum. Diagnostics do not
 return raw auth output or account identifiers.
 

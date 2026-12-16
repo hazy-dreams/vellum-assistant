@@ -10,53 +10,6 @@ const AUTH_TIMEOUT_MS = 10_000;
 const AUTH_MAX_OUTPUT_BYTES = 64 * 1024;
 const MIN_CLAUDE_CODE_VERSION = "2.1.296";
 
-const CONFLICTING_ENV = new Set([
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-  "ANTHROPIC_AWS_API_KEY",
-  "ANTHROPIC_AWS_BASE_URL",
-  "ANTHROPIC_AWS_WORKSPACE_ID",
-  "ANTHROPIC_BEDROCK_BASE_URL",
-  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
-  "ANTHROPIC_FOUNDRY_API_KEY",
-  "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
-  "ANTHROPIC_FOUNDRY_BASE_URL",
-  "ANTHROPIC_FOUNDRY_RESOURCE",
-  "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
-  "ANTHROPIC_VERTEX_BASE_URL",
-  "ANTHROPIC_VERTEX_PROJECT_ID",
-  "ANTHROPIC_PROFILE",
-  "ANTHROPIC_FEDERATION_RULE_ID",
-  "ANTHROPIC_ORGANIZATION_ID",
-  "ANTHROPIC_WORKSPACE_ID",
-  "ANTHROPIC_IDENTITY_TOKEN",
-  "ANTHROPIC_IDENTITY_TOKEN_FILE",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_API_KEY_HELPER",
-  "CLAUDE_CODE_API_BASE_URL",
-  "CLAUDE_CODE_CUSTOM_OAUTH_URL",
-  "CLAUDE_CODE_OAUTH_CLIENT_ID",
-  "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
-  "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
-  "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
-]);
-
-const PROVIDER_SELECTORS = new Set([
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-  "CLAUDE_CODE_USE_MANTLE",
-  "CLAUDE_CODE_USE_GATEWAY",
-]);
-
 const PASSTHROUGH_ENV = new Set([
   "HOME",
   // macOS Claude Code keys its Keychain credential by $USER; without it the
@@ -107,7 +60,6 @@ export type ClaudeSdkAuthResult =
   | {
       ok: false;
       reason:
-        | "environment_conflict"
         | "invalid_executable"
         | "unsupported_version"
         | "auth_check_failed"
@@ -153,25 +105,9 @@ export async function preflightClaudeSdkAuth(options: {
     };
   }
 
+  // Claude Code sees only this allowlist, so API keys, tokens and cloud
+  // provider selectors in the parent environment cannot change its auth source.
   const sourceEnv = options.env ?? process.env;
-  const conflicts = Object.keys(sourceEnv).filter((key) => {
-    const name = key.toUpperCase();
-    const value = sourceEnv[key];
-    return (
-      value !== undefined &&
-      value !== "" &&
-      (CONFLICTING_ENV.has(name) ||
-        (PROVIDER_SELECTORS.has(name) && !/^(0|false|no|off)$/i.test(value)))
-    );
-  });
-  if (conflicts.length > 0) {
-    return {
-      ok: false,
-      reason: "environment_conflict",
-      message: `Claude subscription auth conflicts with these environment variables: ${conflicts.sort().join(", ")}. Review them before using the Claude Agent runtime.`,
-    };
-  }
-
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(sourceEnv)) {
     if (PASSTHROUGH_ENV.has(key.toUpperCase()) && value !== undefined) {
