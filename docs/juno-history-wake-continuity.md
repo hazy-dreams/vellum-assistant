@@ -8,7 +8,7 @@ Native reuse must distinguish model-relevant history from display-only state. UI
 
 The session comparison uses an ordered, role-labelled content frontier rather than raw message boundaries. Display-only UI data is excluded, while meaningful text, tools, results, attachments and opaque reasoning identity remain guarded. The frontier must split a newly regrouped message at the old/new boundary so historical text or tool actions cannot become a fresh request. Reuse still requires clean settlement, a matching configuration fingerprint, an unchanged semantic prefix and a genuinely new user request.
 
-Older state is handled conservatively. Valid version 1 mappings retain their exact whole-message hash checks and require a genuinely appended user request; the first verified transition creates a fresh version 2 native session rather than reinterpreting hashes. Unchanged clean or interrupted history is rejected without rewriting state. If the legacy prefix cannot be verified, migration fails explicitly and requires restoring the unchanged history or starting a new conversation. It does not guess which old request to replay. This is an intentional one-time compatibility boundary, covered by authentic version 1 fixtures and stale-completion tests.
+Saved session state from before version 2 is ignored, so such a conversation starts a fresh native session with its full history as context, like a conversation that never had one.
 
 For required rebuilds, the runtime applies outbound sanitization after the store's history split. This keeps the verified current-request boundary aligned even when repair merged old and new blocks into one message. Durable canonical history is not replaced by the sanitized transport projection.
 
