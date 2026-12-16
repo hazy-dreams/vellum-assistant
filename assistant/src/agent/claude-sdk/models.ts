@@ -9,6 +9,7 @@ import type {
 import { z } from "zod";
 
 import { type ClaudeSdkAuthResult, preflightClaudeSdkAuth } from "./auth.js";
+import { claudeSdkIsolationOptions } from "./launch.js";
 
 const DISCOVERY_TIMEOUT_MS = 15_000;
 const MODEL_CACHE_TTL_MS = 5 * 60_000;
@@ -187,11 +188,7 @@ export function createClaudeSdkModelDiscovery(
             abortController: controller,
             tools: [],
             mcpServers: {},
-            strictMcpConfig: true,
-            settingSources: [],
-            settings: { disableAllHooks: true, autoMemoryEnabled: false },
-            skills: [],
-            plugins: [],
+            ...claudeSdkIsolationOptions(),
             persistSession: false,
             permissionMode: "default",
             canUseTool: async () => ({

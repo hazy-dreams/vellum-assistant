@@ -5,6 +5,7 @@
  * and environment variable fallbacks.
  */
 
+import { resolveClaudeExecutable } from "../agent/claude-sdk/launch.js";
 import { getConfig } from "../config/loader.js";
 import {
   getProviderKeyAsync,
@@ -21,10 +22,8 @@ import { API_KEY_PROVIDERS } from "./provider-secret-catalog.js";
  */
 export async function isProviderAvailable(provider: string): Promise<boolean> {
   if (provider === "claude-agent-sdk") {
-    return (
-      Bun.which(getConfig().llm.claudeAgentSdk?.executablePath ?? "claude") !==
-      null
-    );
+    const executablePath = resolveClaudeExecutable();
+    return executablePath !== null && Bun.which(executablePath) !== null;
   }
   if (provider === "ollama") {
     return true;

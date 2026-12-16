@@ -29,7 +29,7 @@ mock.module("../../../agent/claude-sdk/models.js", () => ({
   discoverClaudeSdkModels: discovery,
 }));
 mock.module("../../../config/loader.js", () => ({
-  getConfigReadOnly: () => ({
+  getConfig: () => ({
     llm: { claudeAgentSdk: { executablePath: "/test/claude" } },
   }),
 }));
