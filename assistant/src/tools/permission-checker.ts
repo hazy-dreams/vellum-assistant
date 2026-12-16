@@ -5,6 +5,7 @@ import type {
 } from "@vellumai/gateway-client";
 
 import { getIsContainerized } from "../config/env-registry.js";
+import { isRiskWithinThreshold } from "../permissions/approval-policy.js";
 import { mapApprovalProvenance } from "../permissions/approval-provenance.js";
 import { buildChannelPermissionCellQuery } from "../permissions/channel-permission-query.js";
 import {
@@ -22,7 +23,6 @@ import type {
   ApprovalReason,
   RiskThreshold,
 } from "../permissions/types.js";
-import { RiskLevel } from "../permissions/types.js";
 import { resolveCapabilities } from "../runtime/capabilities.js";
 import {
   type PermissionPromptOutcome,
@@ -161,7 +161,7 @@ export class PermissionChecker {
       );
 
       // Every threshold read for this invocation must consult the same
-      // channel-permission cell that check() used — otherwise a follow-up
+      // channel-permission cell that check() used; otherwise a follow-up
       // read of a looser global (the provenance snapshot below, the
       // non-interactive guardian auto-approve further down) would override a
       // stricter cell verdict. Derived once, from the same PolicyContext.
@@ -303,7 +303,7 @@ export class PermissionChecker {
         // non-interactive sessions (embedded shell with no human to review it),
         // so they never reach this branch uncovered.
         // Exception: tools above the configured background threshold are
-        // denied — unattended sessions must not auto-approve operations that
+        // denied: unattended sessions must not auto-approve operations that
         // could cause significant damage if triggered by prompt injection
         // from untrusted content.
         if (
@@ -314,7 +314,7 @@ export class PermissionChecker {
           // getAutoApproveThreshold returns from cache (populated by check() above).
           // Deferred inside the non-interactive branch so interactive prompts
           // don't pay the gateway I/O cost. The cell query is threaded through
-          // so a strict channel cell governs this auto-approve too — without
+          // so a strict channel cell governs this auto-approve too; without
           // it, a looser background global would silently bypass the cell.
           const bgThreshold = await getAutoApproveThreshold(
             context.conversationId,
@@ -322,21 +322,7 @@ export class PermissionChecker {
             cellQuery,
             context.requesterContactId,
           );
-          const thresholdOrdinal: Record<string, number> = {
-            none: -1,
-            low: 0,
-            medium: 1,
-            high: 2,
-          };
-          const riskOrdinal: Record<string, number> = {
-            [RiskLevel.Low]: 0,
-            [RiskLevel.Medium]: 1,
-            [RiskLevel.High]: 2,
-          };
-          const withinThreshold =
-            (riskOrdinal[riskLevel] ?? 2) <=
-            (thresholdOrdinal[bgThreshold] ?? 0);
-          if (withinThreshold) {
+          if (isRiskWithinThreshold(riskLevel, bgThreshold)) {
             log.info(
               { toolName: name, riskLevel },
               "Auto-approving for non-interactive guardian session",

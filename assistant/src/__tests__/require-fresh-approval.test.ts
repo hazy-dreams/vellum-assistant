@@ -65,7 +65,7 @@ let scopeOptionsOverride: ScopeOption[] | undefined;
 /**
  * Sentinel cell query the mocked builder returns. When set, the permission
  * checker must thread it into every gateway threshold read for the
- * invocation — including the non-interactive guardian background read.
+ * invocation, including the non-interactive guardian background read.
  */
 let cellQueryOverride: Record<string, unknown> | undefined;
 
@@ -238,7 +238,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     // Regression: the background auto-approve re-read must carry the same
     // channel-permission cell query as check(). Without it, a Slack guardian
     // turn whose channel cell is Strict would be auto-approved off the looser
-    // background global — silently bypassing the cell.
+    // background global, silently bypassing the cell.
     riskOverride = RiskLevel.Medium;
     checkResultOverride = { decision: "prompt", reason: "Needs approval" };
     cellQueryOverride = {
@@ -255,8 +255,8 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
       makeContext({ isInteractive: false, trustClass: "guardian" }),
     );
 
-    // Both threshold reads happen on this path — the provenance snapshot and
-    // the background auto-approve — and BOTH classify as "background" for a
+    // Both threshold reads happen on this path (the provenance snapshot and
+    // the background auto-approve), and BOTH classify as "background" for a
     // non-interactive guardian turn, so a find()-style assertion on the first
     // matching entry can be satisfied by the provenance read alone. Assert
     // the invariant directly instead: every threshold read for the

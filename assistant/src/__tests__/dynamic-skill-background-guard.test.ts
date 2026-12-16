@@ -6,8 +6,8 @@
  * permission checker (lane B) still owns for such loads:
  *
  * - A guardian background session auto-approves ordinary prompted tools within
- *   the background threshold, but an uncovered dynamic load is denied — no
- *   human is present to review embedded shell — at any threshold.
+ *   the background threshold, but an uncovered dynamic load is denied (no
+ *   human is present to review embedded shell) at any threshold.
  * - A guardian interactive session self-approves within its threshold (allow at
  *   Full access); a plain (non-dynamic) load is untouched by the gate.
  *
@@ -25,7 +25,7 @@ import {
 } from "./gateway-threshold-reader-mock.js";
 
 // ---------------------------------------------------------------------------
-// Mock setup — mirrors require-fresh-approval.test.ts patterns
+// Mock setup: mirrors require-fresh-approval.test.ts patterns
 // ---------------------------------------------------------------------------
 
 const fakeToolResult: ToolExecutionResult = { content: "ok", isError: false };
@@ -46,7 +46,7 @@ let checkDecision = "prompt";
 // rather than hard-coded because `mock.module` is process-global: a stub that
 // always returned undefined would also be the builder other test files see,
 // silently stripping the channel coordinates their contexts supply. Captured
-// by value first — `mock.module` swaps the module's exports in place, so
+// by value first: `mock.module` swaps the module's exports in place, so
 // reading it through the namespace inside the factory would recurse.
 const realCellQueryModule =
   await import("../permissions/channel-permission-query.js");
@@ -86,7 +86,7 @@ mock.module("../tools/registry.js", () => ({
   getAllTools: () => [],
 }));
 
-// Background threshold "medium" covers the medium-risk load — the guard,
+// Background threshold "medium" covers the medium-risk load. The guard,
 // not the threshold, must be what blocks the dynamic case.
 installThresholdReaderMock();
 thresholdReaderMock.threshold = "medium";
@@ -221,7 +221,7 @@ describe("interactive self-approval gate", () => {
       "inline-command-skill",
     );
     expect(decision.allowed).toBe(true);
-    expect(wasCalled()).toBe(false); // no escalation — the guardian self-approves
+    expect(wasCalled()).toBe(false); // no escalation: the guardian self-approves
   });
 
   test("a non-guardian plain (non-dynamic) skill load is unaffected by the gate", async () => {

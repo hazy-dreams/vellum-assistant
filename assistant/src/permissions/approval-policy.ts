@@ -58,7 +58,7 @@ const THRESHOLD_ORDINAL: Record<string, number> = {
  * Check whether a risk level falls within the configured auto-approve threshold.
  * Returns `true` when the risk is at or below the threshold (i.e. auto-approve).
  */
-function isRiskWithinThreshold(
+export function isRiskWithinThreshold(
   riskLevel: string,
   autoApproveUpTo: string | undefined,
 ): boolean {
