@@ -9,11 +9,11 @@
 
 import { z } from "zod";
 
+import { resolveClaudeExecutable } from "../../agent/claude-sdk/launch.js";
 import {
   ClaudeSdkDiscoveredModelSchema,
   discoverClaudeSdkModels,
 } from "../../agent/claude-sdk/models.js";
-import { getConfigReadOnly } from "../../config/loader.js";
 import {
   localeFromAcceptLanguage,
   MESSAGE_KEYS,
@@ -106,9 +106,7 @@ async function handleDiscoverModels({ body }: RouteHandlerArgs) {
       "Model discovery requires provider claude-agent-sdk and an optional boolean refresh.",
     );
   }
-  const executablePath =
-    getConfigReadOnly().llm.claudeAgentSdk?.executablePath ??
-    Bun.which("claude");
+  const executablePath = resolveClaudeExecutable();
   if (!executablePath) {
     throw new FailedDependencyError(
       "Install Claude Code and sign in on the computer running this assistant to discover Claude subscription models.",

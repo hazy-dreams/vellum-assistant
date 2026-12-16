@@ -45,6 +45,10 @@ import {
 import { preflightClaudeSdkAuth } from "./auth.js";
 import { resolveClaudeSdkInferenceOptions } from "./inference-options.js";
 import {
+  claudeSdkIsolationOptions,
+  resolveClaudeExecutable,
+} from "./launch.js";
+import {
   ClaudeSdkSessionStore,
   createSdkSessionFingerprint,
   prepareSdkPrompt,
@@ -658,8 +662,7 @@ export async function runClaudeSdkAgent(
       return { history, newMessages, exitReason: null, reason };
     }
     const cwd = getSandboxWorkingDir();
-    const executablePath =
-      getConfig().llm.claudeAgentSdk?.executablePath ?? Bun.which("claude");
+    const executablePath = resolveClaudeExecutable();
     if (!executablePath) {
       throw terminalError(
         "Install Claude Code and sign in on the computer running this assistant, then select Claude subscription again.",
@@ -740,12 +743,8 @@ export async function runClaudeSdkAgent(
           }),
         ),
         mcpServers: { vellum: bridge.server },
-        strictMcpConfig: true,
-        settingSources: [],
-        settings: { disableAllHooks: true, autoMemoryEnabled: false },
+        ...claudeSdkIsolationOptions(),
         verbatimPrompts: true,
-        skills: [],
-        plugins: [],
         permissionMode: "default",
         canUseTool: async () => ({
           behavior: "deny",

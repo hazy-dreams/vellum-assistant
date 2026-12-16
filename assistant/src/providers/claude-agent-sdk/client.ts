@@ -10,9 +10,12 @@ import { z } from "zod";
 
 import { preflightClaudeSdkAuth } from "../../agent/claude-sdk/auth.js";
 import { resolveClaudeSdkInferenceOptions } from "../../agent/claude-sdk/inference-options.js";
+import {
+  claudeSdkIsolationOptions,
+  resolveClaudeExecutable,
+} from "../../agent/claude-sdk/launch.js";
 import { prepareSdkPrompt } from "../../agent/claude-sdk/session.js";
 import { claudeSdkTimeoutEnvironment } from "../../agent/claude-sdk/timeout.js";
-import { getConfig } from "../../config/loader.js";
 import type { ToolDefinition } from "../../tools/tool-types.js";
 import { ProviderError } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
@@ -434,9 +437,7 @@ export class ClaudeAgentSdkProvider implements Provider {
       );
     }
     const executablePath =
-      this.settings.executablePath ??
-      getConfig().llm.claudeAgentSdk?.executablePath ??
-      Bun.which("claude");
+      this.settings.executablePath ?? resolveClaudeExecutable();
     if (!executablePath) {
       return fail(
         "Install Claude Code and run claude auth login with your Claude subscription, or configure llm.claudeAgentSdk.executablePath",
@@ -494,11 +495,7 @@ export class ClaudeAgentSdkProvider implements Provider {
         tools: [],
         allowedTools: [],
         mcpServers: {},
-        strictMcpConfig: true,
-        settingSources: [],
-        skills: [],
-        plugins: [],
-        settings: { disableAllHooks: true, autoMemoryEnabled: false },
+        ...claudeSdkIsolationOptions(),
         permissionMode: "dontAsk",
         canUseTool: async () => ({
           behavior: "deny",
