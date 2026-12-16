@@ -220,18 +220,21 @@ describe("Claude Agent auth preflight", () => {
     "CLAUDE_CODE_USE_FOUNDRY",
     "CLAUDE_CODE_USE_ANTHROPIC_AWS",
     "anthropic_api_key",
-  ])("reports %s instead of silently removing it", async (key) => {
+  ])("keeps %s out of Claude Code's environment", async (key) => {
     const result = await preflightClaudeSdkAuth({
       ...options,
-      env: { [key]: "private-value-must-not-escape" },
+      env: { HOME: "/home/user1", [key]: "private-value-must-not-escape" },
     });
 
-    expect(result).toMatchObject({ ok: false, reason: "environment_conflict" });
-    if (!result.ok) {
-      expect(result.message).toContain(key);
-      expect(result.message).not.toContain("private-value-must-not-escape");
+    expect(result).toMatchObject({ ok: true, env: { HOME: "/home/user1" } });
+    if (result.ok) {
+      expect(Object.keys(result.env)).toEqual(["HOME"]);
     }
-    expect(execFile).not.toHaveBeenCalled();
+    for (const call of execFile.mock.calls) {
+      expect(JSON.stringify(call)).not.toContain(
+        "private-value-must-not-escape",
+      );
+    }
   });
 
   test("allows empty auth variables without mutating the caller's environment", async () => {
@@ -243,18 +246,6 @@ describe("Claude Agent auth preflight", () => {
     });
     expect(env.ANTHROPIC_API_KEY).toBe("");
   });
-
-  test.each(["0", "false", "no", "OFF"])(
-    "does not mistake an explicitly disabled cloud provider for a conflict: %s",
-    async (value) => {
-      expect(
-        await preflightClaudeSdkAuth({
-          ...options,
-          env: { CLAUDE_CODE_USE_BEDROCK: value },
-        }),
-      ).toMatchObject({ ok: true });
-    },
-  );
 
   test("does not treat unrelated CLI tool preferences as auth overrides", async () => {
     expect(

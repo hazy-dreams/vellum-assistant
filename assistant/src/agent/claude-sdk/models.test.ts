@@ -293,8 +293,8 @@ describe("Claude SDK model discovery", () => {
     await f.discover(request);
     const failure: ClaudeSdkAuthResult = {
       ok: false,
-      reason: "environment_conflict",
-      message: "Conflicting provider environment",
+      reason: "subscription_required",
+      message: "Claude subscription required",
     };
     f.preflight.mockResolvedValue(failure);
     expect(await f.discover(request)).toEqual(failure);
