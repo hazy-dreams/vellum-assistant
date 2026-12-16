@@ -1848,7 +1848,7 @@ export type InjectionMode = "full" | "minimal";
  * exact text for metadata persistence from a single source of truth.
  */
 export const NON_INTERACTIVE_CONTEXT_BLOCK =
-  "<non_interactive_context>\nThis owner-authorized turn started in the background. It has the same tool access and approval requirements as an interactive owner turn; do not assume the owner is watching. Continue independently when authorized. If a genuine decision, clarification, secret, or system permission is needed, use the available request tool and wait for the actual response. Never assume consent or an OS grant, and report a timeout or unavailable client as blocked. If recalled memory contains conflicting notes, prefer the explicit instruction in this message.\n</non_interactive_context>";
+  "<non_interactive_context>\nThis owner-authorized turn started in the background. It has the same tool access as an interactive owner turn, but tools above the background approval level are denied rather than prompted; do not assume the owner is watching. Continue independently when authorized. If a genuine decision, clarification, secret, or system permission is needed, use the available request tool and wait for the actual response. Never assume consent or an OS grant, and report a denial, timeout or unavailable client as blocked. If recalled memory contains conflicting notes, prefer the explicit instruction in this message.\n</non_interactive_context>";
 
 // Retain the existing non-owner policy. Historical injections are persisted
 // verbatim and are never rebuilt from either current constant.

@@ -213,14 +213,15 @@ SDK version report.
 
 Helper notifications retain the parent conversation and run as non-interactive
 turns. Model-visible definitions stay stable across presence changes where
-otherwise supported. Guardian background turns retain foreground tool access:
-questions and policy-required approvals may await a real human response, and
-host tools and host attachments use their normal approval and client-routing
-paths instead of being rejected solely because a turn started in the background.
+otherwise supported. Guardian background turns keep foreground tool access:
+questions may await a real human response, and host tools and host attachments
+use their normal client-routing paths. Tool approvals follow the background
+approval threshold: tools within it run, and a tool that would need a prompt is
+denied at once, since no one is watching a background turn to answer it.
 The turn's captured trust remains authoritative; a presence pin or tool input
 cannot grant owner authority. Non-owner, role, read-only, platform, plugin,
 exclusion, explicit-deny, same-user host routing and cleanup restrictions remain.
-Foreground and background approval thresholds remain independently configurable;
+Foreground and background approval thresholds are independently configurable;
 matching presets gives matching risk-policy behavior. Full Access is not an OS
 grant or a substitute for a question's actual response.
 
@@ -235,7 +236,7 @@ supported; suspension across a daemon restart is not promised.
 Offline regressions cover foreground/helper/foreground byte-identical tool
 schemas, one native session with appended-only requests, no historical action
 replay, unchanged prior-message prefixes, owner direct/skill-dispatch parity,
-non-owner restrictions, and real pending-question/approval lifecycle with
+non-owner restrictions, and real pending-question lifecycle with
 simulated human responses. Real model, system, tool or canonical-history changes
 still invalidate reuse. Existing dirty/abort/settlement checks are unchanged.
 Same-session reuse preserves cache opportunities, not guaranteed server hits or
