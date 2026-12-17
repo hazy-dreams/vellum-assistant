@@ -343,12 +343,19 @@ describe("vellum upgrade local", () => {
       12,
       "011-test",
     );
-    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
-    expect(switchLocalRuntimeMock).toHaveBeenLastCalledWith(
-      "local-assistant",
-      { version: "v1.0.0", installDir: LIVE_DIR },
-      { version: "v0.9.0", installDir: OLDER_DIR },
-      expect.objectContaining({ previousVersion: "v0.9.0" }),
+    // New version, back to the live one, then a restart after the restore
+    // so the reverted daemon's failed readiness latch clears.
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(3);
+    for (const call of switchLocalRuntimeMock.mock.calls.slice(1)) {
+      expect(call).toEqual([
+        "local-assistant",
+        { version: "v1.0.0", installDir: LIVE_DIR },
+        { version: "v0.9.0", installDir: OLDER_DIR },
+        expect.objectContaining({ previousVersion: "v0.9.0" }),
+      ]);
+    }
+    expect(restoreBackupMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchLocalRuntimeMock.mock.invocationCallOrder[2],
     );
     expect(restoreBackupMock).toHaveBeenCalledWith(
       "http://127.0.0.1:7830",
@@ -361,6 +368,24 @@ describe("vellum upgrade local", () => {
       OLDER_DIR,
     ]);
     expect(pruneOldBackupsMock).not.toHaveBeenCalled();
+  });
+
+  test("a first upgrade from a git clone keeps the clone as the rollback target", async () => {
+    const entry = loadAllAssistantsMock()[0];
+    entry.resources!.runtimeInstallDir = undefined;
+    entry.resources!.previousRuntime = undefined;
+
+    await upgrade();
+
+    expect(switchLocalRuntimeMock).toHaveBeenCalledWith(
+      "local-assistant",
+      { version: "v1.1.0", installDir: installDirFor("v1.1.0") },
+      {
+        version: "v1.0.0",
+        installDir: join(import.meta.dir, "..", "..", ".."),
+      },
+      expect.anything(),
+    );
   });
 
   test("does not restore the backup when the previous version comes back up", async () => {

@@ -81,30 +81,15 @@ export function getLocalRuntimeInstallDir(
   return join(getLocalRuntimesDir(resources), stripVersionPrefix(version));
 }
 
-function packagePath(
-  installDir: string,
-  packageName: string,
-  relativePath: string,
-): string {
-  return join(
-    installDir,
-    "node_modules",
-    ...packageName.split("/"),
-    relativePath,
-  );
-}
-
-export function hasLocalRuntimeComponents(installDir: string): boolean {
+/**
+ * Whether `dir` is a checkout of this repository holding all three services
+ * in their source folders: an installed runtime release, or a git clone.
+ */
+export function hasLocalRuntimeComponents(dir: string): boolean {
   return (
-    existsSync(
-      packagePath(installDir, "@vellumai/assistant", "src/index.ts"),
-    ) &&
-    existsSync(
-      packagePath(installDir, "@vellumai/vellum-gateway", "src/index.ts"),
-    ) &&
-    existsSync(
-      packagePath(installDir, "@vellumai/credential-executor", "src/main.ts"),
-    )
+    isAssistantSourceDir(join(dir, "assistant")) &&
+    isGatewaySourceDir(join(dir, "gateway")) &&
+    isCesSourceDir(join(dir, "credential-executor"))
   );
 }
 
@@ -191,12 +176,8 @@ function localRuntimeAssistantIndex(
 ): string | undefined {
   const installDir = resources.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(
-    installDir,
-    "@vellumai/assistant",
-    "src/index.ts",
-  );
-  return existsSync(candidate) ? candidate : undefined;
+  const dir = join(installDir, "assistant");
+  return isAssistantSourceDir(dir) ? join(dir, "src", "index.ts") : undefined;
 }
 
 function localRuntimeGatewayDir(
@@ -204,7 +185,7 @@ function localRuntimeGatewayDir(
 ): string | undefined {
   const installDir = resources?.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(installDir, "@vellumai/vellum-gateway", "");
+  const candidate = join(installDir, "gateway");
   return isGatewaySourceDir(candidate) ? candidate : undefined;
 }
 
@@ -213,11 +194,7 @@ function localRuntimeCesDir(
 ): string | undefined {
   const installDir = resources?.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(
-    installDir,
-    "@vellumai/credential-executor",
-    "",
-  );
+  const candidate = join(installDir, "credential-executor");
   return isCesSourceDir(candidate) ? candidate : undefined;
 }
 

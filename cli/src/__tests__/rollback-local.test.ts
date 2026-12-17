@@ -178,6 +178,18 @@ describe("vellum rollback local", () => {
     expect(rollbackMigrationsMock).toHaveBeenCalledTimes(1);
   });
 
+  test("stays on the live version when reverting the database fails", async () => {
+    rollbackMigrationsMock.mockResolvedValueOnce(false);
+
+    await expect(rollback()).rejects.toThrow("process.exit(1)");
+    expect(switchLocalRuntimeMock).not.toHaveBeenCalled();
+    expect(broadcastUpgradeEventMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:7830",
+      "local-assistant",
+      expect.objectContaining({ type: "complete", success: false }),
+    );
+  });
+
   test("fails without touching anything when no previous version is kept", async () => {
     useEntry(makeLocalEntry({ keepsPrevious: false }));
 

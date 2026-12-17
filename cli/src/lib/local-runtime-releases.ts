@@ -5,7 +5,6 @@ import {
   readdirSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "fs";
 import { join } from "path";
@@ -41,13 +40,6 @@ const RUNTIME_WORKSPACES = [
   "@vellumai/cli",
   "@vellumai/web",
 ];
-
-/** Service packages linked into `node_modules`, where the CLI's runtime resolvers look for them. */
-const SERVICE_PACKAGE_DIRS = {
-  assistant: "assistant",
-  "vellum-gateway": "gateway",
-  "credential-executor": "credential-executor",
-};
 
 /** Present only in releases whose CLI installs updates from GitHub releases. */
 const RELEASE_UPDATER_FILE = join(
@@ -99,6 +91,29 @@ export async function fetchLatestReleaseTag(
     throw new Error(`The latest release of ${repo} has no tag.`);
   }
   return toReleaseTag(parsed.data.tag_name);
+}
+
+/**
+ * The git checkout this CLI runs from, when it is one (a `./setup.sh`
+ * install). A first upgrade replaces it, so it is that upgrade's rollback
+ * target.
+ */
+export function currentSourceTree(): string | undefined {
+  const root = join(import.meta.dir, "..", "..", "..");
+  return hasLocalRuntimeComponents(root) ? root : undefined;
+}
+
+/**
+ * Folder release `tag` installs into. A reinstall of the running version
+ * gets a second folder, so the live one is untouched until the switch and
+ * stays the rollback target.
+ */
+export function releaseInstallDir(
+  resources: LocalInstanceResources,
+  tag: string,
+): string {
+  const dir = getLocalRuntimeInstallDir(resources, tag);
+  return dir === resources.runtimeInstallDir ? `${dir}-reinstall` : dir;
 }
 
 export function runtimeCliEntry(installDir: string): string {
@@ -166,14 +181,6 @@ async function downloadReleaseSource(
   }
 }
 
-function linkServicePackages(installDir: string): void {
-  const scopeDir = join(installDir, "node_modules", "@vellumai");
-  mkdirSync(scopeDir, { recursive: true });
-  for (const [name, dir] of Object.entries(SERVICE_PACKAGE_DIRS)) {
-    symlinkSync(join("..", "..", dir), join(scopeDir, name), "dir");
-  }
-}
-
 /**
  * Download release `version` of {@link getReleasesRepo} and build it into
  * its own directory beside the assistant's other runtimes. The directory
@@ -186,7 +193,7 @@ export async function installLocalRuntime(
   options: { force?: boolean } = {},
 ): Promise<Required<LocalRuntime>> {
   const tag = toReleaseTag(version);
-  const installDir = getLocalRuntimeInstallDir(resources, tag);
+  const installDir = releaseInstallDir(resources, tag);
   if (!options.force && isInstalledRuntime(installDir)) {
     console.log(`   ${tag} is already installed at ${installDir}`);
     return { version: tag, installDir };
@@ -212,7 +219,6 @@ export async function installLocalRuntime(
       ],
       staging,
     );
-    linkServicePackages(staging);
     runStep(
       "Building the web app",
       ["run", "build"],

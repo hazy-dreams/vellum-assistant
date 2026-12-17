@@ -562,12 +562,17 @@ async function rollbackLocal(
         entry.assistantId,
         buildProgressEvent(UPGRADE_PROGRESS.REVERTING_MIGRATIONS),
       );
-      await rollbackMigrations(
+      const reverted = await rollbackMigrations(
         adminUrl,
         entry.assistantId,
         entry.previousDbMigrationVersion,
         entry.previousWorkspaceMigrationId,
       );
+      if (!reverted) {
+        throw new Error(
+          `Reverting database changes failed, so the assistant stays on ${liveVersion}. Run \`vellum rollback\` again to retry.`,
+        );
+      }
     }
     await broadcastUpgradeEvent(
       adminUrl,

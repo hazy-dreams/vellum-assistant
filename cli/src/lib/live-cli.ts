@@ -1,10 +1,10 @@
 import { spawnSync } from "child_process";
 import { existsSync, realpathSync } from "fs";
-import { dirname, isAbsolute, relative } from "path";
+import { isAbsolute, relative } from "path";
 import { fileURLToPath } from "url";
 
 import { resolveAssistant } from "./assistant-config.js";
-import { isCompiledCli } from "./local.js";
+import { getLocalRuntimesDir, isCompiledCli } from "./local.js";
 import { runtimeCliEntry } from "./local-runtime-releases.js";
 
 function isInside(path: string, dir: string): boolean {
@@ -13,10 +13,10 @@ function isInside(path: string, dir: string): boolean {
 }
 
 /**
- * The CLI entry of the installed runtime the active local assistant runs,
- * when this process is a different CLI. A CLI inside the runtimes directory
- * (the live one, a previous one, or one being checked during an install)
- * always runs itself.
+ * The CLI entry of the runtime the active local assistant runs, when this
+ * process is a different CLI. The live CLI and any CLI inside the runtimes
+ * directory (a previous one, or one being checked during an install) always
+ * run themselves.
  */
 export function liveCliToDelegateTo(
   selfPath: string = fileURLToPath(import.meta.url),
@@ -25,17 +25,20 @@ export function liveCliToDelegateTo(
     return undefined;
   }
   const entry = resolveAssistant();
-  const installDir =
-    entry?.cloud === "local" ? entry.resources?.runtimeInstallDir : undefined;
-  if (!installDir) {
+  const resources = entry?.cloud === "local" ? entry.resources : undefined;
+  const installDir = resources?.runtimeInstallDir;
+  if (!resources || !installDir) {
     return undefined;
   }
   const liveCli = runtimeCliEntry(installDir);
   if (!existsSync(liveCli)) {
     return undefined;
   }
-  const runtimesDir = realpathSync(dirname(installDir));
-  return isInside(realpathSync(selfPath), runtimesDir) ? undefined : liveCli;
+  const self = realpathSync(selfPath);
+  const ownTrees = [installDir, getLocalRuntimesDir(resources)]
+    .filter((dir) => existsSync(dir))
+    .map((dir) => realpathSync(dir));
+  return ownTrees.some((dir) => isInside(self, dir)) ? undefined : liveCli;
 }
 
 /**

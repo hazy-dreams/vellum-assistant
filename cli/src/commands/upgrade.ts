@@ -48,6 +48,7 @@ import { exec } from "../lib/step-runner.js";
 import {
   broadcastUpgradeEvent,
   attemptFailedStateRestore,
+  restartContainers,
   buildCompleteEvent,
   buildProgressEvent,
   buildStartingEvent,
@@ -66,6 +67,7 @@ import {
 } from "../lib/version-compat.js";
 import { loopbackSafeFetch } from "../lib/loopback-fetch.js";
 import {
+  currentSourceTree,
   fetchLatestReleaseTag,
   getReleasesRepo,
   installLocalRuntime,
@@ -635,8 +637,8 @@ async function upgradeDocker(
             assistantId: entry.assistantId,
             backupPath,
             backupLabel: "pre-upgrade",
-            res,
-            containerOptions: {
+            staging: { kind: "docker", assistantId: entry.assistantId },
+            restart: restartContainers(entry.runtimeUrl, res, {
               signingKey,
               bootstrapSecret,
               cesServiceToken,
@@ -647,7 +649,7 @@ async function upgradeDocker(
               imageTags: previousImageRefs,
               instanceName,
               res,
-            },
+            }),
           });
           restoredViaFailedState = recovery.restored;
           if (recovery.restored) {
@@ -870,7 +872,7 @@ async function upgradeLocal(
   const currentVersion = resources.runtimeVersion ?? reportedVersion;
   const live: LocalRuntime = {
     version: currentVersion,
-    installDir: resources.runtimeInstallDir,
+    installDir: resources.runtimeInstallDir ?? currentSourceTree(),
   };
 
   if (currentVersion) {
@@ -1030,34 +1032,33 @@ async function revertFailedLocalUpgrade(
     preMigrationState.dbVersion,
     preMigrationState.lastWorkspaceMigrationId,
   );
-  const ready = await switchLocalRuntime(
-    entry.assistantId,
-    live,
-    entry.resources?.previousRuntime,
-    {
-      previousVersion: entry.previousVersion,
-      previousDbMigrationVersion: entry.previousDbMigrationVersion,
-      previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
-      preUpgradeBackupPath: entry.preUpgradeBackupPath,
-    },
-  );
-  if (ready || !backupPath || !entry.resources) {
+  const switchBack = () =>
+    switchLocalRuntime(
+      entry.assistantId,
+      live,
+      entry.resources?.previousRuntime,
+      {
+        previousVersion: entry.previousVersion,
+        previousDbMigrationVersion: entry.previousDbMigrationVersion,
+        previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
+        preUpgradeBackupPath: entry.preUpgradeBackupPath,
+      },
+    );
+  if ((await switchBack()) || !backupPath || !entry.resources) {
     return;
   }
-  console.log("📦 Restoring data from the pre-upgrade backup...");
-  const restored = await restoreBackup(
-    adminUrl,
-    entry.assistantId,
+  const recovery = await attemptFailedStateRestore({
+    runtimeUrl: adminUrl,
+    assistantId: entry.assistantId,
     backupPath,
-    {
-      kind: "local",
-      instanceDir: entry.resources.instanceDir,
-    },
-  );
+    backupLabel: "pre-upgrade",
+    staging: { kind: "local", instanceDir: entry.resources.instanceDir },
+    restart: switchBack,
+  });
   console.log(
-    restored
+    recovery.ready
       ? "   ✅ Data restored"
-      : `   ⚠️  Data restore failed. The backup is at ${backupPath}`,
+      : `   ⚠️  Recovery failed. The backup is at ${backupPath}`,
   );
 }
 

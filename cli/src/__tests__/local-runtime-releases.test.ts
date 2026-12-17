@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { LocalInstanceResources } from "../lib/assistant-config.js";
+import { hasLocalRuntimeComponents } from "../lib/local.js";
 import {
+  currentSourceTree,
   installLocalRuntime,
   prunableLocalRuntimes,
   pruneLocalRuntimes,
+  releaseInstallDir,
   toReleaseTag,
 } from "../lib/local-runtime-releases.js";
 
@@ -33,6 +42,43 @@ function makeResources(): LocalInstanceResources {
   tempDir = mkdtempSync(join(tmpdir(), "vellum-runtime-releases-test-"));
   return { instanceDir: tempDir } as LocalInstanceResources;
 }
+
+describe("releaseInstallDir", () => {
+  test("never builds into the live runtime's folder", () => {
+    const resources = makeResources();
+    const dir = join(tempDir, ".vellum", "runtime", "1.2.0");
+
+    expect(releaseInstallDir(resources, "v1.2.0")).toBe(dir);
+    resources.runtimeInstallDir = dir;
+    expect(releaseInstallDir(resources, "v1.2.0")).toBe(`${dir}-reinstall`);
+    resources.runtimeInstallDir = `${dir}-reinstall`;
+    expect(releaseInstallDir(resources, "v1.2.0")).toBe(dir);
+  });
+});
+
+describe("runtime layout", () => {
+  test("a checkout with the three service folders is a runtime", () => {
+    const repoRoot = join(import.meta.dir, "..", "..", "..");
+    expect(hasLocalRuntimeComponents(repoRoot)).toBe(true);
+    expect(currentSourceTree()).toBe(repoRoot);
+  });
+
+  test("a folder missing a service is not a runtime", () => {
+    makeResources();
+    for (const [dir, pkg, entry] of [
+      ["assistant", "@vellumai/assistant", "index.ts"],
+      ["gateway", "@vellumai/vellum-gateway", "index.ts"],
+    ]) {
+      mkdirSync(join(tempDir, dir, "src"), { recursive: true });
+      writeFileSync(
+        join(tempDir, dir, "package.json"),
+        JSON.stringify({ name: pkg }),
+      );
+      writeFileSync(join(tempDir, dir, "src", entry), "");
+    }
+    expect(hasLocalRuntimeComponents(tempDir)).toBe(false);
+  });
+});
 
 describe("toReleaseTag", () => {
   test("normalizes versions to the v-prefixed tag form", () => {
