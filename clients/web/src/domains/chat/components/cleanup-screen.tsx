@@ -1,10 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { ExternalAnchor } from "@/components/external-anchor";
-import { Trans, useTranslation } from "@/i18n";
+import { useTranslation } from "@/i18n";
 
 import { useHintRotation } from "@/domains/chat/hooks/use-hint-rotation";
-import { VELLUM_COMMUNITY_URL } from "@/utils/external-urls";
 
 const HINT_INTERVAL_MS = 4000;
 const CLEANUP_TIMEOUT_MS = 120_000;
@@ -48,20 +46,7 @@ export function CleanupScreen() {
           {t("cleanupScreen.timeoutTitle")}
         </h2>
         <p className="mt-3 max-w-md text-center text-body-medium-lighter text-[var(--content-tertiary)]">
-          <Trans
-            ns="chat"
-            i18nKey="cleanupScreen.timeoutBody"
-            components={{
-              communityLink: (
-                <ExternalAnchor
-                  href={VELLUM_COMMUNITY_URL}
-                  tone="default"
-                  className="text-body-medium-default"
-                  glyph={false}
-                />
-              ),
-            }}
-          />
+          {t("cleanupScreen.timeoutBody")}
         </p>
       </CleanupLayout>
     );

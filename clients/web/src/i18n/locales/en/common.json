@@ -561,7 +561,6 @@
     "addFiles": "Add files",
     "adminOnlyHint": "Admin only - builds the diagnostics archive locally and downloads it instead of submitting feedback or notifying Slack.",
     "attachments": "Attachments",
-    "bugTip": "Tip: Get faster support by posting in our <discordLink>Discord community</discordLink>",
     "cancel": "Cancel",
     "category": "Category",
     "closeAria": "Close",
@@ -1002,5 +1001,8 @@
     "dragError": "Drag unavailable. Try dragging from Finder.",
     "showInFinder": "Show in Finder",
     "inputLabel": "Input Monitoring"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "Your assistant is taking longer than expected to start. Please try again."
   }
 }

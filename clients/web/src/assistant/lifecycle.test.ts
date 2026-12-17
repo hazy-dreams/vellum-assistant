@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { changeLocale, initI18n } from "@/i18n";
 
 import {
   assistantStateCanServeChat,
+  buildInitializingTimeoutError,
   ERROR_RETRY_BASE_MS,
   ERROR_RETRY_MAX_MS,
   errorRetryDelayMs,
@@ -107,5 +110,19 @@ describe("errorRetryDelayMs", () => {
     expect(errorRetryDelayMs(2)).toBe(ERROR_RETRY_BASE_MS * 4);
     expect(errorRetryDelayMs(4)).toBe(ERROR_RETRY_MAX_MS);
     expect(errorRetryDelayMs(20)).toBe(ERROR_RETRY_MAX_MS);
+  });
+});
+
+describe("buildInitializingTimeoutError", () => {
+  afterEach(async () => {
+    await changeLocale("en");
+  });
+
+  test("reads its message in the active language", async () => {
+    await initI18n();
+    await changeLocale("es");
+    expect(buildInitializingTimeoutError().message).toBe(
+      "Tu asistente está tardando más de lo esperado en iniciarse. Inténtalo de nuevo.",
+    );
   });
 });

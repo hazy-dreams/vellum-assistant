@@ -561,7 +561,6 @@
     "addFiles": "添加文件",
     "adminOnlyHint": "仅限管理员 - 在本地构建诊断存档并下载，而不是提交反馈或通知 Slack。",
     "attachments": "附件",
-    "bugTip": "提示：在我们的 <discordLink>Discord 社区</discordLink> 发布问题可获得更快的支持",
     "cancel": "取消",
     "category": "类别",
     "closeAria": "关闭",
@@ -1002,5 +1001,8 @@
     "dragError": "无法拖动。请尝试从访达中拖动。",
     "showInFinder": "在访达中显示",
     "inputLabel": "输入监控"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "您的助手启动时间超出预期。请重试。"
   }
 }

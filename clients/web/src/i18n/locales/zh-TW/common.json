@@ -561,7 +561,6 @@
     "addFiles": "新增檔案",
     "adminOnlyHint": "僅限管理員 - 在本機建立診斷封存檔並下載，而非提交意見回饋或通知 Slack。",
     "attachments": "附件",
-    "bugTip": "提示：在我們的 <discordLink>Discord 社群</discordLink> 發文可獲得更快的支援",
     "cancel": "取消",
     "category": "類別",
     "closeAria": "關閉",
@@ -1002,5 +1001,8 @@
     "dragError": "無法拖移。請嘗試從 Finder 中拖移。",
     "showInFinder": "在 Finder 中顯示",
     "inputLabel": "輸入監控"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "您的助理啟動時間超出預期。請再試一次。"
   }
 }
