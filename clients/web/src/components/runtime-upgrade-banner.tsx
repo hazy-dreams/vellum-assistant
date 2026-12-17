@@ -20,11 +20,10 @@ import { t, useTranslation } from "@/i18n";
 import { subscribe } from "@/lib/event-bus";
 import {
   dismissRuntimeUpgrade,
-  getLatestRuntimeRelease,
   getVisibleReleaseChannel,
   isRuntimeUpgradeAvailable,
   isRuntimeUpgradeDismissed,
-  LOCAL_RUNTIME_RELEASES_FETCH_LIMIT,
+  latestRuntimeReleaseQueryOptions,
   RUNTIME_RELEASES_REFETCH_INTERVAL_MS,
 } from "@/lib/local-runtime-upgrade";
 import { isLocalModeHostAvailable } from "@/runtime/local-mode-host";
@@ -131,25 +130,35 @@ export function RuntimeUpgradeBanner({
     previewChannelEnabled,
   );
 
-  const { data: releases, refetch: refetchReleases } = useQuery({
-    ...releasesListOptions({
-      query:
-        mode === "platform"
-          ? { channel: visiblePlatformReleaseChannel }
-          : { stable: true, limit: LOCAL_RUNTIME_RELEASES_FETCH_LIMIT },
-    }),
-    enabled: shouldCheck,
+  const releaseRefetch = {
     refetchInterval: RUNTIME_RELEASES_REFETCH_INTERVAL_MS,
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
-  });
+  } as const;
+  const { data: platformReleases, refetch: refetchPlatformReleases } = useQuery(
+    {
+      ...releasesListOptions({
+        query: { channel: visiblePlatformReleaseChannel },
+      }),
+      ...releaseRefetch,
+      enabled: shouldCheckPlatform,
+    },
+  );
+  const { data: latestLocalVersion, refetch: refetchLatestLocalVersion } =
+    useQuery({
+      ...latestRuntimeReleaseQueryOptions(),
+      ...releaseRefetch,
+      enabled: shouldCheckLocal,
+    });
 
   useEffect(() => {
     if (!shouldCheck) {
       return;
     }
     const refetch = () => {
-      void refetchReleases();
+      void (mode === "local"
+        ? refetchLatestLocalVersion()
+        : refetchPlatformReleases());
     };
     const unsubscribers = [
       subscribe("app.resume", refetch),
@@ -161,18 +170,19 @@ export function RuntimeUpgradeBanner({
         unsubscribe();
       }
     };
-  }, [refetchReleases, shouldCheck]);
+  }, [mode, refetchLatestLocalVersion, refetchPlatformReleases, shouldCheck]);
 
-  const latestRelease = useMemo(() => {
-    if (mode === "platform") {
-      return (
-        releases?.find((release) => release.is_stable !== false) ??
-        releases?.[0]
-      );
+  const targetVersion = useMemo(() => {
+    if (mode === "local") {
+      return latestLocalVersion ?? null;
     }
-    return getLatestRuntimeRelease(releases);
-  }, [mode, releases]);
-  const targetVersion = latestRelease?.version ?? null;
+    return (
+      (
+        platformReleases?.find((release) => release.is_stable !== false) ??
+        platformReleases?.[0]
+      )?.version ?? null
+    );
+  }, [mode, latestLocalVersion, platformReleases]);
   const dismissalScope =
     assistantId && targetVersion ? `${assistantId}:${targetVersion}` : null;
   const upgradeAvailable = isRuntimeUpgradeAvailable(

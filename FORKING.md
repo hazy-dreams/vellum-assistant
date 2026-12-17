@@ -44,7 +44,7 @@ vellum rollback            # go back to the version you had before
 
 Only two versions are kept: the one running and the one before it, which `vellum rollback` returns to. From the first upgrade on, the `vellum` command always runs from the live version, so the command and the assistant never disagree. Your clone stays as it is; `git pull` there no longer changes what runs.
 
-To update from a different fork, set `VELLUM_RELEASES_REPO=<owner>/<repo>` when you run `vellum upgrade`. If you change the code yourself, skip `vellum upgrade` and keep running from your clone (`vellum sleep`, `git pull` or your edits, `vellum wake`).
+To update from a different fork, set `VELLUM_RELEASES_REPO=<owner>/<repo>` when you run `vellum upgrade`. The app's update banner and Settings look up releases in `RUNTIME_RELEASES_REPO` (`clients/web/src/lib/local-runtime-upgrade.ts`), so change it there too before building your own app. If you change the code yourself, skip `vellum upgrade` and keep running from your clone (`vellum sleep`, `git pull` or your edits, `vellum wake`).
 
 ### Open the app
 

@@ -12,17 +12,13 @@ import {
   assistantsRollbackDetailCreate,
   assistantsUpgradeDetailCreate,
 } from "@/generated/api/sdk.gen";
-import type {
-  ReleaseChannelEnum,
-  ReleaseListItem,
-} from "@/generated/api/types.gen";
+import type { ReleaseChannelEnum } from "@/generated/api/types.gen";
 import { useLocalRuntimeUpgrade } from "@/hooks/use-local-runtime-upgrade";
 import { Trans, t, useTranslation } from "@/i18n";
 import {
-  LOCAL_RUNTIME_RELEASES_FETCH_LIMIT,
-  getLatestRuntimeRelease,
   getVisibleReleaseChannel,
   isRuntimeUpgradeAvailable,
+  latestRuntimeReleaseQueryOptions,
 } from "@/lib/local-runtime-upgrade";
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
 import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
@@ -34,15 +30,15 @@ import { toast } from "@vellumai/design-library/components/toast";
 import { textLinkVariants } from "@vellumai/design-library/components/text-link";
 
 function releaseLabel(
-  release: ReleaseListItem,
+  version: string,
   currentVersion: string | null | undefined,
   latestVersion: string | undefined,
 ): string {
-  const parts = [release.version];
-  if (release.version === latestVersion) {
+  const parts = [version];
+  if (version === latestVersion) {
     parts.push(t("settings:assistantUpgrades.latestSuffix"));
   }
-  if (currentVersion && release.version === currentVersion) {
+  if (currentVersion && version === currentVersion) {
     parts.push(t("settings:assistantUpgrades.currentSuffix"));
   }
   return parts.join(" ");
@@ -225,9 +221,7 @@ export function AssistantUpgrades({
     // something other than the version on screen.
     //
     // With no picker there is nothing on screen to honour, so the server
-    // resolves latest. That is deliberately not the same as this component's
-    // `latestRelease`, which does not filter `local` pre-release builds the
-    // way `getLatestRuntimeRelease` does.
+    // resolves latest.
     const targetVersion = rollbackEnabled
       ? (effectiveSelectedVersion ?? undefined)
       : undefined;
@@ -331,7 +325,7 @@ export function AssistantUpgrades({
                     options={releases.map((r) => ({
                       value: r.version,
                       label: releaseLabel(
-                        r,
+                        r.version,
                         currentVersion,
                         latestRelease?.version,
                       ),
@@ -341,7 +335,7 @@ export function AssistantUpgrades({
                   <span className="block min-w-0 break-all text-body-medium-lighter text-[var(--content-default)]">
                     {latestRelease
                       ? releaseLabel(
-                          latestRelease,
+                          latestRelease.version,
                           currentVersion,
                           latestRelease.version,
                         )
@@ -462,17 +456,10 @@ export function LocalAssistantUpgrades({
   const { t } = useTranslation("settings");
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const { data: releases, isLoading: releasesLoading } = useQuery(
-    releasesListOptions({
-      query: { stable: true, limit: LOCAL_RUNTIME_RELEASES_FETCH_LIMIT },
-    }),
+  const { data: latestVersion, isLoading: releasesLoading } = useQuery(
+    latestRuntimeReleaseQueryOptions(),
   );
-
-  const latestRelease = useMemo(
-    () => getLatestRuntimeRelease(releases),
-    [releases],
-  );
-  const targetVersion = latestRelease?.version;
+  const targetVersion = latestVersion ?? undefined;
   const upgradeAvailable = !currentVersion
     ? !!targetVersion
     : isRuntimeUpgradeAvailable(currentVersion, targetVersion);
@@ -522,8 +509,8 @@ export function LocalAssistantUpgrades({
           <span className="block min-w-0 break-all text-body-medium-lighter text-[var(--content-default)]">
             {releasesLoading
               ? t("assistantUpgrades.loading")
-              : targetVersion && latestRelease
-                ? releaseLabel(latestRelease, currentVersion, targetVersion)
+              : targetVersion
+                ? releaseLabel(targetVersion, currentVersion, targetVersion)
                 : t("assistantUpgrades.noReleases")}
           </span>
         </div>
