@@ -40,7 +40,7 @@ vellum upgrade             # switch to it
 vellum rollback            # go back to the version you had before
 ```
 
-`vellum upgrade` downloads the newest release of this repository from its GitHub releases page and builds it in its own folder next to the running version, while the assistant keeps running. It then backs up your data, switches over, and checks that everything comes back up. If it doesn't, it switches back to the version you had. `--version v1.2.3` picks a specific release.
+`vellum upgrade` downloads the newest release of this repository from its GitHub releases page and builds it in its own folder next to the running version, while the assistant keeps running. It then waits up to 10 minutes for the assistant to finish what it is doing, backs up your data, switches over, and checks that everything comes back up: the assistant itself, the web app through `vellum tunnel` or the local proxy, and every channel that was ready (Slack, iMessage and so on). Only what worked before the switch is checked, so a feature you never set up can't fail an upgrade. If something stopped working, it switches back to the version you had. `--version v1.2.3` picks a specific release.
 
 Only two versions are kept: the one running and the one before it, which `vellum rollback` returns to. From the first upgrade on, the `vellum` command always runs from the live version, so the command and the assistant never disagree. Your clone stays as it is; `git pull` there no longer changes what runs.
 

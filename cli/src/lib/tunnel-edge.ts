@@ -13,6 +13,7 @@ import {
   isLocalContainerEntry,
   loadRawConfig,
   parseGatewayPortFromEntryUrls,
+  webIngressUrl,
 } from "./ingress-config.js";
 import {
   ensureTunnelEdge,
@@ -29,21 +30,6 @@ import { shellArg } from "./shell-arg.js";
 export const DOCKER_GATEWAY_READY_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * Whether the workspace ingress config wants the remote-web edge: explicitly
- * enabled with a saved public URL.
- */
-function wantsWebIngress(config: Record<string, unknown>): boolean {
-  const ingress = config.ingress as
-    | { enabled?: unknown; publicBaseUrl?: unknown }
-    | undefined;
-  return (
-    ingress?.enabled === true &&
-    typeof ingress.publicBaseUrl === "string" &&
-    ingress.publicBaseUrl.trim() !== ""
-  );
-}
-
-/**
  * Whether anything wants the nginx edge: webhook integrations or the
  * remote-web ingress config. One config read covers both checks;
  * `maybeStartNgrokTunnel` keeps its own webhook gate for its other callers.
@@ -51,7 +37,7 @@ function wantsWebIngress(config: Record<string, unknown>): boolean {
 function wantsTunnelEdge(workspaceDir: string): boolean {
   try {
     const config = loadRawConfig(workspaceDir);
-    return hasWebhookIntegrations(config) || wantsWebIngress(config);
+    return hasWebhookIntegrations(config) || webIngressUrl(config) !== null;
   } catch {
     return false;
   }

@@ -1,5 +1,6 @@
 import { resolveExistingLocalSigningKey } from "@vellumai/local-mode";
 import { spawnSync } from "child_process";
+import { join } from "path";
 
 import cliPkg from "../../package.json";
 
@@ -7,6 +8,7 @@ import {
   findAssistantByName,
   formatAssistantLookupError,
   getActiveAssistant,
+  getDaemonPidPath,
   loadAllAssistants,
   lookupAssistantByIdentifier,
   saveAssistantEntry,
@@ -66,6 +68,11 @@ import {
   versionsEqual,
 } from "../lib/version-compat.js";
 import { loopbackSafeFetch } from "../lib/loopback-fetch.js";
+import {
+  captureUpgradeBaseline,
+  findUpgradeRegressions,
+} from "../lib/upgrade-checks.js";
+import { runDrainPhase } from "./sleep.js";
 import {
   currentSourceTree,
   fetchLatestReleaseTag,
@@ -842,6 +849,9 @@ async function fetchLocalUpgradeState(
   return { preMigrationState: {} };
 }
 
+/** How long a local upgrade waits for the assistant to finish its work before restarting it anyway. */
+const IDLE_WAIT_MS = 10 * 60_000;
+
 async function upgradeLocal(
   entry: AssistantEntry,
   version: string | null,
@@ -915,6 +925,16 @@ async function upgradeLocal(
   console.log(
     `🔄 Upgrading local assistant '${entry.assistantId}' to ${targetVersion}...\n`,
   );
+  const baseline = await captureUpgradeBaseline(entry);
+  const drain = await runDrainPhase(
+    entry,
+    getDaemonPidPath(resources),
+    IDLE_WAIT_MS,
+  );
+  if (drain === "cancelled") {
+    console.log("Upgrade cancelled. Nothing was switched.");
+    process.exit(130);
+  }
   await commitWorkspaceViaGateway(
     adminUrl,
     entry.assistantId,
@@ -955,8 +975,15 @@ async function upgradeLocal(
     previousWorkspaceMigrationId: preMigrationState.lastWorkspaceMigrationId,
     preUpgradeBackupPath: backupPath ?? undefined,
   });
+  const regressions = ready
+    ? await findUpgradeRegressions(
+        entry,
+        baseline,
+        join(install.installDir, "clients", "web", "dist"),
+      )
+    : [];
 
-  if (!ready) {
+  if (!ready || regressions.length) {
     await revertFailedLocalUpgrade(entry, live, preMigrationState, backupPath);
     pruneLocalRuntimes(resources, [
       live.installDir,
@@ -967,7 +994,10 @@ async function upgradeLocal(
       entry.assistantId,
       buildCompleteEvent(currentVersion ?? "unknown", false),
     );
-    const msg = `Upgrade to ${targetVersion} failed: the assistant did not become ready, so it was switched back to ${currentVersion ?? "the previous version"}.`;
+    const cause = ready
+      ? `${regressions.join(" and ")} stopped working`
+      : "the assistant did not become ready";
+    const msg = `Upgrade to ${targetVersion} failed: ${cause}, so it was switched back to ${currentVersion ?? "the previous version"}.`;
     console.error(`\n❌ ${msg}`);
     emitCliError("READINESS_TIMEOUT", msg);
     process.exit(1);

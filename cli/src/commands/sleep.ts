@@ -263,7 +263,7 @@ export async function sleep(): Promise<void> {
  * Every failure mode falls back to a normal stop with a note — a drain must
  * never make `vellum sleep` less reliable than it is without `--wait`.
  */
-async function runDrainPhase(
+export async function runDrainPhase(
   entry: AssistantEntry,
   assistantPidFile: string,
   waitMs: number | null,
