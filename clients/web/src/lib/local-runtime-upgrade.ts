@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
 
 import type { ReleaseChannelEnum } from "@/generated/api/types.gen";
 import { getLocalSetting, setLocalSetting } from "@/utils/local-settings";
@@ -15,6 +16,8 @@ export const RUNTIME_RELEASES_REPO = "hazy-dreams/vellum-assistant";
 
 const DISMISSED_KEY_PREFIX = "vellum:runtimeUpgradeDismissed";
 const LEGACY_LOCAL_DISMISSED_KEY_PREFIX = "vellum:localRuntimeUpgradeDismissed";
+
+const LatestReleaseSchema = z.object({ tag_name: z.string() });
 
 /**
  * Tag of the repository's latest release, the one `vellum upgrade` installs
@@ -33,8 +36,11 @@ export async function fetchLatestRuntimeReleaseTag(): Promise<string | null> {
       `Could not look up the latest release (HTTP ${response.status}).`,
     );
   }
-  const { tag_name: tag } = (await response.json()) as { tag_name?: unknown };
-  return typeof tag === "string" ? tag : null;
+  const parsed = LatestReleaseSchema.safeParse(await response.json());
+  if (!parsed.success) {
+    throw new Error("The latest release has no tag.");
+  }
+  return parsed.data.tag_name;
 }
 
 export const latestRuntimeReleaseQueryOptions = () =>

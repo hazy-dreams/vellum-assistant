@@ -40,4 +40,10 @@ describe("fetchLatestRuntimeReleaseTag", () => {
 
     await expect(fetchLatestRuntimeReleaseTag()).rejects.toThrow("HTTP 403");
   });
+
+  test("fails on a release without a tag instead of reporting no release", async () => {
+    respondWith(200, { name: "v1.2.0" });
+
+    await expect(fetchLatestRuntimeReleaseTag()).rejects.toThrow("no tag");
+  });
 });
