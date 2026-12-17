@@ -3,7 +3,6 @@ import {
   execFileSync,
   execSync,
   spawn,
-  spawnSync,
 } from "child_process";
 import { createHash, randomBytes } from "crypto";
 import {
@@ -27,7 +26,6 @@ import {
   removeIpcEndpointFile,
   resolveIpcEndpoint,
 } from "@vellumai/ipc-server-utils";
-import { isValidReleaseVersion } from "@vellumai/local-mode";
 
 import {
   getDaemonPidPath,
@@ -65,58 +63,33 @@ const DARWIN_UNIX_SOCKET_MAX_PATH_BYTES = 103;
 // The longest socket filename we place in the workspace directory.
 // assistant.sock = 14 chars, plus 1 for the "/" separator = 15 overhead.
 const LONGEST_SOCKET_FILENAME = "assistant.sock";
-const LOCAL_RUNTIME_PACKAGE = "vellum";
 const PATH_DELIMITER = pathListDelimiter(platform());
 const DEFAULT_EXECUTABLE_PATH =
   platform() === "win32"
     ? "C:\\Windows\\System32;C:\\Windows"
     : "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-export interface LocalRuntimeInstall {
-  version: string;
-  installDir: string;
-}
-
-function normalizeRuntimeVersion(version: string): string {
-  return version === "latest" ? version : stripVersionPrefix(version);
+/** Directory holding every installed runtime release of one local assistant. */
+export function getLocalRuntimesDir(resources: LocalInstanceResources): string {
+  return join(resources.instanceDir, ".vellum", "runtime");
 }
 
 export function getLocalRuntimeInstallDir(
   resources: LocalInstanceResources,
   version: string,
 ): string {
-  return join(
-    resources.instanceDir,
-    ".vellum",
-    "runtime",
-    normalizeRuntimeVersion(version),
-  );
+  return join(getLocalRuntimesDir(resources), stripVersionPrefix(version));
 }
 
-function packagePath(
-  installDir: string,
-  packageName: string,
-  relativePath: string,
-): string {
-  return join(
-    installDir,
-    "node_modules",
-    ...packageName.split("/"),
-    relativePath,
-  );
-}
-
-function hasLocalRuntimeComponents(installDir: string): boolean {
+/**
+ * Whether `dir` is a checkout of this repository holding all three services
+ * in their source folders: an installed runtime release, or a git clone.
+ */
+export function hasLocalRuntimeComponents(dir: string): boolean {
   return (
-    existsSync(
-      packagePath(installDir, "@vellumai/assistant", "src/index.ts"),
-    ) &&
-    existsSync(
-      packagePath(installDir, "@vellumai/vellum-gateway", "src/index.ts"),
-    ) &&
-    existsSync(
-      packagePath(installDir, "@vellumai/credential-executor", "src/main.ts"),
-    )
+    isAssistantSourceDir(join(dir, "assistant")) &&
+    isGatewaySourceDir(join(dir, "gateway")) &&
+    isCesSourceDir(join(dir, "credential-executor"))
   );
 }
 
@@ -154,7 +127,7 @@ function envWithCompiledRuntimeNodePath(
   };
 }
 
-function resolveBunExecutable(): string {
+export function resolveBunExecutable(): string {
   if (!isCompiledCli()) {
     return process.execPath;
   }
@@ -180,7 +153,7 @@ function resolveBunExecutable(): string {
   return bunName;
 }
 
-function envWithBunPath(
+export function envWithBunPath(
   env: Record<string, string | undefined>,
   commandDirs: string[] = [],
 ): Record<string, string | undefined> {
@@ -203,12 +176,8 @@ function localRuntimeAssistantIndex(
 ): string | undefined {
   const installDir = resources.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(
-    installDir,
-    "@vellumai/assistant",
-    "src/index.ts",
-  );
-  return existsSync(candidate) ? candidate : undefined;
+  const dir = join(installDir, "assistant");
+  return isAssistantSourceDir(dir) ? join(dir, "src", "index.ts") : undefined;
 }
 
 function localRuntimeGatewayDir(
@@ -216,7 +185,7 @@ function localRuntimeGatewayDir(
 ): string | undefined {
   const installDir = resources?.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(installDir, "@vellumai/vellum-gateway", "");
+  const candidate = join(installDir, "gateway");
   return isGatewaySourceDir(candidate) ? candidate : undefined;
 }
 
@@ -225,77 +194,8 @@ function localRuntimeCesDir(
 ): string | undefined {
   const installDir = resources?.runtimeInstallDir;
   if (!installDir) return undefined;
-  const candidate = packagePath(
-    installDir,
-    "@vellumai/credential-executor",
-    "",
-  );
+  const candidate = join(installDir, "credential-executor");
   return isCesSourceDir(candidate) ? candidate : undefined;
-}
-
-export function ensureLocalRuntime(
-  resources: LocalInstanceResources,
-  version: string,
-  options: { force?: boolean } = {},
-): LocalRuntimeInstall {
-  // Reject anything that is not a trusted release identifier BEFORE it becomes
-  // a filesystem path segment or a `bun install` dependency spec. Without this,
-  // a package-manager spec (npm alias, tarball/git URL) or a `../`-laden string
-  // reaching this sink would install and then execute arbitrary attacker code
-  // as the local assistant runtime. Shares the validator with the host-bridge
-  // boundary guard (`runUpgrade`) so the two can never drift.
-  if (!isValidReleaseVersion(version)) {
-    throw new Error(
-      `Invalid runtime version '${version}': expected a release tag like v1.2.3 or 'latest'.`,
-    );
-  }
-
-  const normalizedVersion = normalizeRuntimeVersion(version);
-  const displayVersion =
-    normalizedVersion === "latest" ? "latest" : `v${normalizedVersion}`;
-  const installDir = getLocalRuntimeInstallDir(resources, normalizedVersion);
-
-  if (!options.force && hasLocalRuntimeComponents(installDir)) {
-    return { version: displayVersion, installDir };
-  }
-
-  ensureBunInstalled();
-  mkdirSync(installDir, { recursive: true });
-  writeFileSync(
-    join(installDir, "package.json"),
-    `${JSON.stringify(
-      {
-        private: true,
-        dependencies: {
-          [LOCAL_RUNTIME_PACKAGE]: normalizedVersion,
-        },
-      },
-      null,
-      2,
-    )}\n`,
-  );
-
-  const bunPath = resolveBunExecutable();
-  const result = spawnSync(bunPath, ["install", "--ignore-scripts"], {
-    cwd: installDir,
-    stdio: "inherit",
-    env: envWithBunPath(process.env),
-    windowsHide: true,
-  });
-
-  if (result.error || result.status !== 0) {
-    const detail =
-      result.error?.message ?? `bun install exited with code ${result.status}`;
-    throw new Error(`Local runtime install failed: ${detail}`);
-  }
-
-  if (!hasLocalRuntimeComponents(installDir)) {
-    throw new Error(
-      `Local runtime install at ${installDir} is missing assistant, gateway, or credential-executor packages.`,
-    );
-  }
-
-  return { version: displayVersion, installDir };
 }
 
 /**
@@ -527,7 +427,7 @@ function resolveAssistantIndexPath(
   return undefined;
 }
 
-function ensureBunInstalled(): void {
+export function ensureBunInstalled(): void {
   try {
     execFileSync(resolveBunExecutable(), ["--version"], {
       stdio: "pipe",
@@ -653,6 +553,9 @@ function applyDaemonEnvOverrides(
     env.GATEWAY_PORT = String(resources.gatewayPort);
     env.QDRANT_HTTP_PORT = String(resources.qdrantPort);
     delete env.QDRANT_URL;
+    if (resources.runtimeVersion) {
+      env.APP_VERSION = stripVersionPrefix(resources.runtimeVersion);
+    }
   }
   if (options?.signingKey) {
     env.ACTOR_TOKEN_SIGNING_KEY = options.signingKey;
@@ -1854,6 +1757,9 @@ export async function startGateway(
     ...options?.envOverrides,
     RUNTIME_HTTP_PORT: String(effectiveDaemonPort),
     GATEWAY_PORT: String(effectiveGatewayPort),
+    ...(resources?.runtimeVersion
+      ? { APP_VERSION: stripVersionPrefix(resources.runtimeVersion) }
+      : {}),
     // Pass gateway operational settings via env vars so the CLI does not
     // need direct access to the workspace config file.
     RUNTIME_PROXY_REQUIRE_AUTH: "true",

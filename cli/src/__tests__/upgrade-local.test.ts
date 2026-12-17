@@ -12,23 +12,17 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import cliPkg from "../../package.json";
 import type { AssistantEntry } from "../lib/assistant-config.js";
 import * as assistantConfig from "../lib/assistant-config.js";
 import * as backupOps from "../lib/backup-ops.js";
-import type { GuardianTokenData } from "../lib/guardian-token.js";
-import * as guardianToken from "../lib/guardian-token.js";
-import * as local from "../lib/local.js";
+import * as localRuntimeReleases from "../lib/local-runtime-releases.js";
 import * as loopbackFetch from "../lib/loopback-fetch.js";
-import * as ngrok from "../lib/ngrok.js";
 import * as upgradeLifecycle from "../lib/upgrade-lifecycle.js";
 
 const realAssistantConfig = { ...assistantConfig };
 const realBackupOps = { ...backupOps };
-const realGuardianToken = { ...guardianToken };
-const realLocal = { ...local };
+const realLocalRuntimeReleases = { ...localRuntimeReleases };
 const realLoopbackFetch = { ...loopbackFetch };
-const realNgrok = { ...ngrok };
 const realUpgradeLifecycle = { ...upgradeLifecycle };
 
 const findAssistantByNameMock =
@@ -69,97 +63,35 @@ mock.module("../lib/backup-ops.js", () => ({
   restoreBackup: restoreBackupMock,
 }));
 
-function makeGuardianToken(
-  overrides: Partial<GuardianTokenData> = {},
-): GuardianTokenData {
-  const now = Date.now();
-  return {
-    guardianPrincipalId: "guardian-principal",
-    accessToken: "access-token",
-    accessTokenExpiresAt: new Date(now + 60_000).toISOString(),
-    refreshToken: "refresh-token",
-    refreshTokenExpiresAt: new Date(now + 3_600_000).toISOString(),
-    refreshAfter: new Date(now + 30_000).toISOString(),
-    isNew: false,
-    deviceId: "device-id",
-    leasedAt: new Date(now).toISOString(),
-    ...overrides,
-  };
-}
+const fetchLatestReleaseTagMock = mock<
+  typeof localRuntimeReleases.fetchLatestReleaseTag
+>(async () => "v1.1.0");
+const installLocalRuntimeMock =
+  mock<typeof localRuntimeReleases.installLocalRuntime>();
+const switchLocalRuntimeMock = mock<
+  typeof localRuntimeReleases.switchLocalRuntime
+>(async () => true);
+const prunableLocalRuntimesMock = mock<
+  typeof localRuntimeReleases.prunableLocalRuntimes
+>(() => []);
+const pruneLocalRuntimesMock = mock<
+  typeof localRuntimeReleases.pruneLocalRuntimes
+>(() => []);
 
-const leaseGuardianTokenMock = mock<typeof guardianToken.leaseGuardianToken>(
-  async () => makeGuardianToken({ isNew: true }),
-);
-const resetGuardianBootstrapMock = mock<
-  typeof guardianToken.resetGuardianBootstrap
->(async () => {});
-const seedGuardianTokenFromSiblingEnvMock = mock<
-  typeof guardianToken.seedGuardianTokenFromSiblingEnv
->(() => false);
-
-mock.module("../lib/guardian-token.js", () => ({
-  ...realGuardianToken,
-  leaseGuardianToken: leaseGuardianTokenMock,
-  resetGuardianBootstrap: resetGuardianBootstrapMock,
-  seedGuardianTokenFromSiblingEnv: seedGuardianTokenFromSiblingEnvMock,
+mock.module("../lib/local-runtime-releases.js", () => ({
+  ...realLocalRuntimeReleases,
+  fetchLatestReleaseTag: fetchLatestReleaseTagMock,
+  installLocalRuntime: installLocalRuntimeMock,
+  switchLocalRuntime: switchLocalRuntimeMock,
+  prunableLocalRuntimes: prunableLocalRuntimesMock,
+  pruneLocalRuntimes: pruneLocalRuntimesMock,
 }));
 
-const generateLocalSigningKeyMock = mock<typeof local.generateLocalSigningKey>(
-  () => "generated-local-secret",
-);
-const ensureLocalRuntimeMock = mock<typeof local.ensureLocalRuntime>(
-  (resources, version) => ({
-    version,
-    installDir: join(resources.instanceDir, ".vellum", "runtime", version),
-  }),
-);
-const startLocalDaemonMock = mock<typeof local.startLocalDaemon>(
-  async () => {},
-);
-const startGatewayMock = mock<typeof local.startGateway>(
-  async () => "http://127.0.0.1:7830",
-);
-const stopLocalProcessesMock = mock<typeof local.stopLocalProcesses>(
-  async () => {},
-);
-const startCesMock = mock<typeof local.startCes>(async () => {});
-
-mock.module("../lib/local.js", () => ({
-  ...realLocal,
-  generateLocalSigningKey: generateLocalSigningKeyMock,
-  ensureLocalRuntime: ensureLocalRuntimeMock,
-  startLocalDaemon: startLocalDaemonMock,
-  startGateway: startGatewayMock,
-  stopLocalProcesses: stopLocalProcessesMock,
-  startCes: startCesMock,
-}));
-
-const loopbackSafeFetchMock = mock<typeof loopbackFetch.loopbackSafeFetch>(
-  async () =>
-    ({
-      ok: true,
-      json: async () => ({
-        version: "v0.8.11",
-        migrations: {
-          dbVersion: 12,
-          lastWorkspaceMigrationId: "011-test",
-        },
-      }),
-    }) as Response,
-);
+const loopbackSafeFetchMock = mock<typeof loopbackFetch.loopbackSafeFetch>();
 
 mock.module("../lib/loopback-fetch.js", () => ({
   ...realLoopbackFetch,
   loopbackSafeFetch: loopbackSafeFetchMock,
-}));
-
-const maybeStartNgrokTunnelMock = mock<typeof ngrok.maybeStartNgrokTunnel>(
-  async () => null,
-);
-
-mock.module("../lib/ngrok.js", () => ({
-  ...realNgrok,
-  maybeStartNgrokTunnel: maybeStartNgrokTunnelMock,
 }));
 
 const broadcastUpgradeEventMock = mock<
@@ -168,7 +100,7 @@ const broadcastUpgradeEventMock = mock<
 const commitWorkspaceViaGatewayMock = mock<
   typeof upgradeLifecycle.commitWorkspaceViaGateway
 >(async () => {});
-const waitForReadyMock = mock<typeof upgradeLifecycle.waitForReady>(
+const rollbackMigrationsMock = mock<typeof upgradeLifecycle.rollbackMigrations>(
   async () => true,
 );
 
@@ -176,11 +108,13 @@ mock.module("../lib/upgrade-lifecycle.js", () => ({
   ...realUpgradeLifecycle,
   broadcastUpgradeEvent: broadcastUpgradeEventMock,
   commitWorkspaceViaGateway: commitWorkspaceViaGatewayMock,
-  waitForReady: waitForReadyMock,
+  rollbackMigrations: rollbackMigrationsMock,
 }));
 
-const { targetVersionFromCli, upgrade } =
-  await import("../commands/upgrade.js");
+const { upgrade } = await import("../commands/upgrade.js");
+
+const LIVE_DIR = "/runtimes/1.0.0";
+const OLDER_DIR = "/runtimes/0.9.0";
 
 let tempDir: string;
 let originalArgv: string[];
@@ -204,22 +138,27 @@ function makeLocalEntry(): AssistantEntry {
       qdrantPort: 6333,
       cesPort: 7822,
       signingKey: "ab".repeat(32),
+      runtimeVersion: "v1.0.0",
+      runtimeInstallDir: LIVE_DIR,
+      previousRuntime: { version: "v0.9.0", installDir: OLDER_DIR },
     },
+    previousVersion: "v0.9.0",
     guardianBootstrapSecret: "existing-bootstrap-secret",
   };
+}
+
+function installDirFor(version: string): string {
+  return join(tempDir, ".vellum", "runtime", version.replace(/^v/, ""));
+}
+
+function logText(): string {
+  return consoleLogSpy.mock.calls.flat().join("\n");
 }
 
 beforeEach(() => {
   originalArgv = [...process.argv];
   tempDir = "";
-  process.argv = [
-    "bun",
-    "vellum",
-    "upgrade",
-    "local-assistant",
-    "--version",
-    cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-  ];
+  process.argv = ["bun", "vellum", "upgrade", "local-assistant"];
 
   consoleLogSpy = spyOn(console, "log").mockImplementation(() => {});
   consoleWarnSpy = spyOn(console, "warn").mockImplementation(() => {});
@@ -241,49 +180,33 @@ beforeEach(() => {
   createBackupMock.mockReset();
   createBackupMock.mockResolvedValue("/tmp/local-pre-upgrade.vbundle");
   pruneOldBackupsMock.mockReset();
-  pruneOldBackupsMock.mockReturnValue(undefined);
   restoreBackupMock.mockReset();
   restoreBackupMock.mockResolvedValue(true);
-  leaseGuardianTokenMock.mockReset();
-  leaseGuardianTokenMock.mockResolvedValue(makeGuardianToken({ isNew: true }));
-  resetGuardianBootstrapMock.mockReset();
-  resetGuardianBootstrapMock.mockResolvedValue(undefined);
-  seedGuardianTokenFromSiblingEnvMock.mockReset();
-  seedGuardianTokenFromSiblingEnvMock.mockReturnValue(false);
-  generateLocalSigningKeyMock.mockReset();
-  generateLocalSigningKeyMock.mockReturnValue("generated-local-secret");
-  ensureLocalRuntimeMock.mockReset();
-  ensureLocalRuntimeMock.mockImplementation((resources, version) => ({
+  fetchLatestReleaseTagMock.mockReset();
+  fetchLatestReleaseTagMock.mockResolvedValue("v1.1.0");
+  installLocalRuntimeMock.mockReset();
+  installLocalRuntimeMock.mockImplementation(async (_resources, version) => ({
     version,
-    installDir: join(resources.instanceDir, ".vellum", "runtime", version),
+    installDir: installDirFor(version),
   }));
-  startLocalDaemonMock.mockReset();
-  startLocalDaemonMock.mockResolvedValue(undefined);
-  startGatewayMock.mockReset();
-  startGatewayMock.mockResolvedValue("http://127.0.0.1:7830");
-  stopLocalProcessesMock.mockReset();
-  stopLocalProcessesMock.mockResolvedValue(undefined);
-  startCesMock.mockReset();
-  startCesMock.mockResolvedValue(undefined);
+  switchLocalRuntimeMock.mockReset();
+  switchLocalRuntimeMock.mockResolvedValue(true);
+  prunableLocalRuntimesMock.mockReset();
+  prunableLocalRuntimesMock.mockReturnValue([OLDER_DIR]);
+  pruneLocalRuntimesMock.mockReset();
+  pruneLocalRuntimesMock.mockReturnValue([OLDER_DIR]);
   loopbackSafeFetchMock.mockReset();
   loopbackSafeFetchMock.mockResolvedValue({
     ok: true,
     json: async () => ({
-      version: "v0.8.11",
-      migrations: {
-        dbVersion: 12,
-        lastWorkspaceMigrationId: "011-test",
-      },
+      version: "1.0.0",
+      migrations: { dbVersion: 12, lastWorkspaceMigrationId: "011-test" },
     }),
   } as Response);
-  maybeStartNgrokTunnelMock.mockReset();
-  maybeStartNgrokTunnelMock.mockResolvedValue(null);
   broadcastUpgradeEventMock.mockReset();
-  broadcastUpgradeEventMock.mockResolvedValue(undefined);
   commitWorkspaceViaGatewayMock.mockReset();
-  commitWorkspaceViaGatewayMock.mockResolvedValue(undefined);
-  waitForReadyMock.mockReset();
-  waitForReadyMock.mockResolvedValue(true);
+  rollbackMigrationsMock.mockReset();
+  rollbackMigrationsMock.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -300,168 +223,212 @@ afterEach(() => {
 afterAll(() => {
   mock.module("../lib/assistant-config", () => realAssistantConfig);
   mock.module("../lib/backup-ops.js", () => realBackupOps);
-  mock.module("../lib/guardian-token.js", () => realGuardianToken);
-  mock.module("../lib/local.js", () => realLocal);
+  mock.module(
+    "../lib/local-runtime-releases.js",
+    () => realLocalRuntimeReleases,
+  );
   mock.module("../lib/loopback-fetch.js", () => realLoopbackFetch);
-  mock.module("../lib/ngrok.js", () => realNgrok);
   mock.module("../lib/upgrade-lifecycle.js", () => realUpgradeLifecycle);
 });
 
 describe("vellum upgrade local", () => {
-  test("missing identity refuses without backup, installation, restart or repair", async () => {
+  test("missing identity refuses before installing, backing up or switching", async () => {
     const entry = findAssistantByNameMock("local-assistant")!;
     delete entry.resources!.signingKey;
+
     await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(installLocalRuntimeMock).not.toHaveBeenCalled();
     expect(createBackupMock).not.toHaveBeenCalled();
-    expect(ensureLocalRuntimeMock).not.toHaveBeenCalled();
-    expect(startLocalDaemonMock).not.toHaveBeenCalled();
-    expect(startGatewayMock).not.toHaveBeenCalled();
-    expect(generateLocalSigningKeyMock).not.toHaveBeenCalled();
-    expect(resetGuardianBootstrapMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).not.toHaveBeenCalled();
     expect(saveAssistantEntryMock).not.toHaveBeenCalled();
   });
 
-  test("uses explicit target versions as-is", async () => {
-    const resolveLatest = mock(async () => "v0.9.9");
-
-    await expect(
-      targetVersionFromCli(
-        "v0.8.12",
-        "0.10.0-local.20260622155324.21c18fa3b3",
-        resolveLatest,
-      ),
-    ).resolves.toBe("v0.8.12");
-    expect(resolveLatest).not.toHaveBeenCalled();
-  });
-
-  test("resolves explicit local build targets to the latest stable runtime", async () => {
-    const resolveLatest = mock(async () => "v0.9.9");
-
-    await expect(
-      targetVersionFromCli(
-        "0.10.0-local.20260622155324.21c18fa3b3",
-        "0.10.0",
-        resolveLatest,
-      ),
-    ).resolves.toBe("v0.9.9");
-    expect(resolveLatest).toHaveBeenCalledTimes(1);
-  });
-
-  test("defaults published CLI builds to the CLI version", async () => {
-    const resolveLatest = mock(async () => "v0.9.9");
-
-    await expect(
-      targetVersionFromCli(null, "0.10.0", resolveLatest),
-    ).resolves.toBe("v0.10.0");
-    expect(resolveLatest).not.toHaveBeenCalled();
-  });
-
-  test("defaults local CLI builds to the latest stable runtime", async () => {
-    const resolveLatest = mock(async () => "v0.9.9");
-
-    await expect(
-      targetVersionFromCli(
-        null,
-        "0.10.0-local.20260622155324.21c18fa3b3",
-        resolveLatest,
-      ),
-    ).resolves.toBe("v0.9.9");
-    expect(resolveLatest).toHaveBeenCalledTimes(1);
-  });
-
-  test("restarts local assistant processes and records upgrade lifecycle", async () => {
+  test("installs the latest release, switches to it and keeps only it and the version it replaced", async () => {
     await upgrade();
 
-    expect(loopbackSafeFetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:7830/healthz?include=migrations",
-      expect.any(Object),
+    const newDir = installDirFor("v1.1.0");
+    expect(fetchLatestReleaseTagMock).toHaveBeenCalledTimes(1);
+    expect(installLocalRuntimeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceDir: tempDir }),
+      "v1.1.0",
+      { force: false },
     );
     expect(createBackupMock).toHaveBeenCalledWith(
       "http://127.0.0.1:7830",
       "local-assistant",
-      expect.objectContaining({
-        prefix: "local-assistant-pre-upgrade",
-      }),
+      expect.objectContaining({ prefix: "local-assistant-pre-upgrade" }),
     );
-    expect(saveAssistantEntryMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        previousVersion: "v0.8.11",
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(1);
+    expect(switchLocalRuntimeMock).toHaveBeenCalledWith(
+      "local-assistant",
+      { version: "v1.1.0", installDir: newDir },
+      { version: "v1.0.0", installDir: LIVE_DIR },
+      {
+        previousVersion: "v1.0.0",
         previousDbMigrationVersion: 12,
         previousWorkspaceMigrationId: "011-test",
         preUpgradeBackupPath: "/tmp/local-pre-upgrade.vbundle",
-      }),
-    );
-    expect(stopLocalProcessesMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        instanceDir: tempDir,
-        runtimeVersion: cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-      }),
-    );
-    expect(ensureLocalRuntimeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ instanceDir: tempDir }),
-      cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-      { force: false },
-    );
-    expect(startLocalDaemonMock).toHaveBeenCalledWith(
-      false,
-      expect.objectContaining({
-        instanceDir: tempDir,
-        runtimeVersion: cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-      }),
-      { signingKey: "ab".repeat(32) },
-    );
-    expect(startGatewayMock).toHaveBeenCalledWith(
-      false,
-      expect.objectContaining({
-        instanceDir: tempDir,
-        runtimeVersion: cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-      }),
-      {
-        signingKey: "ab".repeat(32),
-        bootstrapSecret: "existing-bootstrap-secret",
       },
     );
-    expect(seedGuardianTokenFromSiblingEnvMock).toHaveBeenCalledWith(
-      "local-assistant",
+    expect(pruneLocalRuntimesMock).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceDir: tempDir }),
+      [newDir, LIVE_DIR],
     );
-    expect(resetGuardianBootstrapMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:7830",
-      "existing-bootstrap-secret",
-    );
-    expect(leaseGuardianTokenMock).toHaveBeenCalledWith(
+    expect(pruneOldBackupsMock).toHaveBeenCalledWith("local-assistant", 1);
+    expect(commitWorkspaceViaGatewayMock).toHaveBeenLastCalledWith(
       "http://127.0.0.1:7830",
       "local-assistant",
-      "existing-bootstrap-secret",
+      expect.stringContaining("[upgrade] Complete: v1.0.0 → v1.1.0"),
     );
-    expect(maybeStartNgrokTunnelMock).toHaveBeenCalledWith(
-      7830,
-      join(tempDir, ".vellum", "workspace"),
-      "local-assistant",
-    );
-    expect(waitForReadyMock).toHaveBeenCalledWith("http://127.0.0.1:7830");
-    expect(commitWorkspaceViaGatewayMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:7830",
-      "local-assistant",
-      expect.stringContaining("topology: local"),
-    );
-    expect(consoleLogSpy.mock.calls.flat().join("\n")).toContain("upgraded to");
+    expect(logText()).toContain("upgraded to v1.1.0");
   });
 
-  test("skips restart when the local assistant is already on the target version", async () => {
-    loopbackSafeFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        version: cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-      }),
-    } as Response);
+  test("normalizes an explicit --version to a release tag without looking up the latest", async () => {
+    process.argv.push("--version", "1.0.5");
 
     await upgrade();
 
-    expect(stopLocalProcessesMock).not.toHaveBeenCalled();
-    expect(ensureLocalRuntimeMock).not.toHaveBeenCalled();
-    expect(startLocalDaemonMock).not.toHaveBeenCalled();
-    expect(startGatewayMock).not.toHaveBeenCalled();
-    expect(consoleLogSpy.mock.calls.flat().join("\n")).toContain("Already on");
+    expect(fetchLatestReleaseTagMock).not.toHaveBeenCalled();
+    expect(installLocalRuntimeMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "v1.0.5",
+      { force: false },
+    );
+  });
+
+  test("does nothing when already on the latest release", async () => {
+    fetchLatestReleaseTagMock.mockResolvedValue("v1.0.0");
+
+    await upgrade();
+
+    expect(installLocalRuntimeMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).not.toHaveBeenCalled();
+    expect(logText()).toContain("Already on v1.0.0");
+  });
+
+  test("refuses an older release and points at rollback", async () => {
+    process.argv.push("--version", "v0.9.5");
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(installLocalRuntimeMock).not.toHaveBeenCalled();
+    expect(consoleErrorSpy.mock.calls.flat().join("\n")).toContain(
+      "vellum rollback",
+    );
+  });
+
+  test("--dry-run builds and checks the release but switches, backs up and deletes nothing", async () => {
+    process.argv.push("--dry-run");
+
+    await upgrade();
+
+    expect(installLocalRuntimeMock).toHaveBeenCalledTimes(1);
+    expect(createBackupMock).not.toHaveBeenCalled();
+    expect(broadcastUpgradeEventMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).not.toHaveBeenCalled();
+    expect(pruneLocalRuntimesMock).not.toHaveBeenCalled();
+    expect(saveAssistantEntryMock).not.toHaveBeenCalled();
+    expect(logText()).toContain(OLDER_DIR);
+  });
+
+  test("switches back and restores the backup when neither version becomes ready", async () => {
+    switchLocalRuntimeMock.mockResolvedValue(false);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(rollbackMigrationsMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:7830",
+      "local-assistant",
+      12,
+      "011-test",
+    );
+    // New version, back to the live one, then a restart after the restore
+    // so the reverted daemon's failed readiness latch clears.
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(3);
+    for (const call of switchLocalRuntimeMock.mock.calls.slice(1)) {
+      expect(call).toEqual([
+        "local-assistant",
+        { version: "v1.0.0", installDir: LIVE_DIR },
+        { version: "v0.9.0", installDir: OLDER_DIR },
+        expect.objectContaining({ previousVersion: "v0.9.0" }),
+      ]);
+    }
+    expect(restoreBackupMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchLocalRuntimeMock.mock.invocationCallOrder[2],
+    );
+    expect(restoreBackupMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:7830",
+      "local-assistant",
+      "/tmp/local-pre-upgrade.vbundle",
+      { kind: "local", instanceDir: tempDir },
+    );
+    expect(pruneLocalRuntimesMock).toHaveBeenCalledWith(expect.anything(), [
+      LIVE_DIR,
+      OLDER_DIR,
+    ]);
+    expect(pruneOldBackupsMock).not.toHaveBeenCalled();
+  });
+
+  test("a first upgrade from a git clone keeps the clone as the rollback target", async () => {
+    const entry = loadAllAssistantsMock()[0];
+    entry.resources!.runtimeInstallDir = undefined;
+    entry.resources!.previousRuntime = undefined;
+
+    await upgrade();
+
+    expect(switchLocalRuntimeMock).toHaveBeenCalledWith(
+      "local-assistant",
+      { version: "v1.1.0", installDir: installDirFor("v1.1.0") },
+      {
+        version: "v1.0.0",
+        installDir: join(import.meta.dir, "..", "..", ".."),
+      },
+      expect.anything(),
+    );
+  });
+
+  test("does not restore the backup when the previous version comes back up", async () => {
+    switchLocalRuntimeMock
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
+    expect(restoreBackupMock).not.toHaveBeenCalled();
+  });
+
+  test("restores the backup when the database changes could not be reverted", async () => {
+    rollbackMigrationsMock.mockResolvedValue(false);
+    switchLocalRuntimeMock
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(restoreBackupMock).toHaveBeenCalledTimes(1);
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(3);
+    expect(restoreBackupMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchLocalRuntimeMock.mock.invocationCallOrder[2],
+    );
+  });
+
+  test("skips the revert and the backup when there were no database changes to undo", async () => {
+    loopbackSafeFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: "1.0.0", migrations: {} }),
+    } as Response);
+    switchLocalRuntimeMock
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(rollbackMigrationsMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
+    expect(restoreBackupMock).not.toHaveBeenCalled();
   });
 });
 
@@ -487,14 +454,7 @@ describe("vellum upgrade assistant targeting", () => {
   }
 
   function argvFor(...positional: string[]): string[] {
-    return [
-      "bun",
-      "vellum",
-      "upgrade",
-      ...positional,
-      "--version",
-      cliPkg.version ? `v${cliPkg.version}` : "v0.8.12",
-    ];
+    return ["bun", "vellum", "upgrade", ...positional, "--version", "v1.1.0"];
   }
 
   test("resolves a unique display-name match to its assistant", async () => {
@@ -509,9 +469,7 @@ describe("vellum upgrade assistant targeting", () => {
 
     expect(lookupAssistantByIdentifierMock).toHaveBeenCalledWith("Quill");
     expect(exitSpy).not.toHaveBeenCalled();
-    expect(stopLocalProcessesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ instanceDir: quill.resources!.instanceDir }),
-    );
+    expect(switchLocalRuntimeMock.mock.calls[0]?.[0]).toBe("quill-uuid");
   });
 
   test("resolves a multi-word display-name argument, unsplit by --version", async () => {
@@ -528,18 +486,16 @@ describe("vellum upgrade assistant targeting", () => {
       "My Assistant",
     );
     expect(exitSpy).not.toHaveBeenCalled();
-    expect(stopLocalProcessesMock).toHaveBeenCalledWith(
+    expect(installLocalRuntimeMock).toHaveBeenCalledWith(
       expect.objectContaining({
         instanceDir: multiWord.resources!.instanceDir,
       }),
+      "v1.1.0",
+      { force: false },
     );
   });
 
   test("an exact assistant-ID argument resolves via the shared helper's found result", async () => {
-    // `lookupAssistantByIdentifier` owns ID-wins-over-name precedence
-    // (covered in assistant-config.test.ts); this only checks that
-    // `vellum upgrade` passes the raw argument through unmodified and acts
-    // on whatever entry the shared helper resolves.
     const target = makeQuillEntry({ assistantId: "quill-uuid" });
     process.argv = argvFor("quill-uuid");
     lookupAssistantByIdentifierMock.mockReturnValue({
@@ -551,9 +507,7 @@ describe("vellum upgrade assistant targeting", () => {
 
     expect(lookupAssistantByIdentifierMock).toHaveBeenCalledWith("quill-uuid");
     expect(exitSpy).not.toHaveBeenCalled();
-    expect(stopLocalProcessesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ instanceDir: target.resources!.instanceDir }),
-    );
+    expect(switchLocalRuntimeMock.mock.calls[0]?.[0]).toBe("quill-uuid");
   });
 
   test("an ambiguous display name fails and lists the matching IDs", async () => {
@@ -568,7 +522,7 @@ describe("vellum upgrade assistant targeting", () => {
 
     await expect(upgrade()).rejects.toThrow("process.exit(1)");
 
-    expect(stopLocalProcessesMock).not.toHaveBeenCalled();
+    expect(installLocalRuntimeMock).not.toHaveBeenCalled();
     const errText = consoleErrorSpy.mock.calls.flat().join("\n");
     expect(errText).toContain("Multiple assistants match 'Quill'");
     expect(errText).toContain("quill-uuid-1");

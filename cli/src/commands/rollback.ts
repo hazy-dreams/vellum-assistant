@@ -34,6 +34,12 @@ import {
   UPGRADE_PROGRESS,
   waitForReady,
 } from "../lib/upgrade-lifecycle.js";
+import {
+  switchLocalRuntime,
+  toReleaseTag,
+  type LocalRuntime,
+} from "../lib/local-runtime-releases.js";
+import { versionsEqual } from "../lib/version-compat.js";
 
 function parseArgs(): { name: string | null; version: string | null } {
   const args = process.argv.slice(3);
@@ -46,7 +52,7 @@ function parseArgs(): { name: string | null; version: string | null } {
       console.log("Usage: vellum rollback [<name>] [--version <version>]");
       console.log("");
       console.log(
-        "Roll back a Docker or managed assistant to a previous version.",
+        "Roll back a local, Docker or managed assistant to a previous version.",
       );
       console.log("");
       console.log("Arguments:");
@@ -56,12 +62,12 @@ function parseArgs(): { name: string | null; version: string | null } {
       console.log("");
       console.log("Options:");
       console.log(
-        "  --version <version>  Target version (optional for managed — omit to roll back to previous)",
+        "  --version <version>  Target version (optional; local installs keep only the previous version)",
       );
       console.log("");
       console.log("Examples:");
       console.log(
-        "  vellum rollback my-assistant                  # Roll back to previous version (Docker or managed)",
+        "  vellum rollback my-assistant                  # Roll back to the previous version",
       );
       console.log(
         "  vellum rollback my-assistant --version v1.2.3 # Roll back to a specific version",
@@ -228,9 +234,15 @@ export async function rollback(): Promise<void> {
     return;
   }
 
+  if (cloud === "local") {
+    await rollbackLocal(entry, version);
+    return;
+  }
+
   // ---------- Unsupported topologies ----------
   if (cloud !== "docker") {
-    const msg = "Rollback is only supported for Docker and managed assistants.";
+    const msg =
+      "Rollback is only supported for local, Docker and managed assistants.";
     console.error(msg);
     emitCliError("UNSUPPORTED_TOPOLOGY", msg);
     process.exit(1);
@@ -473,6 +485,164 @@ export async function rollback(): Promise<void> {
       entry.runtimeUrl,
       entry.assistantId,
       buildCompleteEvent(previousVersion, false),
+    );
+    emitCliError(categorizeUpgradeError(err), "Rollback failed", detail);
+    process.exit(1);
+  }
+}
+
+/**
+ * Switch a local assistant back to the runtime its last `vellum upgrade`
+ * replaced. Migrations are reverted first, while the newer daemon that holds
+ * their down steps is still running. The two runtimes then trade places, so
+ * running `vellum rollback` again returns to the newer version. The migration
+ * state from before the upgrade is kept through every swap, so each rollback
+ * reverts to it; on the older version that revert finds nothing to undo. If
+ * the older runtime does not become ready, the assistant switches back to the
+ * version it was on.
+ */
+async function rollbackLocal(
+  entry: AssistantEntry,
+  version: string | null,
+): Promise<void> {
+  const resources = entry.resources;
+  const target = resources?.previousRuntime;
+  if (!resources || !target?.installDir) {
+    const msg =
+      "No rollback state available. Run `vellum upgrade` first to create a rollback point.";
+    console.error(msg);
+    emitCliError("ROLLBACK_NO_STATE", msg);
+    process.exit(1);
+  }
+  const targetVersion = target.version ?? "the previous version";
+  if (
+    version &&
+    !(target.version && versionsEqual(toReleaseTag(version), target.version))
+  ) {
+    const msg = `Only the previous version (${targetVersion}) is kept for rollback. Use \`vellum upgrade --version ${version}\` to install another one.`;
+    console.error(msg);
+    emitCliError("VERSION_DIRECTION", msg);
+    process.exit(1);
+  }
+
+  const adminUrl = entry.localUrl ?? entry.runtimeUrl;
+  const live: LocalRuntime = {
+    version: resources.runtimeVersion,
+    installDir: resources.runtimeInstallDir,
+  };
+  const liveVersion = live.version ?? "unknown";
+
+  try {
+    await commitWorkspaceViaGateway(
+      adminUrl,
+      entry.assistantId,
+      buildUpgradeCommitMessage({
+        action: "rollback",
+        phase: "starting",
+        from: liveVersion,
+        to: targetVersion,
+        topology: "local",
+        assistantId: entry.assistantId,
+      }),
+    );
+    console.log(
+      `🔄 Rolling back local assistant '${entry.assistantId}' to ${targetVersion}...\n`,
+    );
+    await broadcastUpgradeEvent(
+      adminUrl,
+      entry.assistantId,
+      buildStartingEvent(targetVersion),
+    );
+
+    if (
+      entry.previousDbMigrationVersion !== undefined ||
+      entry.previousWorkspaceMigrationId !== undefined
+    ) {
+      console.log("🔄 Reverting database changes...");
+      await broadcastUpgradeEvent(
+        adminUrl,
+        entry.assistantId,
+        buildProgressEvent(UPGRADE_PROGRESS.REVERTING_MIGRATIONS),
+      );
+      const reverted = await rollbackMigrations(
+        adminUrl,
+        entry.assistantId,
+        entry.previousDbMigrationVersion,
+        entry.previousWorkspaceMigrationId,
+      );
+      if (!reverted) {
+        throw new Error(
+          `Reverting database changes failed, so the assistant stays on ${liveVersion}. Run \`vellum rollback\` again to retry.`,
+        );
+      }
+    }
+    await broadcastUpgradeEvent(
+      adminUrl,
+      entry.assistantId,
+      buildProgressEvent(UPGRADE_PROGRESS.SWITCHING),
+    );
+
+    const preUpgradeState = {
+      previousDbMigrationVersion: entry.previousDbMigrationVersion,
+      previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
+      preUpgradeBackupPath: entry.preUpgradeBackupPath,
+    };
+    const ready = await switchLocalRuntime(entry.assistantId, target, live, {
+      previousVersion: live.version,
+      ...preUpgradeState,
+    });
+
+    if (!ready) {
+      console.error(
+        `\n❌ ${targetVersion} did not become ready. Switching back to ${liveVersion}...`,
+      );
+      await switchLocalRuntime(entry.assistantId, live, target, {
+        previousVersion: entry.previousVersion,
+        ...preUpgradeState,
+      });
+      await broadcastUpgradeEvent(
+        adminUrl,
+        entry.assistantId,
+        buildCompleteEvent(liveVersion, false),
+      );
+      emitCliError(
+        "READINESS_TIMEOUT",
+        `Rollback to ${targetVersion} failed: it did not become ready, so the assistant was switched back to ${liveVersion}.`,
+      );
+      process.exit(1);
+    }
+
+    await broadcastUpgradeEvent(
+      adminUrl,
+      entry.assistantId,
+      buildCompleteEvent(targetVersion, true),
+    );
+    await commitWorkspaceViaGateway(
+      adminUrl,
+      entry.assistantId,
+      buildUpgradeCommitMessage({
+        action: "rollback",
+        phase: "complete",
+        from: liveVersion,
+        to: targetVersion,
+        topology: "local",
+        assistantId: entry.assistantId,
+        result: "success",
+      }),
+    );
+    console.log(
+      `\n✅ Local assistant '${entry.assistantId}' rolled back to ${targetVersion}. \`vellum rollback\` returns to ${liveVersion}.`,
+    );
+    console.log(
+      "\nTip: To also restore data from before the upgrade, use `vellum restore --from <backup-path>`.",
+    );
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error(`\n❌ Rollback failed: ${detail}`);
+    await broadcastUpgradeEvent(
+      adminUrl,
+      entry.assistantId,
+      buildCompleteEvent(targetVersion, false),
     );
     emitCliError(categorizeUpgradeError(err), "Rollback failed", detail);
     process.exit(1);

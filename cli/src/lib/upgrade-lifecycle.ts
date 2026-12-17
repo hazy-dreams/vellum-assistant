@@ -6,6 +6,7 @@ import { join } from "path";
 import type { AssistantEntry } from "./assistant-config.js";
 import { saveAssistantEntry } from "./assistant-config.js";
 import { createBackup, pruneOldBackups, restoreBackup } from "./backup-ops.js";
+import type { RestoreStagingTarget } from "./bundle-staging.js";
 import { emitCliError } from "./cli-error.js";
 import { getOrCreateHostDeviceId } from "./device-id.js";
 import {
@@ -564,9 +565,9 @@ export async function rollbackMigrations(
  * Recovery step for a reverted stack that reports terminally failed
  * migrations: import the backup (the failed-state migrations/import
  * exemption admits it, and the import replaces the DB wholesale), then
- * restart the containers — the failed readiness latch only clears on
- * restart — and re-check readiness. Shared by the upgrade failure branch
- * and performDockerRollback's auto-rollback.
+ * restart the services (the failed readiness latch only clears on
+ * restart) and re-check readiness. Shared by the Docker upgrade failure
+ * branch, performDockerRollback's auto-rollback and the local upgrade revert.
  */
 export async function attemptFailedStateRestore(opts: {
   runtimeUrl: string;
@@ -574,8 +575,9 @@ export async function attemptFailedStateRestore(opts: {
   backupPath: string;
   /** Label for log lines, e.g. "pre-upgrade" or "pre-rollback". */
   backupLabel: string;
-  res: Parameters<typeof stopContainers>[0];
-  containerOptions: Parameters<typeof startContainers>[0];
+  staging: RestoreStagingTarget;
+  /** Restart the reverted services. Resolves to whether they became ready. */
+  restart: () => Promise<boolean>;
 }): Promise<{ restored: boolean; ready: boolean }> {
   console.log(
     `📦 Reverted stack not ready — attempting ${opts.backupLabel} backup restore...`,
@@ -585,17 +587,26 @@ export async function attemptFailedStateRestore(opts: {
     opts.runtimeUrl,
     opts.assistantId,
     opts.backupPath,
-    { kind: "docker", assistantId: opts.assistantId },
+    opts.staging,
   );
   if (!restored) {
     return { restored: false, ready: false };
   }
-  console.log(
-    "   Backup imported — restarting containers to complete recovery...",
-  );
-  await stopContainers(opts.res);
-  await startContainers(opts.containerOptions, (msg) => console.log(msg));
-  return { restored: true, ready: await waitForReady(opts.runtimeUrl) };
+  console.log("   Backup imported. Restarting to complete recovery...");
+  return { restored: true, ready: await opts.restart() };
+}
+
+/** Restart Docker containers and wait for readiness, for {@link attemptFailedStateRestore}. */
+export function restartContainers(
+  runtimeUrl: string,
+  res: Parameters<typeof stopContainers>[0],
+  containerOptions: Parameters<typeof startContainers>[0],
+): () => Promise<boolean> {
+  return async () => {
+    await stopContainers(res);
+    await startContainers(containerOptions, (msg) => console.log(msg));
+    return waitForReady(runtimeUrl);
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -965,8 +976,8 @@ export async function performDockerRollback(
             assistantId: entry.assistantId,
             backupPath: preRollbackBackupPath,
             backupLabel: "pre-rollback",
-            res,
-            containerOptions: {
+            staging: { kind: "docker", assistantId: entry.assistantId },
+            restart: restartContainers(entry.runtimeUrl, res, {
               signingKey,
               bootstrapSecret,
               cesServiceToken,
@@ -977,7 +988,7 @@ export async function performDockerRollback(
               imageTags: currentImageRefs,
               instanceName,
               res,
-            },
+            }),
           });
           restoredViaFailedState = recovery.restored;
           if (recovery.restored) {
