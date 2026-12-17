@@ -1009,7 +1009,9 @@ async function upgradeLocal(
  * Undo a local upgrade whose new runtime never became ready: revert the
  * migrations it ran (the new daemon holds their down steps), restore the
  * previous runtime, and import the pre-upgrade backup if that runtime does
- * not come up either.
+ * not come up or the migrations could not be reverted. A new daemon that
+ * crashed cannot revert anything, so the backup is what puts the data back
+ * in the format the previous runtime reads.
  */
 async function revertFailedLocalUpgrade(
   entry: AssistantEntry,
@@ -1026,12 +1028,15 @@ async function revertFailedLocalUpgrade(
   console.log(
     `\n🔄 Switching back to ${live.version ?? "the previous version"}...`,
   );
-  await rollbackMigrations(
-    adminUrl,
-    entry.assistantId,
-    preMigrationState.dbVersion,
-    preMigrationState.lastWorkspaceMigrationId,
-  );
+  const reverted =
+    (preMigrationState.dbVersion === undefined &&
+      preMigrationState.lastWorkspaceMigrationId === undefined) ||
+    (await rollbackMigrations(
+      adminUrl,
+      entry.assistantId,
+      preMigrationState.dbVersion,
+      preMigrationState.lastWorkspaceMigrationId,
+    ));
   const switchBack = () =>
     switchLocalRuntime(
       entry.assistantId,
@@ -1044,7 +1049,8 @@ async function revertFailedLocalUpgrade(
         preUpgradeBackupPath: entry.preUpgradeBackupPath,
       },
     );
-  if ((await switchBack()) || !backupPath || !entry.resources) {
+  const ready = await switchBack();
+  if ((ready && reverted) || !backupPath || !entry.resources) {
     return;
   }
   const recovery = await attemptFailedStateRestore({

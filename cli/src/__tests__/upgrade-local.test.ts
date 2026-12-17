@@ -398,6 +398,38 @@ describe("vellum upgrade local", () => {
     expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
     expect(restoreBackupMock).not.toHaveBeenCalled();
   });
+
+  test("restores the backup when the database changes could not be reverted", async () => {
+    rollbackMigrationsMock.mockResolvedValue(false);
+    switchLocalRuntimeMock
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(restoreBackupMock).toHaveBeenCalledTimes(1);
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(3);
+    expect(restoreBackupMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchLocalRuntimeMock.mock.invocationCallOrder[2],
+    );
+  });
+
+  test("skips the revert and the backup when there were no database changes to undo", async () => {
+    loopbackSafeFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: "1.0.0", migrations: {} }),
+    } as Response);
+    switchLocalRuntimeMock
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(rollbackMigrationsMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
+    expect(restoreBackupMock).not.toHaveBeenCalled();
+  });
 });
 
 // `cli/AGENTS.md` § "Assistant targeting convention": exact assistant ID
