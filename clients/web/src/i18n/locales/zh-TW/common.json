@@ -561,7 +561,6 @@
     "addFiles": "新增檔案",
     "adminOnlyHint": "僅限管理員 - 在本機建立診斷封存檔並下載，而非提交意見回饋或通知 Slack。",
     "attachments": "附件",
-    "bugTip": "提示：在我們的 <discordLink>Discord 社群</discordLink> 發文可獲得更快的支援",
     "cancel": "取消",
     "category": "類別",
     "closeAria": "關閉",

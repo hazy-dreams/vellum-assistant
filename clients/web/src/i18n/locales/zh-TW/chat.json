@@ -615,7 +615,7 @@
     "hintAlmostDone": "即將完成…",
     "hintCleaning": "正在清理您的助理…",
     "hintWrapping": "正在收尾…",
-    "timeoutBody": "嘗試執行 Vellum Doctor 以診斷問題，或<communityLink>向社群尋求協助</communityLink>。",
+    "timeoutBody": "嘗試執行 Vellum Doctor 以診斷問題。",
     "timeoutTitle": "清理時間超出預期",
     "title": "正在清理您的助理…",
     "warningAria": "警告"

@@ -561,7 +561,6 @@
     "addFiles": "Add files",
     "adminOnlyHint": "Admin only - builds the diagnostics archive locally and downloads it instead of submitting feedback or notifying Slack.",
     "attachments": "Attachments",
-    "bugTip": "Tip: Get faster support by posting in our <discordLink>Discord community</discordLink>",
     "cancel": "Cancel",
     "category": "Category",
     "closeAria": "Close",

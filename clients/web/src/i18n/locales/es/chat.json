@@ -615,7 +615,7 @@
     "hintAlmostDone": "Casi listo…",
     "hintCleaning": "Limpiando tu asistente…",
     "hintWrapping": "Cerrando todo…",
-    "timeoutBody": "Prueba a ejecutar Vellum Doctor para diagnosticar el problema, o <communityLink>pregunta a la comunidad</communityLink> para pedir ayuda.",
+    "timeoutBody": "Prueba a ejecutar Vellum Doctor para diagnosticar el problema.",
     "timeoutTitle": "La limpieza está tardando más de lo esperado",
     "title": "Limpiando tu asistente…",
     "warningAria": "advertencia"

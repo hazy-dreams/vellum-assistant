@@ -559,7 +559,6 @@
     "addFiles": "Añadir archivos",
     "adminOnlyHint": "Solo para administradores: crea el archivo de diagnósticos en local y lo descarga en lugar de enviar comentarios o notificar a Slack.",
     "attachments": "Adjuntos",
-    "bugTip": "Consejo: obtén soporte más rápido publicando en nuestra <discordLink>comunidad de Discord</discordLink>",
     "cancel": "Cancelar",
     "category": "Categoría",
     "closeAria": "Cerrar",

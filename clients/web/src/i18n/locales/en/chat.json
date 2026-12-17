@@ -629,7 +629,7 @@
     "hintAlmostDone": "Almost done…",
     "hintCleaning": "Cleaning up your assistant…",
     "hintWrapping": "Wrapping things up…",
-    "timeoutBody": "Try running Vellum Doctor to diagnose the issue, or <communityLink>ask the community</communityLink> for help.",
+    "timeoutBody": "Try running Vellum Doctor to diagnose the issue.",
     "timeoutTitle": "Cleanup is taking longer than expected",
     "title": "Cleaning up your assistant…",
     "warningAria": "warning"
