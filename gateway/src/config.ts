@@ -112,6 +112,15 @@ function parsePositiveInteger(
   return parsed;
 }
 
+/**
+ * Interface the HTTP server listens on. Loopback unless GATEWAY_HOST says
+ * otherwise, so only this machine reaches the gateway; the container image
+ * sets 0.0.0.0 so its published port works.
+ */
+export function getGatewayHost(): string {
+  return process.env.GATEWAY_HOST?.trim() || "127.0.0.1";
+}
+
 export function loadConfig(): GatewayConfig {
   const portRaw = process.env.GATEWAY_PORT || "7830";
   const port = Number(portRaw);

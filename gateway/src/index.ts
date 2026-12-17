@@ -25,7 +25,7 @@ import { ConfigFileCache } from "./config-file-cache.js";
 import { ConfigFileWatcher } from "./config-file-watcher.js";
 import { FeatureFlagWatcher } from "./feature-flag-watcher.js";
 import { RemoteFeatureFlagSync } from "./remote-feature-flag-sync.js";
-import { loadConfig } from "./config.js";
+import { getGatewayHost, loadConfig } from "./config.js";
 import { CredentialCache } from "./credential-cache.js";
 import { credentialKey } from "./credential-key.js";
 import {
@@ -2012,6 +2012,7 @@ async function main() {
   }
 
   const server = Bun.serve({
+    hostname: getGatewayHost(),
     port: config.port,
     idleTimeout: 0,
     // Match the daemon's 512 MB limit (assistant/src/runtime/http-server.ts)
