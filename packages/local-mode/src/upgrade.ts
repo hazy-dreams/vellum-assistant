@@ -37,9 +37,9 @@ const RELEASE_VERSION_PATTERN = /^(?:latest|[vV]?\d[0-9A-Za-z.+-]*)$/;
  *
  * Defined once here and reused by both the host-bridge boundary guard
  * (`runUpgrade`, in the shared library backing the Electron host and the web
- * dev-server middleware) and the CLI's runtime-install sink
- * (`ensureLocalRuntime`), so the security boundary can never drift between the
- * two call sites.
+ * dev-server middleware) and the CLI's release-tag parser (`toReleaseTag`,
+ * which builds the download URL and install folder from the tag), so the
+ * security boundary can never drift between the two call sites.
  */
 export function isValidReleaseVersion(version: string): boolean {
   return RELEASE_VERSION_PATTERN.test(version) && !version.includes("..");

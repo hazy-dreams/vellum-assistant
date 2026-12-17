@@ -1,7 +1,5 @@
 import { resolveExistingLocalSigningKey } from "@vellumai/local-mode";
 import { spawnSync } from "child_process";
-import { writeFileSync } from "fs";
-import { join } from "path";
 
 import cliPkg from "../../package.json";
 
@@ -63,25 +61,20 @@ import {
 } from "../lib/upgrade-lifecycle.js";
 import {
   compareVersions,
-  parseVersion,
   stripVersionPrefix,
   versionsEqual,
 } from "../lib/version-compat.js";
 import { loopbackSafeFetch } from "../lib/loopback-fetch.js";
 import {
-  generateLocalSigningKey,
-  ensureLocalRuntime,
-  startCes,
-  startGateway,
-  startLocalDaemon,
-  stopLocalProcesses,
-} from "../lib/local.js";
-import { restoreTunnelEdgeAndAutoTunnel } from "../lib/tunnel-edge.js";
-import {
-  leaseGuardianToken,
-  resetGuardianBootstrap,
-  seedGuardianTokenFromSiblingEnv,
-} from "../lib/guardian-token.js";
+  fetchLatestReleaseTag,
+  getReleasesRepo,
+  installLocalRuntime,
+  prunableLocalRuntimes,
+  pruneLocalRuntimes,
+  switchLocalRuntime,
+  toReleaseTag,
+  type LocalRuntime,
+} from "../lib/local-runtime-releases.js";
 
 interface UpgradeArgs {
   name: string | null;
@@ -91,6 +84,7 @@ interface UpgradeArgs {
   finalize: boolean;
   noWait: boolean;
   force: boolean;
+  dryRun: boolean;
 }
 
 // Flags that consume the following argv token as a value, rather than a
@@ -107,6 +101,7 @@ function parseArgs(): UpgradeArgs {
   let finalize = false;
   let noWait = false;
   let force = false;
+  let dryRun = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -114,7 +109,18 @@ function parseArgs(): UpgradeArgs {
       console.log("Usage: vellum upgrade [<name>] [options]");
       console.log("");
       console.log("Upgrade an assistant to a newer version.");
-      console.log("To roll back to a previous version, use `vellum rollback`.");
+      console.log(
+        "Local assistants install releases of the GitHub repository in VELLUM_RELEASES_REPO",
+      );
+      console.log(
+        "(default hazy-dreams/vellum-assistant): the release source is downloaded and built",
+      );
+      console.log(
+        "under <instanceDir>/.vellum/runtime/<version>, checked, then switched to. Only the",
+      );
+      console.log(
+        "new version and the one it replaced are kept; `vellum rollback` returns to the latter.",
+      );
       console.log("");
       console.log("Arguments:");
       console.log(
@@ -123,10 +129,10 @@ function parseArgs(): UpgradeArgs {
       console.log("");
       console.log("Options:");
       console.log(
-        "  --version <version>  Target version to upgrade to (default: CLI version)",
+        "  --version <version>  Target release tag, e.g. v1.2.3 (default: local = latest release, others = CLI version)",
       );
       console.log(
-        "  --latest             Upgrade to the latest stable release, updating the CLI first if needed",
+        "  --latest             Docker/platform: upgrade to the latest stable release, updating the CLI first if needed",
       );
       console.log(
         "  --prepare            Run pre-upgrade steps only (backup, notify) without swapping versions",
@@ -140,13 +146,16 @@ function parseArgs(): UpgradeArgs {
       console.log(
         "  --force              Local/Docker assistants only: reinstall even when already on the target version",
       );
+      console.log(
+        "  --dry-run            Local assistants only: download, build and check the release without switching to it",
+      );
       console.log("");
       console.log("Examples:");
       console.log(
-        "  vellum upgrade                              # Upgrade the active assistant to the CLI's version",
+        "  vellum upgrade                              # Local: upgrade the active assistant to the latest release",
       );
       console.log(
-        "  vellum upgrade --latest                     # Upgrade CLI + assistant to the latest stable release",
+        "  vellum upgrade --dry-run                    # Local: build and check the latest release, switch nothing",
       );
       console.log(
         "  vellum upgrade my-assistant                  # Upgrade a specific assistant by name",
@@ -174,6 +183,8 @@ function parseArgs(): UpgradeArgs {
       noWait = true;
     } else if (arg === "--force") {
       force = true;
+    } else if (arg === "--dry-run") {
+      dryRun = true;
     } else if (!arg.startsWith("-")) {
       // Positional token, part of a possibly multi-word display name.
       // Collected up front via `parseAssistantTargetArg` above.
@@ -207,7 +218,7 @@ function parseArgs(): UpgradeArgs {
     process.exit(1);
   }
 
-  return { name, version, latest, prepare, finalize, noWait, force };
+  return { name, version, latest, prepare, finalize, noWait, force, dryRun };
 }
 
 /**
@@ -791,57 +802,8 @@ async function upgradeDocker(
   }
 }
 
-function isLocalBuildVersion(version: string): boolean {
-  const parsed = parseVersion(version);
-  return parsed?.pre?.split(".")[0] === "local";
-}
-
-export async function targetVersionFromCli(
-  version: string | null,
-  cliVersion = cliPkg.version,
-  resolveLatestStable: () => Promise<string> = resolveLatestStableTag,
-): Promise<string> {
-  const targetVersion = version ?? (cliVersion ? `v${cliVersion}` : "latest");
-  if (!isLocalBuildVersion(targetVersion)) return targetVersion;
-
-  const latestTag = await resolveLatestStable();
-  console.log(
-    `   Local build version ${targetVersion} is not published; using latest stable ${latestTag}.\n`,
-  );
-  return latestTag;
-}
-
 function localAdminUrl(entry: AssistantEntry): string {
   return entry.localUrl ?? entry.runtimeUrl;
-}
-
-async function ensureGuardianTokenAfterLocalUpgrade(
-  entry: AssistantEntry,
-  gatewayPort: number,
-  bootstrapSecret?: string,
-): Promise<void> {
-  if (seedGuardianTokenFromSiblingEnv(entry.assistantId)) {
-    console.log("   Seeded guardian token from sibling environment.");
-  }
-
-  const loopbackUrl = `http://127.0.0.1:${gatewayPort}`;
-  const maxAttempts = 3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      await resetGuardianBootstrap(loopbackUrl, bootstrapSecret);
-      await leaseGuardianToken(loopbackUrl, entry.assistantId, bootstrapSecret);
-      console.log("   Re-provisioned guardian token.");
-      return;
-    } catch (err) {
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 2000 * 2 ** (attempt - 1)));
-      } else {
-        console.warn(
-          `   Guardian token re-provision failed after ${maxAttempts} attempts: ${err}`,
-        );
-      }
-    }
-  }
 }
 
 async function fetchLocalUpgradeState(
@@ -882,56 +844,75 @@ async function upgradeLocal(
   entry: AssistantEntry,
   version: string | null,
   force: boolean,
+  dryRun: boolean,
 ): Promise<void> {
-  if (!entry.resources) {
+  const resources = entry.resources;
+  if (!resources) {
     const msg = `Local assistant '${entry.assistantId}' is missing resource configuration. Re-hatch to fix.`;
     console.error(msg);
     emitCliError("UNKNOWN", msg);
     process.exit(1);
   }
 
-  const signingKey = resolveExistingLocalSigningKey(entry.resources);
-  if (entry.resources.signingKey !== signingKey) {
-    entry.resources.signingKey = signingKey;
+  const signingKey = resolveExistingLocalSigningKey(resources);
+  if (!dryRun && resources.signingKey !== signingKey) {
+    resources.signingKey = signingKey;
     saveAssistantEntry(entry);
   }
 
-  const targetVersion = await targetVersionFromCli(version);
+  console.log(`🔍 Looking up releases of ${getReleasesRepo()}...`);
+  const targetVersion = version
+    ? toReleaseTag(version)
+    : await fetchLatestReleaseTag();
   const adminUrl = localAdminUrl(entry);
-  const { currentVersion, preMigrationState } = await fetchLocalUpgradeState(
-    entry,
-    adminUrl,
-  );
+  const { currentVersion: reportedVersion, preMigrationState } =
+    await fetchLocalUpgradeState(entry, adminUrl);
+  const currentVersion = resources.runtimeVersion ?? reportedVersion;
+  const live: LocalRuntime = {
+    version: currentVersion,
+    installDir: resources.runtimeInstallDir,
+  };
 
-  if (!currentVersion && targetVersion) {
-    console.warn(
-      "⚠️  Could not determine current version from health endpoint — skipping version-direction check.\n",
-    );
-  }
-  if (currentVersion && targetVersion) {
+  if (currentVersion) {
     const cmp = compareVersions(targetVersion, currentVersion);
     if (cmp !== null && cmp < 0) {
-      const msg = `Cannot upgrade to an older version (${targetVersion} < ${currentVersion}). Use \`vellum rollback --version ${targetVersion}\` instead.`;
+      const msg = `Cannot upgrade to an older version (${targetVersion} < ${currentVersion}). Use \`vellum rollback\` to return to the previous version.`;
       console.error(msg);
       emitCliError("VERSION_DIRECTION", msg);
       process.exit(1);
     }
-  }
-
-  if (currentVersion && versionsEqual(targetVersion, currentVersion)) {
-    if (!force) {
+    if (versionsEqual(targetVersion, currentVersion) && !force) {
       console.log(
         `✅ Already on ${targetVersion}. Nothing to do. Pass --force to reinstall.`,
       );
       return;
     }
-    console.log(`🔁 Reinstalling ${targetVersion} (--force)...\n`);
+  }
+
+  console.log(
+    `⬇️  Installing ${targetVersion} (the assistant keeps running)...`,
+  );
+  const install = await installLocalRuntime(resources, targetVersion, {
+    force,
+  });
+
+  if (dryRun) {
+    const prunable = prunableLocalRuntimes(resources, [
+      live.installDir,
+      install.installDir,
+    ]);
+    console.log(
+      `\n✅ Dry run: ${targetVersion} is built and checked at ${install.installDir}. Nothing was switched.`,
+    );
+    console.log(
+      `   A real upgrade keeps ${live.version ?? "the current version"} for \`vellum rollback\`${prunable.length ? ` and deletes ${prunable.join(", ")}` : ""}.`,
+    );
+    return;
   }
 
   console.log(
     `🔄 Upgrading local assistant '${entry.assistantId}' to ${targetVersion}...\n`,
   );
-
   await commitWorkspaceViaGateway(
     adminUrl,
     entry.assistantId,
@@ -944,15 +925,12 @@ async function upgradeLocal(
       assistantId: entry.assistantId,
     }),
   );
-
   console.log("📢 Notifying connected clients...");
   await broadcastUpgradeEvent(
     adminUrl,
     entry.assistantId,
     buildStartingEvent(targetVersion),
   );
-  await new Promise((r) => setTimeout(r, 500));
-
   await broadcastUpgradeEvent(
     adminUrl,
     entry.assistantId,
@@ -965,128 +943,47 @@ async function upgradeLocal(
   });
   if (backupPath) {
     console.log(`   Backup saved: ${backupPath}\n`);
-    pruneOldBackups(entry.assistantId, 3);
   } else {
     console.warn("⚠️  Pre-upgrade backup failed (continuing with upgrade)\n");
   }
 
-  let bootstrapSecret = entry.guardianBootstrapSecret;
-  let entryChanged = false;
-  if (!bootstrapSecret) {
-    bootstrapSecret = generateLocalSigningKey();
-    entry.guardianBootstrapSecret = bootstrapSecret;
-    entryChanged = true;
-  }
-
-  if (
-    entryChanged ||
-    backupPath ||
-    currentVersion ||
-    preMigrationState.dbVersion !== undefined ||
-    preMigrationState.lastWorkspaceMigrationId !== undefined
-  ) {
-    saveAssistantEntry({
-      ...entry,
-      previousVersion: currentVersion,
-      previousDbMigrationVersion: preMigrationState.dbVersion,
-      previousWorkspaceMigrationId: preMigrationState.lastWorkspaceMigrationId,
-      preUpgradeBackupPath: backupPath ?? undefined,
-    });
-  }
-
-  await broadcastUpgradeEvent(
-    adminUrl,
-    entry.assistantId,
-    buildProgressEvent(UPGRADE_PROGRESS.INSTALLING),
-  );
-
-  console.log(
-    "⬇️  Downloading local runtime packages (assistant, gateway, credential-executor)...",
-  );
-  const runtimeInstall = ensureLocalRuntime(entry.resources, targetVersion, {
-    force,
-  });
-  entry.resources = {
-    ...entry.resources,
-    runtimeVersion: runtimeInstall.version,
-    runtimeInstallDir: runtimeInstall.installDir,
-  };
-  saveAssistantEntry({
-    ...entry,
+  const ready = await switchLocalRuntime(entry.assistantId, install, live, {
     previousVersion: currentVersion,
     previousDbMigrationVersion: preMigrationState.dbVersion,
     previousWorkspaceMigrationId: preMigrationState.lastWorkspaceMigrationId,
     preUpgradeBackupPath: backupPath ?? undefined,
   });
-  console.log(`   Runtime installed: ${runtimeInstall.installDir}\n`);
 
-  console.log("🛑 Stopping local assistant processes...");
-  await stopLocalProcesses(entry.resources);
-  console.log("✅ Local assistant processes stopped\n");
-
-  console.log("🚀 Starting upgraded local assistant...");
-  const previousAppVersion = process.env.APP_VERSION;
-  process.env.APP_VERSION = stripVersionPrefix(targetVersion);
-  try {
-    // Bring CES, daemon, and gateway up in parallel, the way the Docker
-    // topology starts its sibling processes together. startCes always
-    // launches the CES sibling.
-    await Promise.all([
-      startCes(false, entry.resources),
-      startLocalDaemon(false, entry.resources, { signingKey }),
-      startGateway(false, entry.resources, { signingKey, bootstrapSecret }),
-    ]);
-  } finally {
-    if (previousAppVersion === undefined) {
-      delete process.env.APP_VERSION;
-    } else {
-      process.env.APP_VERSION = previousAppVersion;
-    }
-  }
-  await ensureGuardianTokenAfterLocalUpgrade(
-    entry,
-    entry.resources.gatewayPort,
-    bootstrapSecret,
-  );
-  console.log("✅ Local assistant processes started\n");
-
-  const workspaceDir = join(
-    entry.resources.instanceDir,
-    ".vellum",
-    "workspace",
-  );
-  const ngrokChild = await restoreTunnelEdgeAndAutoTunnel(
-    entry.assistantId,
-    entry.resources.gatewayPort,
-    workspaceDir,
-  );
-  if (ngrokChild?.pid) {
-    writeFileSync(
-      join(entry.resources.instanceDir, ".vellum", "ngrok.pid"),
-      String(ngrokChild.pid),
-    );
-  }
-
-  console.log("Waiting for assistant to become ready...");
-  const ready = await waitForReady(adminUrl);
   if (!ready) {
+    await revertFailedLocalUpgrade(entry, live, preMigrationState, backupPath);
+    pruneLocalRuntimes(resources, [
+      live.installDir,
+      resources.previousRuntime?.installDir,
+    ]);
     await broadcastUpgradeEvent(
       adminUrl,
       entry.assistantId,
       buildCompleteEvent(currentVersion ?? "unknown", false),
     );
-    const msg = `Upgrade to ${targetVersion} failed: local assistant did not become ready.`;
+    const msg = `Upgrade to ${targetVersion} failed: the assistant did not become ready, so it was switched back to ${currentVersion ?? "the previous version"}.`;
     console.error(`\n❌ ${msg}`);
     emitCliError("READINESS_TIMEOUT", msg);
     process.exit(1);
   }
+
+  for (const dir of pruneLocalRuntimes(resources, [
+    install.installDir,
+    live.installDir,
+  ])) {
+    console.log(`   Deleted old version ${dir}`);
+  }
+  pruneOldBackups(entry.assistantId, 1);
 
   await broadcastUpgradeEvent(
     adminUrl,
     entry.assistantId,
     buildCompleteEvent(targetVersion, true),
   );
-
   await commitWorkspaceViaGateway(
     adminUrl,
     entry.assistantId,
@@ -1102,7 +999,65 @@ async function upgradeLocal(
   );
 
   console.log(
-    `\n✅ Local assistant '${entry.assistantId}' upgraded to ${targetVersion}.`,
+    `\n✅ Local assistant '${entry.assistantId}' upgraded to ${targetVersion}. \`vellum rollback\` returns to ${currentVersion ?? "the previous version"}.`,
+  );
+}
+
+/**
+ * Undo a local upgrade whose new runtime never became ready: revert the
+ * migrations it ran (the new daemon holds their down steps), restore the
+ * previous runtime, and import the pre-upgrade backup if that runtime does
+ * not come up either.
+ */
+async function revertFailedLocalUpgrade(
+  entry: AssistantEntry,
+  live: LocalRuntime,
+  preMigrationState: { dbVersion?: number; lastWorkspaceMigrationId?: string },
+  backupPath: string | null,
+): Promise<void> {
+  const adminUrl = localAdminUrl(entry);
+  await broadcastUpgradeEvent(
+    adminUrl,
+    entry.assistantId,
+    buildProgressEvent(UPGRADE_PROGRESS.REVERTING),
+  );
+  console.log(
+    `\n🔄 Switching back to ${live.version ?? "the previous version"}...`,
+  );
+  await rollbackMigrations(
+    adminUrl,
+    entry.assistantId,
+    preMigrationState.dbVersion,
+    preMigrationState.lastWorkspaceMigrationId,
+  );
+  const ready = await switchLocalRuntime(
+    entry.assistantId,
+    live,
+    entry.resources?.previousRuntime,
+    {
+      previousVersion: entry.previousVersion,
+      previousDbMigrationVersion: entry.previousDbMigrationVersion,
+      previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
+      preUpgradeBackupPath: entry.preUpgradeBackupPath,
+    },
+  );
+  if (ready || !backupPath || !entry.resources) {
+    return;
+  }
+  console.log("📦 Restoring data from the pre-upgrade backup...");
+  const restored = await restoreBackup(
+    adminUrl,
+    entry.assistantId,
+    backupPath,
+    {
+      kind: "local",
+      instanceDir: entry.resources.instanceDir,
+    },
+  );
+  console.log(
+    restored
+      ? "   ✅ Data restored"
+      : `   ⚠️  Data restore failed. The backup is at ${backupPath}`,
   );
 }
 
@@ -1565,7 +1520,7 @@ async function resolveLatestAndMaybeSelfUpdate(
 }
 
 export async function upgrade(): Promise<void> {
-  const { name, version, latest, prepare, finalize, noWait, force } =
+  const { name, version, latest, prepare, finalize, noWait, force, dryRun } =
     parseArgs();
   const entry = resolveTargetAssistant(name);
 
@@ -1584,14 +1539,17 @@ export async function upgrade(): Promise<void> {
   // as the explicit target for the rest of the upgrade flow.
   let effectiveVersion = version;
   const cloud = entry.cloud;
-  if (latest) {
-    effectiveVersion =
-      cloud === "local"
-        ? await resolveLatestStableTag()
-        : await resolveLatestAndMaybeSelfUpdate(name, {
-            noWait,
-            force,
-          });
+  if (dryRun && cloud !== "local") {
+    const msg = "--dry-run is only supported for local assistants.";
+    console.error(`Error: ${msg}`);
+    emitCliError("UNSUPPORTED_TOPOLOGY", msg);
+    process.exit(1);
+  }
+  if (latest && cloud !== "local") {
+    effectiveVersion = await resolveLatestAndMaybeSelfUpdate(name, {
+      noWait,
+      force,
+    });
   }
 
   try {
@@ -1601,7 +1559,7 @@ export async function upgrade(): Promise<void> {
     }
 
     if (cloud === "local") {
-      await upgradeLocal(entry, effectiveVersion, force);
+      await upgradeLocal(entry, effectiveVersion, force, dryRun);
       return;
     }
 

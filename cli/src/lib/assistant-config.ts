@@ -56,10 +56,14 @@ export type LocalInstanceResources = Omit<
   /** Persisted HMAC signing key (hex). Survives daemon/gateway restarts so
    *  client actor tokens remain valid across `wake` cycles. */
   signingKey?: string;
-  /** Version of the npm-backed local runtime this assistant should run. */
+  /** Release tag (e.g. `v1.2.3`) of the installed runtime this assistant runs. */
   runtimeVersion?: string;
-  /** Install directory containing the npm-backed local runtime packages. */
+  /** Directory holding that release's built source tree. Unset means the CLI's own source tree. */
   runtimeInstallDir?: string;
+  /** The runtime this assistant ran before its last upgrade or rollback, which
+   *  `vellum rollback` switches back to. An unset `installDir` means the CLI's
+   *  own source tree. */
+  previousRuntime?: { version?: string; installDir?: string };
   [key: string]: unknown;
 };
 

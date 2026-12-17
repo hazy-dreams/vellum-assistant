@@ -840,7 +840,7 @@
     {
       "id": "self-upgrade",
       "name": "self-upgrade",
-      "description": "Upgrade vellum to the latest version, restart the assistant, and restart the gateway",
+      "description": "Upgrade the assistant to the latest release with `vellum upgrade`, which switches to it and rolls back on failure",
       "metadata": {
         "emoji": "⬆️",
         "vellum": {

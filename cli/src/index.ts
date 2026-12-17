@@ -9,6 +9,7 @@ import {
 } from "@vellumai/local-mode";
 
 import { emitCliError } from "./lib/cli-error.js";
+import { delegateToLiveCli } from "./lib/live-cli.js";
 
 import cliPkg from "../package.json";
 import { backup } from "./commands/backup";
@@ -244,6 +245,8 @@ async function tryLaunchClient(): Promise<boolean> {
 }
 
 async function main() {
+  delegateToLiveCli(process.argv.slice(2));
+
   // Load $XDG_CONFIG_HOME/vellum/.env before any command runs so
   // provider API keys and other config are available to hatch, exec, etc.
   loadConfigDotenv();

@@ -32,6 +32,20 @@ vellum wake    # start the services
 vellum sleep   # stop them, keeping all data
 ```
 
+### Update to a new release
+
+```sh
+vellum upgrade --dry-run   # build and check the newest release, change nothing
+vellum upgrade             # switch to it
+vellum rollback            # go back to the version you had before
+```
+
+`vellum upgrade` downloads the newest release of this repository from its GitHub releases page and builds it in its own folder next to the running version, while the assistant keeps running. It then backs up your data, switches over, and checks that everything comes back up. If it doesn't, it switches back to the version you had. `--version v1.2.3` picks a specific release.
+
+Only two versions are kept: the one running and the one before it, which `vellum rollback` returns to. From the first upgrade on, the `vellum` command always runs from the live version, so the command and the assistant never disagree. Your clone stays as it is; `git pull` there no longer changes what runs.
+
+To update from a different fork, set `VELLUM_RELEASES_REPO=<owner>/<repo>` when you run `vellum upgrade`. If you change the code yourself, skip `vellum upgrade` and keep running from your clone (`vellum sleep`, `git pull` or your edits, `vellum wake`).
+
 ### Open the app
 
 Build the web app once, then open it in your browser:
