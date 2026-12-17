@@ -81,6 +81,7 @@ export function useChatUIState(): ChatUIState {
   const phase = useTurnStore.use.phase();
   const activeToolCallCount = useTurnStore.use.activeToolCallCount();
   const statusText = useTurnStore.use.statusText();
+  const compacting = useTurnStore.use.compacting();
 
   const assistantId = useResolvedAssistantsStore.use.activeAssistantId();
   const activeConversationId = useConversationStore.use.activeConversationId();
@@ -168,6 +169,7 @@ export function useChatUIState(): ChatUIState {
       hasStreamingAssistantMessage,
       hasStreamingAssistantThinking,
       hasLiveStepStack,
+      compacting,
       hasPendingSecret: !!pendingSecret,
       hasPendingConfirmation: !!pendingConfirmation,
       hasPendingQuestion: !!pendingQuestion,
@@ -182,6 +184,7 @@ export function useChatUIState(): ChatUIState {
       hasStreamingAssistantMessage,
       hasStreamingAssistantThinking,
       hasLiveStepStack,
+      compacting,
       pendingSecret,
       pendingConfirmation,
       pendingQuestion,

@@ -92,6 +92,9 @@ export interface ChatDebugThinkingConditions {
   activeToolCallCount: number;
   /** Daemon-provided activity label (e.g. "Processing bash results"). */
   statusText: string | null;
+  /** True while a context compaction runs; the row then shows regardless of
+   * the streaming-message and reasoning clauses. */
+  compacting: boolean;
   /** Pending-prompt gates from the UI context. */
   hasPendingSecret: boolean;
   hasPendingConfirmation: boolean;
@@ -585,6 +588,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
       restoredProcessing,
       activeToolCallCount: turnState.activeToolCallCount,
       statusText: turnState.statusText,
+      compacting: uiContext.compacting === true && isThinking(turnState.phase),
       hasPendingSecret: uiContext.hasPendingSecret,
       hasPendingConfirmation: uiContext.hasPendingConfirmation,
       hasPendingQuestion: uiContext.hasPendingQuestion,
@@ -621,6 +625,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
       failingConditions.push("hasUncompletedVisibleSurface");
     }
     if (
+      !conditions.compacting &&
       !(
         conditions.isThinking ||
         conditions.restoredProcessing ||
@@ -629,7 +634,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
     ) {
       failingConditions.push("streamingAssistantMessageActive");
     }
-    if (conditions.hasStreamingAssistantThinking) {
+    if (!conditions.compacting && conditions.hasStreamingAssistantThinking) {
       failingConditions.push("hasStreamingAssistantThinking");
     }
     if (conditions.activeToolCallCount > 0) {

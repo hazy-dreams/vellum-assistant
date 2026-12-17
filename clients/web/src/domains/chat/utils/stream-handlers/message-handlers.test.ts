@@ -177,6 +177,7 @@ describe("handleAssistantActivityState", () => {
     expect(ctx.lastActivityVersionRef.current.get("conv-1")).toBe(2);
     expect(ctx.turnActions.onActivityThinking).toHaveBeenCalledWith(undefined, {
       canStartFromIdle: false,
+      reason: "tool_result_received",
     });
     expect(ctx.startReconciliationLoop).not.toHaveBeenCalled();
   });
@@ -197,7 +198,7 @@ describe("handleAssistantActivityState", () => {
     );
     expect(ctx.turnActions.onActivityThinking).toHaveBeenCalledWith(
       "Processing bash results",
-      { canStartFromIdle: false },
+      { canStartFromIdle: false, reason: "tool_result_received" },
     );
   });
 
@@ -219,7 +220,7 @@ describe("handleAssistantActivityState", () => {
       );
       expect(ctx.turnActions.onActivityThinking).toHaveBeenCalledWith(
         "Summarizing conversation",
-        { canStartFromIdle: true },
+        { canStartFromIdle: true, reason: "context_compacting" },
       );
 
       handleAssistantActivityState(
@@ -235,7 +236,7 @@ describe("handleAssistantActivityState", () => {
       );
       expect(ctx.turnActions.onActivityThinking).toHaveBeenLastCalledWith(
         undefined,
-        { canStartFromIdle: false },
+        { canStartFromIdle: false, reason: "context_compacting" },
       );
     } finally {
       useConversationStore.getState().setActiveConversationId(null);

@@ -18,7 +18,10 @@
 
 import { create } from "zustand";
 
-import type { ToolActivityMetadata } from "@vellumai/assistant-api";
+import type {
+  AssistantActivityReason,
+  ToolActivityMetadata,
+} from "@vellumai/assistant-api";
 import { createSelectors } from "@/utils/create-selectors";
 
 // ---------------------------------------------------------------------------
@@ -65,6 +68,9 @@ export interface TurnState {
    *  "Processing bash results", "Compacting context"). Populated by
    *  `onActivityThinking` and cleared on terminal transitions. */
   statusText: string | null;
+  /** True while the daemon's latest activity state reports a context
+   *  compaction in progress. Set with `statusText` and cleared with it. */
+  compacting: boolean;
   /**
    * Per-tool-call structured activity metadata (e.g. web_search,
    * web_fetch) received via `tool_result` events during the active turn.
@@ -84,6 +90,7 @@ export const INITIAL_TURN_STATE: TurnState = {
   interruptingTurnId: null,
   lastTerminalReason: null,
   statusText: null,
+  compacting: false,
   liveWebActivity: {},
 };
 
@@ -154,6 +161,8 @@ export interface ActivityStateThinking {
   statusText?: string;
   /** Mirrors `onActivityThinking`'s `canStartFromIdle` option. */
   canStartFromIdle?: boolean;
+  /** Mirrors `onActivityThinking`'s `reason` option. */
+  reason?: AssistantActivityReason;
 }
 
 export interface UISurfaceShow {
@@ -297,6 +306,9 @@ export interface TurnActions {
        *  the ACTIVE conversation — daemon-initiated work (e.g. summarize
        *  up to here) reports thinking without a client-initiated turn. */
       canStartFromIdle?: boolean;
+      /** Why the daemon reported activity; `context_compacting` marks a
+       *  compaction in progress. */
+      reason?: AssistantActivityReason;
     },
   ) => void;
   recoverFromAwaitingUserInput: () => void;
@@ -357,6 +369,7 @@ function cancelledTurnState(s: TurnState): Partial<TurnState> {
       activeToolCallCount: 0,
       lastTerminalReason: null,
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     };
   }
@@ -367,6 +380,7 @@ function cancelledTurnState(s: TurnState): Partial<TurnState> {
     activeToolCallCount: 0,
     lastTerminalReason: "cancelled",
     statusText: null,
+    compacting: false,
     liveWebActivity: {},
   };
 }
@@ -391,6 +405,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
         lastTerminalReason: null,
         activeToolCallCount: 0,
         statusText: null,
+        compacting: false,
       };
     }),
 
@@ -486,6 +501,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       set({
         phase: "thinking",
         statusText: statusText ?? null,
+        compacting: opts?.reason === "context_compacting",
         lastTerminalReason: null,
       });
       return;
@@ -493,7 +509,11 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
     if (s.phase === "awaiting_user_input") {
       return;
     }
-    set({ phase: "thinking", statusText: statusText ?? null });
+    set({
+      phase: "thinking",
+      statusText: statusText ?? null,
+      compacting: opts?.reason === "context_compacting",
+    });
   },
 
   /**
@@ -596,6 +616,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       activeToolCallCount: 0,
       lastTerminalReason: "complete",
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     });
   },
@@ -605,7 +626,12 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       return;
     }
     // Current assistant chunk is finalized; more chunks expected.
-    set({ phase: "thinking", activeToolCallCount: 0, statusText: null });
+    set({
+      phase: "thinking",
+      activeToolCallCount: 0,
+      statusText: null,
+      compacting: false,
+    });
   },
 
   // ----- Terminal / error states -----
@@ -622,6 +648,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       pendingQueuedCount: 0,
       lastTerminalReason: "error",
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     }),
 
@@ -633,6 +660,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       pendingQueuedCount: 0,
       lastTerminalReason: "session_error",
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     }),
 
@@ -644,6 +672,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       pendingQueuedCount: 0,
       lastTerminalReason: "timeout",
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     }),
 
@@ -667,6 +696,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
       activeToolCallCount: 0,
       lastTerminalReason: "complete",
       statusText: null,
+      compacting: false,
       liveWebActivity: {},
     });
   },
@@ -721,6 +751,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
         activeTurnId: null,
         lastTerminalReason: "complete",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       });
       return;
@@ -750,6 +781,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         lastTerminalReason: null,
         activeToolCallCount: 0,
         statusText: null,
+        compacting: false,
       };
     }
 
@@ -822,6 +854,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
           ...state,
           phase: "thinking",
           statusText: event.statusText ?? null,
+          compacting: event.reason === "context_compacting",
           lastTerminalReason: null,
         };
       }
@@ -832,6 +865,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         ...state,
         phase: "thinking",
         statusText: event.statusText ?? null,
+        compacting: event.reason === "context_compacting",
       };
 
     case "UI_SURFACE_SHOW":
@@ -902,6 +936,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
           activeTurnId: null,
           lastTerminalReason: "complete",
           statusText: null,
+          compacting: false,
           liveWebActivity: {},
         };
       }
@@ -917,6 +952,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
           activeToolCallCount: 0,
           lastTerminalReason: "complete",
           statusText: null,
+          compacting: false,
           liveWebActivity: {},
         };
       }
@@ -927,6 +963,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         activeToolCallCount: 0,
         lastTerminalReason: "complete",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       };
 
@@ -936,6 +973,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         phase: "thinking",
         activeToolCallCount: 0,
         statusText: null,
+        compacting: false,
       };
 
     case "GENERATION_CANCELLED":
@@ -950,6 +988,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         pendingQueuedCount: 0,
         lastTerminalReason: "error",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       };
 
@@ -962,6 +1001,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         pendingQueuedCount: 0,
         lastTerminalReason: "session_error",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       };
 
@@ -984,6 +1024,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
           activeToolCallCount: 0,
           lastTerminalReason: "complete",
           statusText: null,
+          compacting: false,
           liveWebActivity: {},
         };
       }
@@ -994,6 +1035,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         activeToolCallCount: 0,
         lastTerminalReason: "complete",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       };
     }
@@ -1007,6 +1049,7 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
         pendingQueuedCount: 0,
         lastTerminalReason: "timeout",
         statusText: null,
+        compacting: false,
         liveWebActivity: {},
       };
 

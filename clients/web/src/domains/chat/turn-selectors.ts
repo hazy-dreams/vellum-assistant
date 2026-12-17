@@ -28,6 +28,9 @@ export interface UIContext {
    * off the standalone thinking row for the rest of the turn. Always false
    * with the flag off. */
   hasLiveStepStack?: boolean;
+  /** True while the turn store reports a context compaction in progress
+   * (`TurnState.compacting`). */
+  compacting?: boolean;
   hasPendingSecret: boolean;
   hasPendingConfirmation: boolean;
   hasPendingQuestion: boolean;
@@ -105,6 +108,9 @@ export function shouldShowThinkingIndicator(
   const restoredProcessing =
     ctx.activeConversationIsProcessing === true &&
     ctx.hasPendingAssistantResponse === true;
+  // Neither the inline SingleActivity nor the step stack names a compaction,
+  // so the row keeps the "Compacting context" label in front while it runs.
+  const compacting = ctx.compacting === true && isThinking(phase);
 
   return (
     (isSending(phase) || restoredProcessing) &&
@@ -113,13 +119,14 @@ export function shouldShowThinkingIndicator(
     !ctx.hasPendingQuestion &&
     !ctx.hasPendingContactRequest &&
     !ctx.hasUncompletedVisibleSurface &&
-    (isThinking(phase) ||
-      restoredProcessing ||
-      !ctx.hasStreamingAssistantMessage) &&
-    // Inline SingleActivity owns the loading state once reasoning is present.
-    !ctx.hasStreamingAssistantThinking &&
-    // The step stack owns it once a step exists (send-user-message only).
-    !ctx.hasLiveStepStack &&
+    (compacting ||
+      ((isThinking(phase) ||
+        restoredProcessing ||
+        !ctx.hasStreamingAssistantMessage) &&
+        // Inline SingleActivity owns the loading state once reasoning is present.
+        !ctx.hasStreamingAssistantThinking &&
+        // The step stack owns it once a step exists (send-user-message only).
+        !ctx.hasLiveStepStack)) &&
     activeToolCallCount === 0
   );
 }
