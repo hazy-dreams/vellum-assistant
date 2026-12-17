@@ -368,14 +368,6 @@
   "dictationOverlayPage": {
     "stopRecording": "Stop recording"
   },
-  "discordNudgeBanner": {
-    "ariaLabel": "Join the Vellum Discord community",
-    "ctaLong": "Join Discord",
-    "ctaShort": "Join",
-    "subtitleLong": "Talk to the team - share feedback, request features, get answers faster",
-    "subtitleShort": "Share feedback, request features, get answers faster",
-    "title": "Join our community!"
-  },
   "discordSetupConnectStep": {
     "instructions": "Paste the bot token you copied from the Bot page.",
     "verificationNoticeTitle": "Ignore the \"Verify your App\" page",
@@ -461,38 +453,11 @@
     "title": "Share Connection Link",
     "tryAgain": "Try Again"
   },
-  "githubNudgeBanner": {
-    "ariaLabel": "Vellum is open source on GitHub",
-    "ctaAriaLabel": "Star Vellum on GitHub",
-    "ctaLabel": "Star us",
-    "subtitle": "Star us on GitHub or contribute",
-    "title": "Vellum is open source"
-  },
   "lazyBoundary": {
     "loadError": "This section couldn't load. Reload the page to try again."
   },
   "localNotification": {
     "goToConversation": "Go to Conversation"
-  },
-  "desktopAppBanner": {
-    "ariaLabelMacOS": "Download the macOS app",
-    "ariaLabelWindows": "Download the Windows app",
-    "ctaAriaLabelMacOS": "Download macOS app",
-    "ctaAriaLabelWindows": "Download Windows app",
-    "ctaLabel": "Download",
-    "subtitle": "Computer use · terminal access · native automation",
-    "titleMacOS": "Get the macOS app",
-    "titleWindows": "Get the Windows app"
-  },
-  "nativeAppBanner": {
-    "bannerAria": "Download the {appName} app",
-    "bannerAriaGeneric": "Download the Vellum mobile app",
-    "download": "Download",
-    "downloadAppAria": "Download {appName} app",
-    "downloadAppAriaGeneric": "Download Vellum mobile app",
-    "subtitle": "Push notifications · biometric login · haptics",
-    "title": "Get the {appName} app",
-    "titleGeneric": "Get the Vellum app"
   },
   "notFound": {
     "backToAssistant": "Back to your assistant",
@@ -500,9 +465,6 @@
     "body": "The page you're looking for doesn't exist or may have moved.",
     "goBack": "Go back",
     "title": "Page not found"
-  },
-  "nudgeChatBanner": {
-    "dismissAria": "Dismiss"
   },
   "onboardingBackButton": {
     "back": "Back"

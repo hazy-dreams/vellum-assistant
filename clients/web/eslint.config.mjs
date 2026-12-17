@@ -340,7 +340,6 @@ const designLibraryEnforcedPaths = [
   "src/components/icons/**/*.tsx",
   "src/components/ios-widget-previews/**/*.tsx",
   "src/components/local-file/**/*.tsx",
-  "src/components/nudges/**/*.tsx",
   "src/domains/activation/components/**/*.tsx",
   "src/domains/chat/components/local-file/preview/**/*.tsx",
   "src/domains/chat/components/tool-activity/**/*.tsx",

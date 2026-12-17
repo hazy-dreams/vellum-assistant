@@ -366,14 +366,6 @@
   "dictationOverlayPage": {
     "stopRecording": "Detener grabación"
   },
-  "discordNudgeBanner": {
-    "ariaLabel": "Únete a la comunidad de Discord de Vellum",
-    "ctaLong": "Unirse a Discord",
-    "ctaShort": "Unirse",
-    "subtitleLong": "Habla con el equipo: comparte comentarios, solicita funciones y obtén respuestas más rápido",
-    "subtitleShort": "Comparte comentarios, solicita funciones y obtén respuestas más rápido",
-    "title": "¡Únete a nuestra comunidad!"
-  },
   "discordSetupConnectStep": {
     "instructions": "Pega el token del bot que copiaste de la página Bot.",
     "verificationNoticeTitle": "Ignora la página \"Verify your App\"",
@@ -459,38 +451,11 @@
     "title": "Compartir enlace de conexión",
     "tryAgain": "Reintentar"
   },
-  "githubNudgeBanner": {
-    "ariaLabel": "Vellum es de código abierto en GitHub",
-    "ctaAriaLabel": "Dar una estrella a Vellum en GitHub",
-    "ctaLabel": "Danos una estrella",
-    "subtitle": "Danos una estrella en GitHub o contribuye",
-    "title": "Vellum es de código abierto"
-  },
   "lazyBoundary": {
     "loadError": "Esta sección no se pudo cargar. Recarga la página para intentarlo de nuevo."
   },
   "localNotification": {
     "goToConversation": "Ir a la conversación"
-  },
-  "desktopAppBanner": {
-    "ariaLabelMacOS": "Descargar la app de macOS",
-    "ariaLabelWindows": "Descargar la app de Windows",
-    "ctaAriaLabelMacOS": "Descargar la app de macOS",
-    "ctaAriaLabelWindows": "Descargar la app de Windows",
-    "ctaLabel": "Descargar",
-    "subtitle": "Uso del ordenador · acceso a terminal · automatización nativa",
-    "titleMacOS": "Consigue la app de macOS",
-    "titleWindows": "Consigue la app de Windows"
-  },
-  "nativeAppBanner": {
-    "bannerAria": "Descargar la app de {appName}",
-    "bannerAriaGeneric": "Descargar la app móvil de Vellum",
-    "download": "Descargar",
-    "downloadAppAria": "Descargar la app de {appName}",
-    "downloadAppAriaGeneric": "Descargar la app móvil de Vellum",
-    "subtitle": "Notificaciones push · inicio biométrico · háptica",
-    "title": "Obtén la app de {appName}",
-    "titleGeneric": "Obtén la app de Vellum"
   },
   "notFound": {
     "backToAssistant": "Volver a tu asistente",
@@ -498,9 +463,6 @@
     "body": "La página que buscas no existe o puede haberse movido.",
     "goBack": "Atrás",
     "title": "Página no encontrada"
-  },
-  "nudgeChatBanner": {
-    "dismissAria": "Descartar"
   },
   "onboardingBackButton": {
     "back": "Atrás"

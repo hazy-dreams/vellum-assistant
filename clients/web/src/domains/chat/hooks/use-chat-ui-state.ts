@@ -58,7 +58,6 @@ export interface ChatUIState {
    *  must OR those in separately. */
   isSendDisabledFromTurn: boolean;
   thinkingLabel: string | null;
-  liveAssistantMessageId: string | null;
   activeConversationIsProcessing: boolean;
   /** Resolved active assistant ID (from resolved-assistants-store). */
   assistantId: string | null;
@@ -208,7 +207,6 @@ export function useChatUIState(): ChatUIState {
     isAssistantBusy,
     isSendDisabledFromTurn,
     thinkingLabel: statusText,
-    liveAssistantMessageId,
     activeConversationIsProcessing,
     assistantId,
     activeConversationId,

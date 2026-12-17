@@ -14,7 +14,6 @@
  * - `useComposerSubmit` — submit logic, focus management
  * - `DiskPressureBannerSlot` — localStorage-backed dismiss/suppress
  * - `useRuleEditorBridge` — viewer-store → rule-editor bridge
- * - `useChatBannerSlots` — nudge/queued banner assembly
  */
 
 import {
@@ -57,7 +56,6 @@ import {
 } from "@/domains/chat/components/disk-pressure-banner-slot";
 import { ResourcePressureBannerSlot } from "@/domains/chat/components/resource-pressure-banner-slot";
 import { useRuleEditorBridge } from "@/domains/chat/hooks/use-rule-editor-bridge";
-import { useChatBannerSlots } from "@/domains/chat/hooks/use-chat-banner-slots";
 import { QuoteReplyBubble } from "@/domains/chat/components/quote-reply-bubble";
 import { TextSelectionPopover } from "@/domains/chat/components/text-selection-popover";
 import { useNativeQuoteReply } from "@/domains/chat/hooks/use-native-quote-reply";
@@ -97,6 +95,7 @@ import { ChatComposer } from "@/domains/chat/components/chat-composer/chat-compo
 import { ChatRuleEditorModal } from "@/domains/chat/components/chat-rule-editor-modal";
 import { ComposerNotices } from "@/domains/chat/components/composer-notices";
 import { OrphanedHistoryNotice } from "@/domains/chat/components/orphaned-history-notice";
+import { QueuedMessagesDrawer } from "@/domains/chat/components/queued-messages-drawer";
 import { ComposerSecretNotice } from "@/domains/chat/components/composer-secret-notice";
 import { ComposerConfigurationProvider } from "@/domains/chat/components/composer-configuration-provider";
 import { ContextWindowIndicator } from "@/domains/chat/components/context-window-indicator";
@@ -158,7 +157,6 @@ import { useAssistantLifecycleStore } from "@/assistant/lifecycle-store";
 
 import type { UseDiskPressureMonitorResult } from "@/assistant/use-disk-pressure-monitor";
 import type { UseResourcePressureMonitorResult } from "@/assistant/use-resource-pressure-monitor";
-import { useAppNudges } from "@/domains/chat/hooks/use-app-nudges";
 import {
   handleConfirmationSubmit,
   handleAllowAndCreateRule,
@@ -175,7 +173,6 @@ import {
   useOpenAppFromChat,
 } from "@/domains/chat/hooks/use-open-app-from-chat";
 import { useVoiceInput } from "@/domains/chat/hooks/use-voice-input";
-import { useConversationListQuery } from "@/hooks/conversation-queries";
 import { useAssistantAvatar } from "@/hooks/use-assistant-avatar";
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
@@ -354,7 +351,6 @@ export function ChatMainPanel({
     isAssistantBusy,
     isSendDisabledFromTurn,
     thinkingLabel,
-    liveAssistantMessageId,
     activeConversationIsProcessing,
     assistantId,
     activeConversationId,
@@ -449,9 +445,6 @@ export function ChatMainPanel({
   const openedDocumentState = useViewerStore.use.openedDocumentState();
   const openedAppState = useViewerStore.use.openedAppState();
   const isAppMinimized = useViewerStore.use.isAppMinimized();
-
-  // Conversation count (for nudges — TanStack Query deduped)
-  const { conversations } = useConversationListQuery(assistantId, true);
 
   // -------------------------------------------------------------------------
   // UI-scoped hooks
@@ -705,16 +698,6 @@ export function ChatMainPanel({
   useEffect(() => {
     cancelEditing();
   }, [activeConversationId, cancelEditing]);
-
-  // -------------------------------------------------------------------------
-  // Nudges + ghost text
-  // -------------------------------------------------------------------------
-  const nudges = useAppNudges(
-    messages,
-    conversations.length,
-    liveAssistantMessageId,
-    activeConversationId,
-  );
 
   // -------------------------------------------------------------------------
   // Transcript data (sanitise + build items)
@@ -1262,32 +1245,34 @@ export function ChatMainPanel({
   });
 
   // -------------------------------------------------------------------------
-  // Banner slots (nudge, queued)
+  // Queued messages drawer
   // -------------------------------------------------------------------------
-  const { mainBannerSlot, mainQueuedDrawerSlot } = useChatBannerSlots({
-    nudges,
-    queuedMessages,
-    onCancelQueuedMessage: handleCancelQueuedMessage,
-    onCancelAllQueued: handleCancelAllQueued,
-    onSteerMessage: handleSteerMessage,
-    onEditQueueTail: handleEditQueueTail,
-  });
+  const mainQueuedDrawerSlot = useMemo(
+    (): ReactNode => (
+      <QueuedMessagesDrawer
+        queuedMessages={queuedMessages}
+        onCancelMessage={handleCancelQueuedMessage}
+        onCancelAll={handleCancelAllQueued}
+        onSteer={handleSteerMessage}
+        onEditTail={handleEditQueueTail}
+      />
+    ),
+    [
+      queuedMessages,
+      handleCancelQueuedMessage,
+      handleCancelAllQueued,
+      handleSteerMessage,
+      handleEditQueueTail,
+    ],
+  );
 
   // A conversation whose branch parent was deleted renders its own messages
-  // and nothing before them. Composed into the banner slot rather than
-  // replacing it, and kept undefined when there is nothing to show, because
-  // `ChatBody` decides whether to render the banner container from whether
-  // this node exists.
-  const orphanedHistoryBanner =
+  // and nothing before them. Kept undefined when there is nothing to show,
+  // because `ChatBody` decides whether to render the banner container from
+  // whether this node exists.
+  const mainBannerWithNotices =
     activeConversation?.historyOrphaned === true ? (
       <OrphanedHistoryNotice />
-    ) : null;
-  const mainBannerWithNotices =
-    orphanedHistoryBanner || mainBannerSlot ? (
-      <>
-        {orphanedHistoryBanner}
-        {mainBannerSlot}
-      </>
     ) : undefined;
 
   // -------------------------------------------------------------------------
