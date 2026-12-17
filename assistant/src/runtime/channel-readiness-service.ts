@@ -1,4 +1,5 @@
 import { isInviteCodeRedemptionEnabled } from "@vellumai/gateway-client";
+import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 import { z } from "zod";
 
 import { resolveTwilioPhoneNumber } from "../calls/twilio-config.js";
@@ -640,6 +641,24 @@ const discordProbe: ChannelProbe = {
   },
 };
 
+// ── iMessage Probe ──────────────────────────────────────────────────────────
+
+const imessageProbe: ChannelProbe = {
+  channel: "imessage",
+  async runLocalChecks(): Promise<ReadinessCheckResult[]> {
+    return [
+      check(
+        "chat_pinned",
+        EnabledIMessageConfigSchema.safeParse(loadRawConfig().imessage).success,
+        "iMessage is enabled for a chat",
+        "iMessage is not enabled for a chat",
+      ),
+      await checkCredential("api_token", "linq", "api_token", "Linq API token"),
+      await checkSocketInboundDelivery("imessage"),
+    ];
+  },
+};
+
 // ── Service ─────────────────────────────────────────────────────────────────
 
 export class ChannelReadinessService {
@@ -847,5 +866,6 @@ export function createReadinessService(): ChannelReadinessService {
   service.registerProbe(whatsappProbe);
   service.registerProbe(slackProbe);
   service.registerProbe(discordProbe);
+  service.registerProbe(imessageProbe);
   return service;
 }
