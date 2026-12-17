@@ -118,6 +118,21 @@ export function stampLockfileIngressUrl(
 }
 
 /**
+ * The public URL the remote-web edge serves, when the workspace ingress config
+ * explicitly enables it with a saved URL; null otherwise.
+ */
+export function webIngressUrl(config: Record<string, unknown>): string | null {
+  const ingress = config.ingress as
+    | { enabled?: unknown; publicBaseUrl?: unknown }
+    | undefined;
+  return ingress?.enabled === true &&
+    typeof ingress.publicBaseUrl === "string" &&
+    ingress.publicBaseUrl.trim() !== ""
+    ? ingress.publicBaseUrl
+    : null;
+}
+
+/**
  * Persist a public ingress URL to the workspace config and enable ingress.
  * `provider`/`assistantId` also land under `ingress.lastTunnel` and
  * `ingress.assistantId`: workspace-only records the daemon reads to report

@@ -17,13 +17,17 @@ import * as assistantConfig from "../lib/assistant-config.js";
 import * as backupOps from "../lib/backup-ops.js";
 import * as localRuntimeReleases from "../lib/local-runtime-releases.js";
 import * as loopbackFetch from "../lib/loopback-fetch.js";
+import * as upgradeChecks from "../lib/upgrade-checks.js";
 import * as upgradeLifecycle from "../lib/upgrade-lifecycle.js";
+import * as sleepCommand from "../commands/sleep.js";
 
 const realAssistantConfig = { ...assistantConfig };
 const realBackupOps = { ...backupOps };
 const realLocalRuntimeReleases = { ...localRuntimeReleases };
 const realLoopbackFetch = { ...loopbackFetch };
 const realUpgradeLifecycle = { ...upgradeLifecycle };
+const realUpgradeChecks = { ...upgradeChecks };
+const realSleepCommand = { ...sleepCommand };
 
 const findAssistantByNameMock =
   mock<typeof assistantConfig.findAssistantByName>();
@@ -109,6 +113,28 @@ mock.module("../lib/upgrade-lifecycle.js", () => ({
   broadcastUpgradeEvent: broadcastUpgradeEventMock,
   commitWorkspaceViaGateway: commitWorkspaceViaGatewayMock,
   rollbackMigrations: rollbackMigrationsMock,
+}));
+
+const captureUpgradeBaselineMock = mock<
+  typeof upgradeChecks.captureUpgradeBaseline
+>(async () => ({ webOrigins: [], readyChannels: [] }));
+const findUpgradeRegressionsMock = mock<
+  typeof upgradeChecks.findUpgradeRegressions
+>(async () => []);
+
+mock.module("../lib/upgrade-checks.js", () => ({
+  ...realUpgradeChecks,
+  captureUpgradeBaseline: captureUpgradeBaselineMock,
+  findUpgradeRegressions: findUpgradeRegressionsMock,
+}));
+
+const runDrainPhaseMock = mock<typeof sleepCommand.runDrainPhase>(
+  async () => "drained",
+);
+
+mock.module("../commands/sleep.js", () => ({
+  ...realSleepCommand,
+  runDrainPhase: runDrainPhaseMock,
 }));
 
 const { upgrade } = await import("../commands/upgrade.js");
@@ -207,6 +233,15 @@ beforeEach(() => {
   commitWorkspaceViaGatewayMock.mockReset();
   rollbackMigrationsMock.mockReset();
   rollbackMigrationsMock.mockResolvedValue(true);
+  captureUpgradeBaselineMock.mockReset();
+  captureUpgradeBaselineMock.mockResolvedValue({
+    webOrigins: [],
+    readyChannels: [],
+  });
+  findUpgradeRegressionsMock.mockReset();
+  findUpgradeRegressionsMock.mockResolvedValue([]);
+  runDrainPhaseMock.mockReset();
+  runDrainPhaseMock.mockResolvedValue("drained");
 });
 
 afterEach(() => {
@@ -229,6 +264,8 @@ afterAll(() => {
   );
   mock.module("../lib/loopback-fetch.js", () => realLoopbackFetch);
   mock.module("../lib/upgrade-lifecycle.js", () => realUpgradeLifecycle);
+  mock.module("../lib/upgrade-checks.js", () => realUpgradeChecks);
+  mock.module("../commands/sleep.js", () => realSleepCommand);
 });
 
 describe("vellum upgrade local", () => {
@@ -330,6 +367,61 @@ describe("vellum upgrade local", () => {
     expect(pruneLocalRuntimesMock).not.toHaveBeenCalled();
     expect(saveAssistantEntryMock).not.toHaveBeenCalled();
     expect(logText()).toContain(OLDER_DIR);
+  });
+
+  test("waits for the assistant to go idle before the backup, and checks the new version after the switch", async () => {
+    const baseline = {
+      webOrigins: ["http://127.0.0.1:7840"],
+      readyChannels: ["imessage"],
+    };
+    captureUpgradeBaselineMock.mockResolvedValue(baseline);
+
+    await upgrade();
+
+    expect(runDrainPhaseMock).toHaveBeenCalledWith(
+      expect.objectContaining({ assistantId: "local-assistant" }),
+      expect.any(String),
+      10 * 60_000,
+    );
+    expect(captureUpgradeBaselineMock.mock.invocationCallOrder[0]).toBeLessThan(
+      switchLocalRuntimeMock.mock.invocationCallOrder[0],
+    );
+    expect(runDrainPhaseMock.mock.invocationCallOrder[0]).toBeLessThan(
+      createBackupMock.mock.invocationCallOrder[0],
+    );
+    expect(findUpgradeRegressionsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ assistantId: "local-assistant" }),
+      baseline,
+      join(installDirFor("v1.1.0"), "clients", "web", "dist"),
+    );
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("switches back when something that worked before stops working", async () => {
+    findUpgradeRegressionsMock.mockResolvedValue(["the imessage channel"]);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(2);
+    expect(switchLocalRuntimeMock.mock.calls[1]![1]).toEqual({
+      version: "v1.0.0",
+      installDir: LIVE_DIR,
+    });
+    expect(consoleErrorSpy.mock.calls.flat().join("\n")).toContain(
+      "the imessage channel stopped working",
+    );
+    expect(pruneOldBackupsMock).not.toHaveBeenCalled();
+  });
+
+  test("does not check features when the new version never became ready", async () => {
+    switchLocalRuntimeMock.mockResolvedValue(false);
+
+    await expect(upgrade()).rejects.toThrow("process.exit(1)");
+
+    expect(findUpgradeRegressionsMock).not.toHaveBeenCalled();
+    expect(consoleErrorSpy.mock.calls.flat().join("\n")).toContain(
+      "did not become ready",
+    );
   });
 
   test("switches back and restores the backup when neither version becomes ready", async () => {

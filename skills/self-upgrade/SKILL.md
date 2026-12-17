@@ -9,7 +9,7 @@ metadata:
     display-name: "Self Upgrade"
 ---
 
-You are upgrading the assistant you run on. `vellum upgrade` builds the new release next to the running one, backs up, switches, checks that the assistant comes back up and switches back on its own if it doesn't. Use the `bash` tool for each step and confirm it succeeds before the next one.
+You are upgrading the assistant you run on. `vellum upgrade` builds the new release next to the running one, waits for the assistant to finish what it is doing, backs up, switches, checks that the assistant, its web app and every channel that was ready come back, and switches back on its own if anything doesn't. Use the `bash` tool for each step and confirm it succeeds before the next one.
 
 ## Step 1: Check what would change
 
@@ -29,7 +29,7 @@ nohup vellum upgrade > "$LOG" 2>&1 &
 echo "$LOG"
 ```
 
-Tell the user the upgrade has started, that the assistant will be unavailable for a minute or two, and where the log is. Then end your turn.
+Tell the user the upgrade has started, that the assistant will be unavailable for a minute or two, and where the log is. Then end your turn: the upgrade waits for this reply to finish before it restarts anything.
 
 ## After the restart
 
