@@ -31,6 +31,9 @@ const WILDCARD_HOST = `*${ROOT_HOSTNAME}`;
 // self-hosted ingress (e.g. an ngrok wss:// URL) still can't be — those
 // connections need the planned proxy-through-main follow-up.
 //
+// https://api.github.com in connect-src: the runtime update banner and
+// Settings > Updates look up the latest release that `vellum upgrade` installs.
+//
 // https://storage.googleapis.com (+ wildcard) in connect-src: teleport streams
 // assistant `.vbundle` bytes directly to/from GCS via platform-issued signed
 // URLs (PUT on export-to-cloud, GET on import-to-local). Those requests leave
@@ -77,7 +80,7 @@ export const CSP_POLICY = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://${WILDCARD_HOST} https://js.stripe.com https://*.js.stripe.com`,
   "style-src 'self' 'unsafe-inline'",
-  `connect-src 'self' blob: data: https://${WILDCARD_HOST} wss://${WILDCARD_HOST} https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://api.elevenlabs.io https://api.deepgram.com https://storage.googleapis.com https://*.storage.googleapis.com https://api.stripe.com https://link.com https://*.link.com ws://localhost:* ws://127.0.0.1:*`,
+  `connect-src 'self' blob: data: https://${WILDCARD_HOST} wss://${WILDCARD_HOST} https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://api.elevenlabs.io https://api.deepgram.com https://storage.googleapis.com https://*.storage.googleapis.com https://api.stripe.com https://link.com https://*.link.com https://api.github.com ws://localhost:* ws://127.0.0.1:*`,
   "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://link.com https://*.link.com",
   "img-src 'self' https: data: blob:",
   // Hosted voice-preview samples: ElevenLabs premades live in the

@@ -1,33 +1,47 @@
-import type {
-  ReleaseChannelEnum,
-  ReleaseListItem,
-} from "@/generated/api/types.gen";
+import { queryOptions } from "@tanstack/react-query";
+
+import type { ReleaseChannelEnum } from "@/generated/api/types.gen";
 import { getLocalSetting, setLocalSetting } from "@/utils/local-settings";
 import { compareParsed, parseSemver } from "@/utils/semver";
 
 export const RUNTIME_RELEASES_REFETCH_INTERVAL_MS = 20 * 60 * 1000;
-export const LOCAL_RUNTIME_RELEASES_FETCH_LIMIT = 100;
+
+/**
+ * GitHub repository whose releases local assistants update to. `vellum
+ * upgrade` installs from the same repository by default
+ * (`cli/src/lib/local-runtime-releases.ts`).
+ */
+export const RUNTIME_RELEASES_REPO = "hazy-dreams/vellum-assistant";
 
 const DISMISSED_KEY_PREFIX = "vellum:runtimeUpgradeDismissed";
 const LEGACY_LOCAL_DISMISSED_KEY_PREFIX = "vellum:localRuntimeUpgradeDismissed";
 
-export function isLocalBuildVersion(
-  version: string | null | undefined,
-): boolean {
-  const parsed = version ? parseSemver(version) : null;
-  return parsed?.pre?.split(".")[0] === "local";
+/**
+ * Tag of the repository's latest release, the one `vellum upgrade` installs
+ * when given no version. Null when the repository has no release yet.
+ */
+export async function fetchLatestRuntimeReleaseTag(): Promise<string | null> {
+  const response = await fetch(
+    `https://api.github.com/repos/${RUNTIME_RELEASES_REPO}/releases/latest`,
+    { headers: { Accept: "application/vnd.github+json" } },
+  );
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Could not look up the latest release (HTTP ${response.status}).`,
+    );
+  }
+  const { tag_name: tag } = (await response.json()) as { tag_name?: unknown };
+  return typeof tag === "string" ? tag : null;
 }
 
-export function getLatestRuntimeRelease(
-  releases: ReleaseListItem[] | undefined,
-): ReleaseListItem | undefined {
-  const runtimeReleases =
-    releases?.filter((release) => !isLocalBuildVersion(release.version)) ?? [];
-  return (
-    runtimeReleases.find((release) => release.is_stable !== false) ??
-    runtimeReleases[0]
-  );
-}
+export const latestRuntimeReleaseQueryOptions = () =>
+  queryOptions({
+    queryKey: ["runtime-releases", RUNTIME_RELEASES_REPO, "latest"],
+    queryFn: fetchLatestRuntimeReleaseTag,
+  });
 
 export function isRuntimeUpgradeAvailable(
   currentVersion: string | null | undefined,

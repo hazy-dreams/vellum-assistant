@@ -113,6 +113,12 @@ describe("CSP_POLICY", () => {
     expect(connectSrc).not.toMatch(/\bhttps:\s/);
   });
 
+  test("connect-src allows the GitHub API for the runtime release lookup", () => {
+    expect(directiveValue("connect-src")!.split(/\s+/)).toContain(
+      "https://api.github.com",
+    );
+  });
+
   test("allows the Stripe.js hosts needed by the payment-method modal", () => {
     const scriptSrc = directiveValue("script-src")!;
     expect(scriptSrc).toContain("https://js.stripe.com");
