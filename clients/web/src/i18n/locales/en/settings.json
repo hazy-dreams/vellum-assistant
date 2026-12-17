@@ -494,33 +494,6 @@
     "tryAgain": "Try again",
     "viewPlans": "View plans"
   },
-  "communityPage": {
-    "communityHubDescription": "Showcases, guides, and projects shared by the community.",
-    "communityHubTitle": "Community Hub",
-    "discordBenefitAnswers": "Get answers faster from the community",
-    "discordBenefitFeedback": "Share feedback and request features",
-    "discordBenefitTeam": "Talk directly with the team",
-    "discordLabel": "Discord",
-    "discordSubtitle": "Talk to the team, share feedback, request features, and get answers faster.",
-    "discordTitle": "Join our community",
-    "followOnXDescription": "Product updates, releases, and behind-the-scenes.",
-    "followOnXTitle": "Follow on X",
-    "heroDescription": "Vellum is built in the open with a growing community of developers, designers, and tinkerers. Here's how to get involved.",
-    "heroTag": "Community",
-    "heroTitle": "Build with us, in the open.",
-    "joinDiscord": "Join Discord",
-    "moreFromVellum": "More from Vellum",
-    "openSourceBenefitContribute": "Contribute fixes and new features",
-    "openSourceBenefitIssues": "Open issues and report bugs",
-    "openSourceBenefitStar": "Star the repo to follow updates",
-    "openSourceLabel": "Open Source",
-    "openSourceSubtitle": "Read the source, star the repo, and contribute fixes and features on GitHub.",
-    "openSourceTitle": "Vellum is open source",
-    "starOnGitHub": "Star on GitHub",
-    "viewSource": "View source",
-    "youtubeChannelDescription": "Walkthroughs, tutorials, and product deep-dives.",
-    "youtubeChannelTitle": "YouTube channel"
-  },
   "completeState": {
     "assistantFallbackName": "your assistant",
     "returnTo": "Return to {assistantName}",
@@ -1208,17 +1181,6 @@
   },
   "modelProfileSelect": {
     "ariaLabel": "Model profile"
-  },
-  "nativeAppCard": {
-    "benefitBiometric": "Biometric login",
-    "benefitHaptics": "Native haptics",
-    "benefitHomeScreen": "Home screen access",
-    "benefitPush": "Push notifications",
-    "download": "Download",
-    "subtitle": "The Vellum {appName} app gives you a native experience.",
-    "subtitleGeneric": "The Vellum mobile app gives you a native experience.",
-    "title": "Get the {appName} App",
-    "titleGeneric": "Get the Vellum Mobile App"
   },
   "notificationsPage": {
     "description": "Manage how Vellum notifies you on this device.",
@@ -2472,7 +2434,6 @@
     "bookmarks": "Bookmarks",
     "usage": "Usage",
     "billingUsage": "Billing & Usage",
-    "community": "Community",
     "debug": "Debug",
     "developer": "Developer",
     "personality": "Personality",

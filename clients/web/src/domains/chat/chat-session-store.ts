@@ -10,8 +10,7 @@
  * All mutations go through store actions that call `set()`, producing new
  * collection instances. Reactive state (snapshot, optimisticSends, error,
  * isLoadingHistory, …) drives UI via `.use.*` selectors. Non-reactive state
- * (streamingMessageIds,
- * pendingLocalDeletions, …) is read via `getState()` in async callbacks and
+ * (pendingLocalDeletions, …) is read via `getState()` in async callbacks and
  * stream handlers — it never triggers re-renders directly but still uses
  * actions for consistency and correctness.
  *
@@ -99,7 +98,6 @@ export interface ChatSessionState {
   // These fields are read via getState() in async callbacks and stream
   // handlers — they are not subscribed to reactively (no .use.*()).
   dismissedSurfaceIds: Set<string>;
-  streamingMessageIds: Set<string>;
   pendingQueuedMessageIds: string[];
   requestIdToMessageId: Map<string, string>;
   pendingLocalDeletions: Set<string>;
@@ -212,9 +210,6 @@ export interface ChatSessionActions {
   addDismissedSurfaceId: (surfaceId: string) => void;
   addDismissedSurfaceIds: (surfaceIds: Iterable<string>) => void;
 
-  // --- Streaming message tracking ---
-  batchUpdateStreamingMessageIds: (toAdd: string[], toRemove: string[]) => void;
-
   // --- Queue management ---
   pushPendingQueuedMessageId: (messageId: string) => void;
   shiftPendingQueuedMessageId: () => string | undefined;
@@ -270,7 +265,6 @@ function initialState(): ChatSessionState {
     ephemeralMetaResults: [],
     compactionCircuitOpenUntil: null,
     dismissedSurfaceIds: new Set(),
-    streamingMessageIds: new Set(),
     pendingQueuedMessageIds: [],
     requestIdToMessageId: new Map(),
     pendingLocalDeletions: new Set(),
@@ -539,7 +533,6 @@ const useChatSessionStoreBase = create<ChatSessionStore>()((set, get) => ({
         assistantId,
         activeConversationId,
       ),
-      streamingMessageIds: new Set(),
       pendingQueuedMessageIds: [],
       requestIdToMessageId: new Map(),
       pendingLocalDeletions: new Set(),
@@ -598,19 +591,6 @@ const useChatSessionStoreBase = create<ChatSessionStore>()((set, get) => ({
         next.add(id);
       }
       return { dismissedSurfaceIds: next };
-    }),
-
-  // --- Streaming message tracking ---
-  batchUpdateStreamingMessageIds: (toAdd, toRemove) =>
-    set((s) => {
-      const next = new Set(s.streamingMessageIds);
-      for (const id of toAdd) {
-        next.add(id);
-      }
-      for (const id of toRemove) {
-        next.delete(id);
-      }
-      return { streamingMessageIds: next };
     }),
 
   // --- Queue management ---

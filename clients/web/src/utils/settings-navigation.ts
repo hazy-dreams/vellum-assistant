@@ -17,7 +17,6 @@ import {
   Cpu,
   KeyRound,
   Mic,
-  Users,
   Puzzle,
   ShieldCheck,
   Smile,
@@ -42,7 +41,6 @@ export const PANEL_IDS = [
   "privacy",
   "bookmarks",
   "billing",
-  "community",
   "assistant-status",
   "debug",
   "developer",
@@ -126,12 +124,6 @@ export const SETTINGS_SIDEBAR: SidebarItem[] = [
     label: "Usage",
     href: routes.settings.usage,
     icon: BarChart3,
-  },
-  {
-    id: "community",
-    label: "Community",
-    href: routes.settings.community,
-    icon: Users,
   },
   { id: "debug", label: "Debug", href: routes.settings.debug, icon: Bug },
   {

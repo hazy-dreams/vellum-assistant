@@ -90,8 +90,6 @@ export function SettingsLayout() {
           return billingGate === "full"
             ? t("sidebar.billingUsage", "Billing & Usage")
             : t("sidebar.usage", "Usage");
-        case "community":
-          return t("sidebar.community", "Community");
         case "debug":
           return t("sidebar.debug", "Debug");
         case "developer":
