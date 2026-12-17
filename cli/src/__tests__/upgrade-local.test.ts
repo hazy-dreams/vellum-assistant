@@ -397,6 +397,17 @@ describe("vellum upgrade local", () => {
     expect(switchLocalRuntimeMock).toHaveBeenCalledTimes(1);
   });
 
+  test("stops before the backup when the idle wait is cancelled", async () => {
+    runDrainPhaseMock.mockResolvedValue("cancelled");
+
+    await expect(upgrade()).rejects.toThrow();
+
+    expect(exitSpy.mock.calls[0]).toEqual([130]);
+    expect(createBackupMock).not.toHaveBeenCalled();
+    expect(commitWorkspaceViaGatewayMock).not.toHaveBeenCalled();
+    expect(switchLocalRuntimeMock).not.toHaveBeenCalled();
+  });
+
   test("switches back when something that worked before stops working", async () => {
     findUpgradeRegressionsMock.mockResolvedValue(["the imessage channel"]);
 

@@ -926,7 +926,15 @@ async function upgradeLocal(
     `🔄 Upgrading local assistant '${entry.assistantId}' to ${targetVersion}...\n`,
   );
   const baseline = await captureUpgradeBaseline(entry);
-  await runDrainPhase(entry, getDaemonPidPath(resources), IDLE_WAIT_MS);
+  const drain = await runDrainPhase(
+    entry,
+    getDaemonPidPath(resources),
+    IDLE_WAIT_MS,
+  );
+  if (drain === "cancelled") {
+    console.log("Upgrade cancelled. Nothing was switched.");
+    process.exit(130);
+  }
   await commitWorkspaceViaGateway(
     adminUrl,
     entry.assistantId,
