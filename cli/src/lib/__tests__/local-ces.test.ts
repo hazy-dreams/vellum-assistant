@@ -124,7 +124,15 @@ describe("startCes", () => {
     // src/main.ts` — never an adjacent `credential-executor` binary, which in
     // bun's own bin dir is an unrelated globally-installed package bin.
     expect(lastSpawnCall!.cmd[0]).toBe(process.execPath);
-    expect(lastSpawnCall!.cmd).toContain("src/main.ts");
+    expect(lastSpawnCall!.cmd.at(-1)).toEndWith(join("src", "main.ts"));
+
+    // `sleep` must recognize CES even under a bun whose path doesn't match
+    // the stop guard, such as the desktop app's bundled bun.
+    const appBunCommandLine = [
+      "/Applications/Vellum.app/Contents/Resources/bun",
+      ...lastSpawnCall!.cmd.slice(1),
+    ].join(" ");
+    expect(realProcess.isVellumCommandLine(appBunCommandLine)).toBe(true);
 
     // Verify env vars
     const env = lastSpawnCall!.options.env!;

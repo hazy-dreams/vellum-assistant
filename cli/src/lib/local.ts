@@ -1136,9 +1136,12 @@ export async function startCes(
   } else {
     // Source tree / bunx: run the CES entry point via bun.
     const cesDir = runtimeCesDir ?? resolveCesDir(resources);
-    const bunArgs = watch
-      ? ["--watch", "run", "src/main.ts"]
-      : ["run", "src/main.ts"];
+    // Run the entry point by full path: `sleep` only stops processes whose
+    // command line passes `isVellumCommandLine`, and a bare `src/main.ts`
+    // fails it whenever the bun path itself doesn't match (the desktop app's
+    // bundled bun), leaving an orphan CES that blocks the next wake.
+    const cesMain = join(cesDir, "src", "main.ts");
+    const bunArgs = watch ? ["--watch", "run", cesMain] : ["run", cesMain];
     const cesLogFd = openLogFile("hatch.log");
     ces = spawn(resolveBunExecutable(), bunArgs, {
       cwd: cesDir,
