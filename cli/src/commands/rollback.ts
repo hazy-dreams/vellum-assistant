@@ -495,9 +495,11 @@ export async function rollback(): Promise<void> {
  * Switch a local assistant back to the runtime its last `vellum upgrade`
  * replaced. Migrations are reverted first, while the newer daemon that holds
  * their down steps is still running. The two runtimes then trade places, so
- * running `vellum rollback` again returns to the newer version. If the older
- * runtime does not become ready, the assistant switches back to the version
- * it was on.
+ * running `vellum rollback` again returns to the newer version. The migration
+ * state from before the upgrade is kept through every swap, so each rollback
+ * reverts to it; on the older version that revert finds nothing to undo. If
+ * the older runtime does not become ready, the assistant switches back to the
+ * version it was on.
  */
 async function rollbackLocal(
   entry: AssistantEntry,
@@ -580,11 +582,14 @@ async function rollbackLocal(
       buildProgressEvent(UPGRADE_PROGRESS.SWITCHING),
     );
 
+    const preUpgradeState = {
+      previousDbMigrationVersion: entry.previousDbMigrationVersion,
+      previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
+      preUpgradeBackupPath: entry.preUpgradeBackupPath,
+    };
     const ready = await switchLocalRuntime(entry.assistantId, target, live, {
       previousVersion: live.version,
-      previousDbMigrationVersion: undefined,
-      previousWorkspaceMigrationId: undefined,
-      preUpgradeBackupPath: undefined,
+      ...preUpgradeState,
     });
 
     if (!ready) {
@@ -593,9 +598,7 @@ async function rollbackLocal(
       );
       await switchLocalRuntime(entry.assistantId, live, target, {
         previousVersion: entry.previousVersion,
-        previousDbMigrationVersion: entry.previousDbMigrationVersion,
-        previousWorkspaceMigrationId: entry.previousWorkspaceMigrationId,
-        preUpgradeBackupPath: entry.preUpgradeBackupPath,
+        ...preUpgradeState,
       });
       await broadcastUpgradeEvent(
         adminUrl,

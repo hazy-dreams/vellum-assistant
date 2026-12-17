@@ -151,12 +151,42 @@ describe("vellum rollback local", () => {
       LIVE,
       {
         previousVersion: "v1.1.0",
-        previousDbMigrationVersion: undefined,
-        previousWorkspaceMigrationId: undefined,
-        preUpgradeBackupPath: undefined,
+        previousDbMigrationVersion: 12,
+        previousWorkspaceMigrationId: "011-test",
+        preUpgradeBackupPath: "/tmp/local-pre-upgrade.vbundle",
       },
     );
     expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  test("reverts to the pre-upgrade migration state on every swap", async () => {
+    let entry = makeLocalEntry();
+    switchLocalRuntimeMock.mockImplementation(
+      async (_id, next, previous, state) => {
+        entry = {
+          ...entry,
+          ...state,
+          resources: {
+            ...entry.resources!,
+            runtimeVersion: next.version,
+            runtimeInstallDir: next.installDir,
+            previousRuntime: previous,
+          },
+        };
+        return true;
+      },
+    );
+
+    for (const _ of [1, 2, 3]) {
+      useEntry(entry);
+      await rollback();
+    }
+
+    expect(entry.resources?.runtimeInstallDir).toBe(PREVIOUS.installDir);
+    expect(rollbackMigrationsMock).toHaveBeenCalledTimes(3);
+    for (const call of rollbackMigrationsMock.mock.calls) {
+      expect(call.slice(2)).toEqual([12, "011-test"]);
+    }
   });
 
   test("accepts --version only for the kept previous version", async () => {
