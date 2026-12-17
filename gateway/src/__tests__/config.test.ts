@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, test, expect } from "bun:test";
 
 import { testWorkspaceDir } from "./test-preload.js";
-import { loadConfig } from "../config.js";
+import { getGatewayHost, loadConfig } from "../config.js";
 
 describe("config: hardcoded defaults", () => {
   test("returns expected hardcoded values", () => {
@@ -174,6 +174,29 @@ describe("config: hardcoded defaults", () => {
     } finally {
       if (saved !== undefined) process.env.GATEWAY_PORT = saved;
       else delete process.env.GATEWAY_PORT;
+    }
+  });
+});
+
+describe("config: getGatewayHost", () => {
+  test("defaults to loopback", () => {
+    const saved = process.env.GATEWAY_HOST;
+    delete process.env.GATEWAY_HOST;
+    try {
+      expect(getGatewayHost()).toBe("127.0.0.1");
+    } finally {
+      if (saved !== undefined) process.env.GATEWAY_HOST = saved;
+    }
+  });
+
+  test("is configurable via GATEWAY_HOST", () => {
+    const saved = process.env.GATEWAY_HOST;
+    process.env.GATEWAY_HOST = "0.0.0.0";
+    try {
+      expect(getGatewayHost()).toBe("0.0.0.0");
+    } finally {
+      if (saved !== undefined) process.env.GATEWAY_HOST = saved;
+      else delete process.env.GATEWAY_HOST;
     }
   });
 });

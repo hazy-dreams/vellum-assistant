@@ -81,5 +81,6 @@ WORKDIR /app/gateway
 EXPOSE 7830
 
 ENV GATEWAY_PORT=7830
+ENV GATEWAY_HOST=0.0.0.0
 
 CMD ["bun", "--smol", "run", "src/index.ts"]

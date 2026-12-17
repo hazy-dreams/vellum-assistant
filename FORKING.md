@@ -58,6 +58,18 @@ assistant --help
 
 These match what `vellum wake` gives the assistant's own services (`cli/src/lib/local.ts`). If you set `XDG_DATA_HOME`, use that instead of `~/.local/share`.
 
+### Use it from your phone or another computer
+
+The assistant only listens on the machine it runs on (`127.0.0.1`), so other devices, even on the same network, can't reach it directly. To use it elsewhere, open a tunnel and pair the device. With [Tailscale](https://tailscale.com) installed and signed in on both, plus nginx (`brew install nginx`):
+
+```sh
+vellum tunnel <name> --provider tailscale
+```
+
+Then open **Settings > General > Pair a device** in the web app and scan the code with your phone, or paste the link into the other computer. A Tailscale tunnel is reachable only from your own devices. `--provider cloudflare` or `--provider ngrok` gives the assistant a public address instead, which webhook integrations need.
+
+**On a server** (a VPS, say), it works the same way: hatch the assistant there, open the tunnel from the server and pair your devices. The tunnel connects from inside the server, so no port needs opening. If something on another machine has to reach the gateway directly, such as a load balancer that handles HTTPS, set `GATEWAY_HOST=0.0.0.0` wherever the services start, for example `GATEWAY_HOST=0.0.0.0 vellum wake` or an `Environment=GATEWAY_HOST=0.0.0.0` line in a systemd unit. The setting isn't saved, so set it every time. The gateway itself speaks plain HTTP, so firewall its port (7830 unless you chose another) to that one machine. Docker installs (`vellum hatch --remote docker`) already set it.
+
 ## 2. Choose a model
 
 Sign in to Claude Code on the same Mac with your Claude subscription, then pick Claude in **Settings → AI** in the web app. The details and limits are in [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md). To use ChatGPT instead, sign in to your ChatGPT subscription from the same settings page; the model list comes from OpenAI's live list.
