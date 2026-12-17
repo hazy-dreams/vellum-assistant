@@ -1001,5 +1001,8 @@
     "dragError": "无法拖动。请尝试从访达中拖动。",
     "showInFinder": "在访达中显示",
     "inputLabel": "输入监控"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "您的助手启动时间超出预期。请重试。"
   }
 }

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { extractErrorMessage } from "@/utils/api-errors";
 
 import type { GetAssistantResult } from "@/assistant/api";
@@ -159,7 +160,6 @@ export function buildInitializingTimeoutError(): {
 } {
   return {
     kind: "error",
-    message:
-      "Your assistant is taking longer than expected to start. Please try again.",
+    message: t("assistantLifecycle.initializingTimeout"),
   };
 }

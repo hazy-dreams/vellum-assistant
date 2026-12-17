@@ -1001,5 +1001,8 @@
     "dragError": "Drag unavailable. Try dragging from Finder.",
     "showInFinder": "Show in Finder",
     "inputLabel": "Input Monitoring"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "Your assistant is taking longer than expected to start. Please try again."
   }
 }

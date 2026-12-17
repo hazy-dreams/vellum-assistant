@@ -963,5 +963,8 @@
     "dragError": "No se puede arrastrar. Inténtalo desde Finder.",
     "showInFinder": "Mostrar en Finder",
     "inputLabel": "Monitorización de entrada"
+  },
+  "assistantLifecycle": {
+    "initializingTimeout": "Tu asistente está tardando más de lo esperado en iniciarse. Inténtalo de nuevo."
   }
 }
