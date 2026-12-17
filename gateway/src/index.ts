@@ -3167,6 +3167,7 @@ async function main() {
     ...createChannelSocketHealthRoutes({
       slack: () => slackSocketClient,
       discord: () => discordGatewayClient,
+      imessage: () => imessageChannel,
     }),
     ...trustRulesRoutes,
     ...createVelayRoutes(velayTunnelClient),

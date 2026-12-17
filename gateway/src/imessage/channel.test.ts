@@ -298,3 +298,62 @@ describe("catch-up cadence", () => {
     expect(delays).not.toContain(2_000);
   });
 });
+
+describe("connection health", () => {
+  async function started(messages: () => Response) {
+    LinqStateFile.at(
+      testSecurityDir,
+      LINE,
+      CHAT,
+      GUARDIAN,
+      Date.now(),
+    ).saveWatermark(new Date(Date.now() - 60_000).toISOString());
+    const h = fixture(undefined, messages);
+    await h.channel.start();
+    await settle();
+    return h.channel;
+  }
+  const unavailable = () => new Response(null, { status: 503 });
+
+  test("is not connected before it starts", () => {
+    expect(fixture().channel.getConnectionHealth()).toEqual({
+      connected: false,
+      lastLivenessAt: undefined,
+    });
+  });
+
+  test("is connected once a poll succeeds, with the relay down", async () => {
+    const health = (
+      await started(() => Response.json({ messages: [] }))
+    ).getConnectionHealth();
+
+    expect(health.connected).toBe(true);
+    expect(health.lastLivenessAt).toBeGreaterThan(0);
+  });
+
+  test("is not connected while polls fail and the relay is down", async () => {
+    const health = (await started(unavailable)).getConnectionHealth();
+
+    expect(health).toEqual({ connected: false, lastLivenessAt: undefined });
+  });
+
+  test("is connected through the relay while polls fail", async () => {
+    const proto = LinqRelayListener.prototype;
+    const real = Object.getOwnPropertyDescriptor(proto, "connected")!;
+    Object.defineProperty(proto, "connected", { get: () => true });
+    try {
+      const channel = await started(unavailable);
+
+      expect(channel.getConnectionHealth().connected).toBe(true);
+    } finally {
+      Object.defineProperty(proto, "connected", real);
+    }
+  });
+
+  test("is not connected once stopped", async () => {
+    const channel = await started(() => Response.json({ messages: [] }));
+    await channel.stop();
+
+    expect(channel.getConnectionHealth().connected).toBe(false);
+  });
+});

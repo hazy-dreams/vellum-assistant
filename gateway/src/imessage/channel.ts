@@ -20,6 +20,7 @@ import type { Logger } from "pino";
 
 import type { GatewayConfig } from "../config.js";
 import { createConversationTaskQueue } from "../channels/conversation-queue.js";
+import type { ChannelConnectionHealth } from "../channels/types.js";
 import { computeRetryDelayMs } from "../util/retryable-fetch.js";
 import { LinqApiError, LinqClient } from "./linq/client.js";
 import { createLinqIngress } from "./linq/ingress.js";
@@ -60,6 +61,8 @@ export class IMessageChannel {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private startupRetry: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private lastPolledAt: number | undefined;
+  private lastPollFailed = false;
 
   private isStopped(): boolean {
     return this.stopped || this.options.isCurrent?.() === false;
@@ -188,6 +191,22 @@ export class IMessageChannel {
     if (!this.pollTimer) this.schedulePoll(0);
   }
 
+  /**
+   * Whether inbound texts are reaching this assistant. Either path counts: the
+   * relay pushes them as they arrive, and polling fetches them within seconds
+   * when the relay is down. `lastLivenessAt` is the last successful poll.
+   */
+  getConnectionHealth(): ChannelConnectionHealth {
+    const polling = this.lastPolledAt !== undefined && !this.lastPollFailed;
+    return {
+      connected:
+        !this.isStopped() &&
+        this.poller !== null &&
+        (this.relay?.connected === true || polling),
+      lastLivenessAt: this.lastPolledAt,
+    };
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.startupRetry) clearTimeout(this.startupRetry);
@@ -261,7 +280,10 @@ export class IMessageChannel {
     let rateLimitedForMs: number | undefined;
     try {
       await poller.poll();
+      this.lastPolledAt = Date.now();
+      this.lastPollFailed = false;
     } catch (err) {
+      this.lastPollFailed = true;
       if (err instanceof LinqApiError && err.isAuthFailure) {
         this.options.log.error(
           "Linq refused the API token; stopping iMessage channel",
