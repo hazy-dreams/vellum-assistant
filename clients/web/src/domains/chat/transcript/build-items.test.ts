@@ -567,6 +567,23 @@ describe("buildTranscriptItems", () => {
     });
   });
 
+  test("ThinkingItem marks a compaction label", () => {
+    const items = buildTranscriptItems({
+      ...emptyInput(),
+      isThinking: true,
+      thinkingLabel: "Compacting context",
+      thinkingCompacting: true,
+    });
+
+    expect(items[0]).toEqual({
+      kind: "thinking",
+      key: "thinking",
+      active: true,
+      label: "Compacting context",
+      compacting: true,
+    });
+  });
+
   test("ThinkingItem omits label when thinkingLabel is null", () => {
     const items = buildTranscriptItems({
       ...emptyInput(),

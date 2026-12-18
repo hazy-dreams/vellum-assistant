@@ -348,10 +348,11 @@ export const TranscriptRow = memo(function TranscriptRow({
             the user's terms, and a second label under it reads as the
             assistant reporting on itself twice. "Working" still covers the gap
             before the first tool starts, which is the only stretch of a turn
-            the step stack cannot narrate.
+            the step stack cannot narrate. A compaction is the exception: the
+            step stack does not name it, so its label stays.
           */}
           <StreamingShimmerText>
-            {hideThinkingUi
+            {hideThinkingUi && !item.compacting
               ? t("transcriptRow.working")
               : (item.label ?? t("transcriptRow.thinking"))}
           </StreamingShimmerText>

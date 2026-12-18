@@ -61,6 +61,7 @@ function trailerRowCount(messages: DisplayMessage[]): number {
       showThinking: false,
       turnActive: false,
       thinkingLabel: null,
+      thinkingCompacting: false,
       showOnboardingChoice: false,
       creditsExhausted: false,
     }),

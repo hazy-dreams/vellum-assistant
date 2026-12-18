@@ -37,6 +37,8 @@ export interface UseTranscriptDataParams {
   turnActive: boolean;
   /** Status label for the thinking indicator (from `useChatUIState`). */
   thinkingLabel: string | null;
+  /** Whether `thinkingLabel` names a compaction in progress. */
+  thinkingCompacting: boolean;
   /** Whether the onboarding choice card should appear in the transcript. */
   showOnboardingChoice: boolean;
   /**
@@ -61,6 +63,7 @@ export function useTranscriptData({
   showThinking,
   turnActive,
   thinkingLabel,
+  thinkingCompacting,
   showOnboardingChoice,
   creditsExhausted,
 }: UseTranscriptDataParams): TranscriptData {
@@ -145,6 +148,7 @@ export function useTranscriptData({
         isThinking: showThinking,
         turnActive,
         thinkingLabel,
+        thinkingCompacting,
         ephemeralMetaResults,
         showOnboardingChoice,
         creditsExhausted,
@@ -161,6 +165,7 @@ export function useTranscriptData({
       showThinking,
       turnActive,
       thinkingLabel,
+      thinkingCompacting,
       ephemeralMetaResults,
       showOnboardingChoice,
     ],

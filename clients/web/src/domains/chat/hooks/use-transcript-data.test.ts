@@ -54,6 +54,7 @@ describe("useTranscriptData proactive credits upsell", () => {
           showThinking: false,
           turnActive: props.turnActive,
           thinkingLabel: null,
+          thinkingCompacting: false,
           showOnboardingChoice: false,
           creditsExhausted: true,
         }),

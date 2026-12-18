@@ -68,6 +68,6 @@ describe("compaction activity status", () => {
     const last = activity.at(-1);
     expect(last?.[0]).toBe("thinking");
     expect(last?.[1]).toBe("thinking_delta");
-    expect(last?.[2]?.statusText).toBe("Thinking");
+    expect(last?.[2]?.statusText).toBeUndefined();
   });
 });
