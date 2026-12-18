@@ -53,9 +53,6 @@
     "stopRunAria": "Detener la ejecución"
   },
   "activeChatView": {
-    "retryConfirm": "Reintentar",
-    "retryMessage": "Se descartará la última respuesta y se generará de nuevo. Esto no se puede deshacer.",
-    "retryTitle": "¿Reintentar esta respuesta?",
     "startingFirst": "Iniciando tu primera conversación…",
     "stillWorking": "Tu asistente sigue trabajando…",
     "summarizeConfirm": "Resumir",
@@ -1299,7 +1296,6 @@
     "playFailed": "No se pudo leer este mensaje.",
     "readAloud": "Leer en voz alta",
     "removeBookmark": "Quitar marcador",
-    "retry": "Reintentar",
     "stop": "Detener",
     "summarizeUpToHere": "Resumir hasta aquí"
   },
@@ -1930,7 +1926,6 @@
   },
   "useConversationSecondaryActions": {
     "assistantBusy": "Tu asistente está ocupado. Inténtalo de nuevo cuando termine de responder.",
-    "retryFailed": "No se pudo reintentar la respuesta",
     "summarizeFailed": "No se pudo resumir la conversación"
   },
   "useSendMessage": {

@@ -39,7 +39,6 @@ export interface LatestTurnRowProps {
   ) => void;
   onForkConversation?: (messageId: string) => void;
   onSummarizeUpToHere?: (messageId: string) => void;
-  onRetryLatestTurn?: () => void;
   onInspectMessage?: (messageId: string) => void;
   renderOnboardingChoice?: () => ReactNode;
   onOpenRuleEditor?: (context: {
@@ -89,7 +88,6 @@ export const LatestTurnRow = memo(function LatestTurnRow({
   onSurfaceAction,
   onForkConversation,
   onSummarizeUpToHere,
-  onRetryLatestTurn,
   onInspectMessage,
   renderOnboardingChoice,
   onOpenRuleEditor,
@@ -112,10 +110,8 @@ export const LatestTurnRow = memo(function LatestTurnRow({
   const phase = useTurnStore.use.phase();
   const isStreaming = isActivityLive(phase);
   // The last message-kind item of the cluster is the latest message
-  // (see `TranscriptRowProps.isLatestMessage`). Trailing non-message rows —
-  // the thinking slot, pending prompts — carry no trailer of their own, so
-  // Retry stays on the last assistant message while the turn is still
-  // streaming, not just after it settles.
+  // (see `TranscriptRowProps.isLatestMessage`). Trailing non-message rows,
+  // the thinking slot and pending prompts, carry no trailer of their own.
   return (
     <div className="flex flex-col" data-latest-turn="true">
       <TranscriptRow
@@ -126,7 +122,6 @@ export const LatestTurnRow = memo(function LatestTurnRow({
         onSurfaceAction={onSurfaceAction}
         onForkConversation={onForkConversation}
         onSummarizeUpToHere={onSummarizeUpToHere}
-        onRetryLatestTurn={onRetryLatestTurn}
         onInspectMessage={onInspectMessage}
         renderOnboardingChoice={renderOnboardingChoice}
         onOpenRuleEditor={onOpenRuleEditor}
@@ -151,7 +146,6 @@ export const LatestTurnRow = memo(function LatestTurnRow({
         onSurfaceAction={onSurfaceAction}
         onForkConversation={onForkConversation}
         onSummarizeUpToHere={onSummarizeUpToHere}
-        onRetryLatestTurn={onRetryLatestTurn}
         onInspectMessage={onInspectMessage}
         renderOnboardingChoice={renderOnboardingChoice}
         onOpenRuleEditor={onOpenRuleEditor}

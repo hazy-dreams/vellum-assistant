@@ -1,16 +1,4 @@
-import {
-  Bookmark,
-  Check,
-  Copy,
-  ExternalLink,
-  FileCode,
-  GitBranch,
-  ListCollapse,
-  Loader2,
-  RotateCcw,
-  Square,
-  Volume2,
-} from "lucide-react";
+import { Bookmark, Check, Copy, ExternalLink, FileCode, GitBranch, ListCollapse, Loader2, Square, Volume2 } from "lucide-react";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { Button } from "@vellumai/design-library/components/button";
@@ -45,10 +33,6 @@ export type MessageHoverActionsProps = {
   onSummarizeUpToHere?: () => void;
   /** Callback when "Inspect" is clicked. */
   onInspect?: () => void;
-  /** Callback when "Retry" is clicked. Only provided on the latest assistant
-   *  message while no turn is in flight — retry discards that response and
-   *  regenerates it. */
-  onRetry?: () => void;
   /**
    * Always-visible control after the timestamp: the quiet-turn "Worked for"
    * summary that opens the turn's steps.
@@ -156,7 +140,6 @@ export function MessageHoverActions({
   onFork,
   onSummarizeUpToHere,
   onInspect,
-  onRetry,
   workSummary,
 }: MessageHoverActionsProps) {
   const { t } = useTranslation("chat");
@@ -241,16 +224,6 @@ export function MessageHoverActions({
       )}
 
       <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity duration-200 ease-out group-hover/msg:opacity-100 group-hover/msg:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto group-data-[revealed=true]/msg:opacity-100 group-data-[revealed=true]/msg:pointer-events-auto motion-reduce:transition-none">
-        {onRetry && (
-          <Button
-            {...ACTION_BUTTON_PROPS}
-            onClick={onRetry}
-            title={t("messageHoverActions.retry")}
-            aria-label={t("messageHoverActions.retry")}
-            iconOnly={<RotateCcw />}
-          />
-        )}
-
         {canBookmark && conversationId && message.id && (
           <MessageBookmarkButton
             messageId={message.id}

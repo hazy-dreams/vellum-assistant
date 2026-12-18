@@ -53,7 +53,6 @@ import { useDraftPersistence } from "@/domains/chat/hooks/use-draft-persistence"
 import { useOnboardingOrchestrator } from "@/domains/chat/hooks/use-onboarding-orchestrator";
 
 import { useConversationSecondaryActions } from "@/domains/chat/hooks/use-conversation-secondary-actions";
-import { useAssistantCapability } from "@/hooks/use-assistant-capability";
 import { useSupportsResourcePressureStatus } from "@/lib/backwards-compat/use-supports-resource-pressure-status";
 import { useSupportsSummarizeUpToHere } from "@/lib/backwards-compat/use-supports-summarize-up-to-here";
 import { useCanUseInternalThreadActions } from "@/lib/auth/internal-thread-actions";
@@ -509,7 +508,6 @@ export function ActiveChatView() {
     handleForkConversation,
     handleForkConversationFromMenu,
     handleSummarizeUpToMessage,
-    handleRetryLatestTurn,
     handleOpenInNewWindow,
     handleInspectConversation,
     handleInspectMessage,
@@ -563,29 +561,6 @@ export function ActiveChatView() {
     setPendingSummarizeMessageId(null);
   }, []);
 
-  // "Retry" confirm dialog. Same shape as summarize: the hover action only
-  // opens the dialog; the POST fires from its confirm button — retry
-  // permanently discards the latest assistant response, so it always goes
-  // through an explicit confirmation. Capability-gated at the callback
-  // source: daemons without the retry endpoint get no `onRetryLatestTurn`,
-  // so the hover button never renders and the dialog is unreachable.
-  const supportsRetryTurn = useAssistantCapability("retryLastTurn");
-  const [retryConfirmOpen, setRetryConfirmOpen] = useState(false);
-  const [retryPending, setRetryPending] = useState(false);
-  const handleRetryLatestTurnRequested = useCallback(() => {
-    setRetryConfirmOpen(true);
-  }, []);
-  const handleConfirmRetry = useCallback(() => {
-    setRetryPending(true);
-    // Errors toast inside the handler; the dialog just closes.
-    void handleRetryLatestTurn().finally(() => {
-      setRetryPending(false);
-      setRetryConfirmOpen(false);
-    });
-  }, [handleRetryLatestTurn]);
-  const handleCancelRetry = useCallback(() => {
-    setRetryConfirmOpen(false);
-  }, []);
 
   // Manual "Refresh" menu item — re-fetch the latest history page through the
   // same TanStack Query invalidation the pull-to-refresh gesture uses, so the
@@ -659,9 +634,6 @@ export function ActiveChatView() {
       supportsSummarizeUpToHere && canUseInternalActions
         ? handleSummarizeUpToHere
         : undefined,
-    onRetryLatestTurn: supportsRetryTurn
-      ? handleRetryLatestTurnRequested
-      : undefined,
     handleInspectMessage: canUseInternalActions
       ? handleInspectMessage
       : undefined,
@@ -713,15 +685,6 @@ export function ActiveChatView() {
         isPending={summarizePending}
         onConfirm={handleConfirmSummarize}
         onCancel={handleCancelSummarize}
-      />
-      <ConfirmDialog
-        open={retryConfirmOpen}
-        title={t("activeChatView.retryTitle")}
-        message={t("activeChatView.retryMessage")}
-        confirmLabel={t("activeChatView.retryConfirm")}
-        isPending={retryPending}
-        onConfirm={handleConfirmRetry}
-        onCancel={handleCancelRetry}
       />
       <MobileChatOverlays />
       {/* Stable mount for the Add Credits checkout, so it outlives the
