@@ -210,9 +210,6 @@ describe("AgentLoop compaction summarizer input", () => {
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
-    // A blocking watermark plus `compactInPlace: false` keep the budget gate
-    // from firing, so only the overflow rejection drives compaction.
-    loop.compactionCircuit.lastPostCompactionEstimate = 0;
     const events: AgentEvent[] = [];
 
     // WHEN the provider overflow forces overflow recovery

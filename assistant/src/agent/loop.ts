@@ -134,8 +134,8 @@ const LONG_HISTORY_SAFETY_MARGIN_FLOOR = 0.15;
 
 /**
  * Minimum token regrowth, measured from the post-compaction watermark, before
- * the budget gate will compact again. A compaction pass that just ran already
- * proved how far the history can shrink; if the estimate has not climbed at
+ * the budget gate will compact again in the same turn. A compaction pass that
+ * just ran already proved how far the history can shrink; if the estimate has not climbed at
  * least this far past that watermark, another pass cannot free more than it
  * already did and would only thrash (the production failure mode: each pass
  * lands a hair under the trigger, one tick pushes it back over, repeat).
@@ -1627,9 +1627,13 @@ export class AgentLoop {
     // breaks out of the loop and the queued message resumes in a fresh `run()`),
     // so a `run()`-local resets implicitly at every turn start — no manual reset
     // point is needed, and suppression can never leak across turns the way an
-    // instance field would. (The regrowth watermark, by contrast, lives on the
-    // cross-turn `compactionCircuit` precisely because it must persist.)
+    // instance field would.
     let proactiveCompactionFutileThisTurn = false;
+    // Estimated input tokens right after this turn's latest productive pass,
+    // read by the regrowth guard. Turn-scoped like the latch above: once a turn
+    // ends, its rounds become compactable, so the watermark no longer bounds
+    // how far the history can shrink.
+    let lastPostCompactionEstimate: number | null = null;
     // A Claude run executes every tool round inside one SDK session, so it
     // pauses itself for the budget gate. Once a pause can't bring the history
     // back under the line, the next run is asked to wrap up instead.
@@ -1895,8 +1899,7 @@ export class AgentLoop {
               // more and would only thrash — skip it and let the provider call
               // proceed (overflow recovery remains the safety net). Overflow-
               // driven compaction always bypasses the guard.
-              const watermark =
-                this.compactionCircuit.lastPostCompactionEstimate;
+              const watermark = lastPostCompactionEstimate;
               const minRegrowth = minRegrowthTokens(maxInputTokens);
               const regrowthGuardSkip =
                 !overflowDriven &&
@@ -1967,8 +1970,7 @@ export class AgentLoop {
                   // Record the post-compaction estimate so the regrowth guard can
                   // tell, on a later gate crossing, whether the history has grown
                   // enough to be worth compacting again.
-                  this.compactionCircuit.lastPostCompactionEstimate =
-                    this.estimateTokens(history);
+                  lastPostCompactionEstimate = this.estimateTokens(history);
                 }
                 if (overflowDriven) {
                   // Carry the ladder's terminal state to the catch: if the

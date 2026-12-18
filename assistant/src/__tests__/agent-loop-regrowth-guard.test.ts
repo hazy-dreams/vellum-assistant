@@ -1,15 +1,15 @@
 /**
  * Regrowth hysteresis on the agent loop's budget gate.
  *
- * A proactive compaction pass that just ran records a post-compaction
- * watermark. On a later gate crossing the loop skips compaction when the
- * history has not regrown at least `minRegrowth` tokens past that watermark
- * (re-compacting would not free more — the production "compaction thrash"
- * failure mode). Overflow-driven compaction always bypasses the guard.
+ * A proactive compaction pass records a post-compaction watermark for the
+ * rest of its turn. On a later gate crossing in that turn the loop skips
+ * compaction when the history has not regrown at least `minRegrowth` tokens
+ * past that watermark, since re-compacting would not free more (the production
+ * "compaction thrash" failure mode). The next turn starts without a watermark.
+ * Overflow-driven compaction always bypasses the guard.
  *
- * These tests drive a single loop iteration with the gate pre-armed
- * (`compactInPlace`) and assert whether a `context_compacting` event fires,
- * by pre-seeding the loop's `compactionCircuit.lastPostCompactionEstimate`.
+ * These tests arm the gate at turn start (`compactInPlace`) and count
+ * `context_compacting` events.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -127,20 +127,17 @@ function countCompactions(events: AgentEvent[]): number {
   return events.filter((e) => e.type === "context_compacting").length;
 }
 
-async function runOnce(args: {
-  seedWatermark: number | null;
-  overflow?: boolean;
-}): Promise<AgentEvent[]> {
-  const provider = createMockProvider([textResponse("done")]);
-  const loop = new AgentLoop({
+function createLoop(provider: Provider): AgentLoop {
+  return new AgentLoop({
     provider,
     systemPrompt: "system",
     conversationId: CONVERSATION_ID,
     tools: [],
     toolExecutor: async () => ({ content: "ok", isError: false }),
   });
-  loop.compactionCircuit.lastPostCompactionEstimate = args.seedWatermark;
+}
 
+async function runTurn(loop: AgentLoop): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
   await loop.run({
     requestId: "req",
@@ -169,25 +166,40 @@ describe("AgentLoop budget-gate regrowth guard", () => {
     disposeContextWindowManager(CONVERSATION_ID);
   });
 
-  test("skips compaction when the history has not regrown past the watermark", async () => {
-    // Watermark at 0 and a tiny real estimate → regrowth far below the
-    // minRegrowth floor (2048) → the gate skips compaction.
-    const events = await runOnce({ seedWatermark: 0 });
-    expect(countCompactions(events)).toBe(0);
-  });
-
-  test("compacts when there is no prior watermark", async () => {
-    // No watermark recorded yet → the guard does not apply → compaction fires.
-    const events = await runOnce({ seedWatermark: null });
+  test("compacts when no pass has run yet", async () => {
+    const loop = createLoop(createMockProvider([textResponse("done")]));
+    const events = await runTurn(loop);
     expect(countCompactions(events)).toBe(1);
   });
 
+  test("skips a later pass in the same turn when the history has not regrown past the watermark", async () => {
+    // The turn-start pass records a tiny watermark; the tool round re-arms the
+    // gate, but the history grew far less than minRegrowth (2048).
+    const loop = createLoop(
+      createMockProvider([toolUseResponse("tool-1"), textResponse("done")]),
+    );
+    const events = await runTurn(loop);
+    expect(countCompactions(events)).toBe(1);
+  });
+
+  test("a new turn compacts again even when the history has not regrown", async () => {
+    // A finished turn's rounds become compactable, so the previous turn's
+    // watermark says nothing about how far the history can shrink now.
+    const loop = createLoop(
+      createMockProvider([
+        textResponse("end turn 1"),
+        textResponse("end turn 2"),
+      ]),
+    );
+    expect(countCompactions(await runTurn(loop))).toBe(1);
+    expect(countCompactions(await runTurn(loop))).toBe(1);
+  });
+
   test("overflow-driven compaction bypasses the guard even with a blocking watermark", async () => {
-    // A watermark that would block proactive compaction is seeded, yet a
-    // provider-confirmed overflow must still compact. The provider rejects the
-    // first call as context-too-large; the gate then runs overflow recovery.
+    // The turn-start pass records a watermark that would block a proactive
+    // pass, yet a provider-confirmed overflow must still compact.
     let throwOnce = true;
-    const provider: Provider = {
+    const loop = createLoop({
       name: "mock",
       async sendMessage(): Promise<ProviderResponse> {
         if (throwOnce) {
@@ -198,73 +210,15 @@ describe("AgentLoop budget-gate regrowth guard", () => {
         }
         return textResponse("done after overflow recovery");
       },
-    };
-    const loop = new AgentLoop({
-      provider,
-      systemPrompt: "system",
-      conversationId: CONVERSATION_ID,
-      tools: [],
-      toolExecutor: async () => ({ content: "ok", isError: false }),
-    });
-    // Seed a watermark that WOULD block a proactive pass.
-    loop.compactionCircuit.lastPostCompactionEstimate = 0;
-
-    const events: AgentEvent[] = [];
-    await loop.run({
-      requestId: "req",
-      messages: [userMessage],
-      onEvent: (event) => {
-        events.push(event);
-      },
-      modelProfileKey: "balanced",
-      resolveContextWindow: () => ({
-        maxInputTokens: 10,
-        overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
-      }),
-      // `compactInPlace` is false so the FIRST gate does not proactively
-      // compact (the watermark would block it anyway); the overflow rejection
-      // is what arms the gate and forces the bypassing compaction.
-      compactInPlace: false,
-      ...installManager(),
     });
 
-    // Exactly the overflow-driven compaction fired — the guard did not block it.
-    expect(countCompactions(events)).toBe(1);
-    const compaction = events.find((e) => e.type === "context_compacting");
-    expect(
-      compaction && "trigger" in compaction ? compaction.trigger : undefined,
-    ).toBe("overflow");
-  });
+    const events = await runTurn(loop);
 
-  test("records the post-compaction watermark after a productive pass", async () => {
-    const provider = createMockProvider([textResponse("done")]);
-    const loop = new AgentLoop({
-      provider,
-      systemPrompt: "system",
-      conversationId: CONVERSATION_ID,
-      tools: [],
-      toolExecutor: async () => ({ content: "ok", isError: false }),
-    });
-    expect(loop.compactionCircuit.lastPostCompactionEstimate).toBeNull();
-
-    await loop.run({
-      requestId: "req",
-      messages: [userMessage],
-      onEvent: () => {},
-      modelProfileKey: "balanced",
-      resolveContextWindow: () => ({
-        maxInputTokens: 10,
-        overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
-      }),
-      compactInPlace: true,
-      ...installManager(),
-    });
-
-    // A productive pass recorded the post-compaction estimate (a real,
-    // non-null number) so a later crossing can apply the regrowth guard.
-    expect(loop.compactionCircuit.lastPostCompactionEstimate).not.toBeNull();
-    expect(typeof loop.compactionCircuit.lastPostCompactionEstimate).toBe(
-      "number",
+    const compactions = events.filter((e) => e.type === "context_compacting");
+    expect(compactions).toHaveLength(2);
+    const last = compactions[1];
+    expect(last && "trigger" in last ? last.trigger : undefined).toBe(
+      "overflow",
     );
   });
 });
@@ -304,7 +258,6 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
     // No watermark — isolate the per-turn suppression from the regrowth guard.
-    loop.compactionCircuit.lastPostCompactionEstimate = null;
 
     const events: AgentEvent[] = [];
     await loop.run({
@@ -349,46 +302,6 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     expect(countCompactions(events)).toBe(1);
   });
 
-  test("an exhausted proactive pass commits no watermark (latch, not regrowth, suppresses)", async () => {
-    // Fingerprint of the exhausted path: it commits no history, so the circuit
-    // watermark stays null and the regrowth guard provably cannot fire. The
-    // sole reason the second gate is skipped is the futility latch.
-    const provider = createMockProvider([
-      toolUseResponse("tool-1"),
-      textResponse("done"),
-    ]);
-    const loop = new AgentLoop({
-      provider,
-      systemPrompt: "system",
-      conversationId: CONVERSATION_ID,
-      tools: [],
-      toolExecutor: async () => ({ content: "ok", isError: false }),
-    });
-    loop.compactionCircuit.lastPostCompactionEstimate = null;
-
-    const events: AgentEvent[] = [];
-    await loop.run({
-      requestId: "req",
-      messages: [userMessage],
-      onEvent: (e) => {
-        events.push(e);
-      },
-      modelProfileKey: "balanced",
-      resolveContextWindow: () => ({
-        maxInputTokens: 10,
-        overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
-      }),
-      compactInPlace: true,
-      ...installManager({ proactiveExhausted: true }),
-    });
-
-    // One compaction (the exhausted turn-start pass); the second gate skipped.
-    expect(countCompactions(events)).toBe(1);
-    // Watermark stayed null — the exhausted path committed nothing, so regrowth
-    // could not have caused the skip. The futility latch did.
-    expect(loop.compactionCircuit.lastPostCompactionEstimate).toBeNull();
-  });
-
   test("suppression does not leak across turns — a fresh run() re-allows compaction", async () => {
     // Turn 1 exhausts and latches suppression (only one compaction). Turn 2 is
     // a fresh `run()` on the SAME loop instance: the latch is a run()-local, so
@@ -407,7 +320,6 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
-    loop.compactionCircuit.lastPostCompactionEstimate = null;
 
     const turn1: AgentEvent[] = [];
     await loop.run({
@@ -483,7 +395,6 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
-    loop.compactionCircuit.lastPostCompactionEstimate = null;
 
     const events: AgentEvent[] = [];
     await loop.run({

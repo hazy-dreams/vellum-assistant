@@ -221,8 +221,6 @@ describe("AgentLoop post-compaction history transform", () => {
       transformCompactedHistory: (messages) =>
         stripAgedSightFrames(messages, CAPTURE_TIMES).messages,
     });
-    // Blocks the budget gate so only the overflow rejection drives compaction.
-    loop.compactionCircuit.lastPostCompactionEstimate = 0;
 
     await loop.run({
       requestId: "req",
