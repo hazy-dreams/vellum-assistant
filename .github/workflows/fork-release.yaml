@@ -98,6 +98,22 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
           hashes=$(security find-identity -p codesigning "$keychain" | awk '/^ *[0-9]+\)/ {print $2}' | sort -u)
           [ "$(printf '%s\n' "$hashes" | grep -c .)" = 1 ] || { echo "::error::expected one signing identity in MAC_SIGNING_P12"; exit 1; }
+          # Sign a throwaway file now so a keychain problem fails here, not after the build.
+          smoke() {
+            cp /usr/bin/true "$RUNNER_TEMP/smoke"
+            codesign --force --sign "$hashes" --keychain "$keychain" --timestamp=none "$RUNNER_TEMP/smoke"
+          }
+          smoke && echo "test signing works as imported" || {
+            # The identity is self-signed, so macOS doesn't trust it. Some runner
+            # images only sign with identities on the search list and trusted.
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            smoke && echo "test signing works once on the search list" || {
+              security find-certificate -p "$keychain" > "$RUNNER_TEMP/signing.pem"
+              sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$keychain" "$RUNNER_TEMP/signing.pem"
+              smoke || { echo "::error::cannot sign with the identity in MAC_SIGNING_P12"; exit 1; }
+              echo "test signing works once trusted"
+            }
+          }
           echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
           echo "hash=$hashes" >> "$GITHUB_OUTPUT"
 
