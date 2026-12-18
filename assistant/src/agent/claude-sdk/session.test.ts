@@ -749,6 +749,30 @@ describe("ClaudeSdkSessionStore", () => {
     expect(next.currentTurnStart).toBe(completed.length);
   });
 
+  test("resumes the session Claude compacted from the compacted history", async () => {
+    const history = [user("First"), assistant("Answer"), user("Second")];
+    const turn = await store.begin({ messages: history, fingerprint });
+    const compacted = [
+      assistant("<context_summary>\nFirst, answered.\n</context_summary>"),
+      assistant("Answer"),
+      user("Second"),
+      assistant("Second answer"),
+    ];
+    // Without the flag the compacted history reads as a history edit.
+    expect(await store.complete(turn, compacted)).toBe(false);
+    expect(await store.complete(turn, compacted, { compacted: true })).toBe(
+      true,
+    );
+
+    const next = await store.begin({
+      messages: [...compacted, user("Third")],
+      fingerprint,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.sessionId).toBe(turn.sessionId);
+    expect(next.messages).toEqual([user("Third")]);
+  });
+
   test("starts fresh after a history edit or truncation", async () => {
     const first = await store.begin({ messages: [user("First")], fingerprint });
     await store.complete(first, [user("First"), assistant("Answer")]);

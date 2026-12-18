@@ -13,8 +13,17 @@ import {
 } from "./schemas/llm.js";
 import type { ContextWindowConfig } from "./types.js";
 
+/**
+ * Provider kinds whose agent harness compacts its own session. Vellum's
+ * compactor stays out of their conversations and saves the harness's summary
+ * instead.
+ */
+const SELF_COMPACTING_PROVIDER_KINDS = new Set(["claude-agent-sdk"]);
+
 export interface EffectiveContextWindow {
   provider: string;
+  /** The route's agent harness compacts its own session. */
+  compactsItself: boolean;
   model: string;
   enabled: boolean;
   maxInputTokens: number;
@@ -84,6 +93,9 @@ export function resolveEffectiveContextWindow({
 
   return {
     provider: resolved.provider,
+    compactsItself: SELF_COMPACTING_PROVIDER_KINDS.has(
+      resolveEntryProviderKind(resolved.provider) ?? resolved.provider,
+    ),
     model: resolved.model,
     enabled: resolved.contextWindow.enabled,
     maxInputTokens,

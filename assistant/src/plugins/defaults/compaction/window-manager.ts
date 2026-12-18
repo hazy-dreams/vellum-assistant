@@ -25,6 +25,7 @@ import { getConfig } from "../../../config/loader.js";
 import type { CompactionConfig } from "../../../config/schemas/compaction.js";
 import type { ContextWindowConfig } from "../../../config/types.js";
 import {
+  applyHarnessSummary,
   type CompactionRunArgs,
   type CompactionRunResult,
   CONTEXT_SUMMARY_CLOSE,
@@ -183,6 +184,12 @@ export interface ContextWindowCompactOptions {
    * {@link CompactionRunArgs.fixedBoundaryRowIndex}.
    */
   fixedBoundaryRowIndex?: number;
+  /**
+   * Summary an agent harness already wrote when it compacted its own session.
+   * Saved at `fixedTailStartIndex` with no summary call (see
+   * `applyHarnessSummary`).
+   */
+  harnessSummary?: string;
 }
 
 export interface EmergencyCompactOptions {
@@ -795,12 +802,19 @@ export class ContextWindowManager {
     // no retry ladder (a retry would re-summarize the already-summarized
     // history past the boundary the user picked).
     if (options?.fixedTailStartIndex != null) {
-      const result = await runAssistantDrivenCompaction({
-        ...buildBaseArgs(),
-        force: true,
-        fixedTailStartIndex: options.fixedTailStartIndex,
-        fixedBoundaryRowIndex: options.fixedBoundaryRowIndex,
-      });
+      const result =
+        options.harnessSummary != null
+          ? applyHarnessSummary({
+              ...buildBaseArgs(),
+              summary: options.harnessSummary,
+              tailStartIndex: options.fixedTailStartIndex,
+            })
+          : await runAssistantDrivenCompaction({
+              ...buildBaseArgs(),
+              force: true,
+              fixedTailStartIndex: options.fixedTailStartIndex,
+              fixedBoundaryRowIndex: options.fixedBoundaryRowIndex,
+            });
       if (!result.compacted) {
         return result;
       }
