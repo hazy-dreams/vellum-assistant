@@ -6,6 +6,7 @@ import { describe, expect, mock, test } from "bun:test";
 const connectionRows = new Map<string, { name: string; provider: string }>([
   ["openai-work", { name: "openai-work", provider: "openai" }],
   ["my-endpoint", { name: "my-endpoint", provider: "openai-compatible" }],
+  ["claude-max", { name: "claude-max", provider: "claude-agent-sdk" }],
 ]);
 mock.module("../persistence/db-connection.js", () => ({
   getDb: () => ({}),
@@ -146,6 +147,21 @@ describe("resolveEffectiveContextWindow", () => {
     // The catalog owner (openai) carries gpt-5.5's limits; a raw "vellum"
     // lookup would miss and misreport the model max as the 200k default.
     expect(resolved.modelMaxInputTokens).toBe(1050000);
+  });
+
+  test("only a route whose agent harness compacts its own session compacts itself", () => {
+    const resolve = (provider: string, model: string) =>
+      resolveEffectiveContextWindow({
+        llm: LLMSchema.parse({
+          profiles: { chosen: { provider, model } },
+          activeProfile: "chosen",
+        }),
+        callSite: "mainAgent",
+      }).compactsItself;
+
+    expect(resolve("claude-max", "claude-opus-4-6")).toBe(true);
+    expect(resolve("openai-work", "gpt-5.5")).toBe(false);
+    expect(resolve("openai", "gpt-5.5")).toBe(false);
   });
 
   test("an entry of a catalog kind resolves the model's own context limits", () => {

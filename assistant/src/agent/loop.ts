@@ -170,9 +170,6 @@ function midLoopThreshold(
   );
 }
 
-const CLAUDE_BUDGET_WRAP_UP_GUIDANCE =
-  "Context note: this turn has filled most of the conversation's working space, and it can't be compacted further until the user replies. Don't start new work. Tell the user briefly what's done and what's left, then end your turn.";
-
 export interface AgentLoopConfig {
   maxTokens: number;
   maxInputTokens?: number; // context window size for tool result truncation
@@ -665,6 +662,12 @@ function assistantTextOf(content: ReadonlyArray<ContentBlock>): string {
 type AgentLoopContextWindowResolver = () => {
   maxInputTokens: number;
   overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
+  /**
+   * The run's agent harness compacts its own session and may save that
+   * compaction into the run's history. Off when the caller holds indexes into
+   * the returned history (agent wakes).
+   */
+  compactsItself?: boolean;
 };
 
 /** Final request surface after the pre-model hook has settled. */
@@ -1277,25 +1280,6 @@ export class AgentLoop {
     return estimateToolsTokens(this.getResolvedTools(history));
   }
 
-  /** Whether `history` is past the line where the budget gate compacts. */
-  private exceedsMidLoopBudget(
-    history: Message[],
-    resolveContextWindow: AgentLoopContextWindowResolver | undefined,
-  ): boolean {
-    const contextWindow = resolveContextWindow?.();
-    if (!contextWindow?.overflowRecovery.enabled) {
-      return false;
-    }
-    return (
-      this.estimateTokens(history) >
-      midLoopThreshold(
-        contextWindow.maxInputTokens,
-        contextWindow.overflowRecovery.safetyMarginRatio,
-        history.length,
-      )
-    );
-  }
-
   /**
    * Calibrated prompt-token estimate for `history`, including the
    * resolved-tool budget for the turn.
@@ -1634,10 +1618,6 @@ export class AgentLoop {
     // ends, its rounds become compactable, so the watermark no longer bounds
     // how far the history can shrink.
     let lastPostCompactionEstimate: number | null = null;
-    // A Claude run executes every tool round inside one SDK session, so it
-    // pauses itself for the budget gate. Once a pause can't bring the history
-    // back under the line, the next run is asked to wrap up instead.
-    let claudeBudgetYielded = false;
     const rlog = log.child({ requestId });
 
     // Conversation directory for the result-time tool-result spool/stub pass.
@@ -2447,9 +2427,6 @@ export class AgentLoop {
             const { runClaudeSdkAgent } =
               await import("./claude-sdk/runtime.js");
             const priorNewMessages = history.slice(newMessagesStart);
-            const wrapUp =
-              claudeBudgetYielded &&
-              this.exceedsMidLoopBudget(history, options.resolveContextWindow);
             const result = await runClaudeSdkAgent({
               run: {
                 ...options,
@@ -2477,30 +2454,10 @@ export class AgentLoop {
               deferAssistantOutput,
               resolveTools: this.resolveTools ?? undefined,
               onToolsSent: this.onToolsSent ?? undefined,
-              restartTurn: claudeBudgetYielded,
-              ...(wrapUp
-                ? { guidance: CLAUDE_BUDGET_WRAP_UP_GUIDANCE }
-                : {
-                    shouldYieldForBudget: (messages: Message[]) =>
-                      this.exceedsMidLoopBudget(
-                        messages,
-                        options.resolveContextWindow,
-                      ),
-                  }),
             });
             // Retain the caller's canonical input; transport sanitization is
             // not a history migration.
             history.splice(0, history.length, ...result.history);
-            if (result.budgetYield) {
-              rlog.info(
-                { turn: toolUseTurns, messages: history.length },
-                "Claude run paused after a tool round for the budget gate",
-              );
-              claudeBudgetYielded = true;
-              toolUseTurns++;
-              budgetGateArmed = true;
-              continue;
-            }
             await runTerminalStop(result.reason, {
               emitExit: result.reason !== "checkpoint_handoff",
               ...(result.error ? { error: result.error } : {}),
@@ -2508,7 +2465,11 @@ export class AgentLoop {
             return {
               history,
               exitReason: result.exitReason,
-              newMessages: [...priorNewMessages, ...result.newMessages],
+              // A saved compaction rebased the history, like the budget gate's
+              // in-place compaction: only output after it is new.
+              newMessages: result.compacted
+                ? result.newMessages
+                : [...priorNewMessages, ...result.newMessages],
             };
           }
         }

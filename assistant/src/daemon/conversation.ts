@@ -3141,10 +3141,45 @@ export class Conversation {
   async maybeCompact(
     sizing?: CompactionSizing,
   ): Promise<ContextWindowResult | null> {
-    if (await this.agentLoop.compactionCircuit.isOpen()) {
+    if (
+      this.compactsItself(sizing) ||
+      (await this.agentLoop.compactionCircuit.isOpen())
+    ) {
       return null;
     }
     return this.runCompaction(false, sizing);
+  }
+
+  /**
+   * Whether the conversation's route runs an agent harness that compacts its
+   * own session, so Vellum's automatic compaction stays out of it.
+   */
+  compactsItself(sizing?: CompactionSizing): boolean {
+    return this.resolveSizingWindow(sizing).effectiveContextWindow
+      .compactsItself;
+  }
+
+  /**
+   * Threshold/window sizing. The default (`mainAgent` + the conversation's
+   * own pinned profile) matches live turns; caller-supplied `sizing` makes
+   * the gate's threshold reflect the window the caller's run will actually
+   * resolve.
+   */
+  private resolveSizingWindow(sizing?: CompactionSizing) {
+    const callSite = sizing?.callSite ?? "mainAgent";
+    const overrideProfile = sizing
+      ? sizing.overrideProfile
+      : (resolveOverrideProfile(this) ?? undefined);
+    return {
+      callSite,
+      overrideProfile,
+      effectiveContextWindow: resolveEffectiveContextWindow({
+        llm: getConfig().llm,
+        callSite,
+        overrideProfile,
+        forceOverrideProfile: sizing?.forceOverrideProfile,
+      }),
+    };
   }
 
   /**
@@ -3176,21 +3211,13 @@ export class Conversation {
   ): Promise<ContextWindowResult> {
     const overrideProfile = resolveOverrideProfile(this) ?? null;
     const config = getConfig();
-    // Threshold/window sizing. The default (`mainAgent` + the conversation's
-    // own pinned profile) matches live turns; caller-supplied `sizing` makes
-    // the gate's threshold reflect the window the caller's run will actually
-    // resolve. Sizing only — the summary call below still runs under the
+    // Sizing only: the summary call below still runs under the
     // conversation's own profile.
-    const sizingCallSite = sizing?.callSite ?? "mainAgent";
-    const sizingOverrideProfile = sizing
-      ? sizing.overrideProfile
-      : (overrideProfile ?? undefined);
-    const effectiveContextWindow = resolveEffectiveContextWindow({
-      llm: config.llm,
+    const {
       callSite: sizingCallSite,
       overrideProfile: sizingOverrideProfile,
-      forceOverrideProfile: sizing?.forceOverrideProfile,
-    });
+      effectiveContextWindow,
+    } = this.resolveSizingWindow(sizing);
     this.contextWindowManager.updateConfig(
       contextWindowConfigFromEffective(
         resolveCallSiteConfig(sizingCallSite, config.llm, {

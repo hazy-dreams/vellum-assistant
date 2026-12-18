@@ -192,8 +192,6 @@ export class ClaudeSdkSessionStore {
   async begin(options: {
     messages: Message[];
     fingerprint: string;
-    /** Start a fresh session for the latest request instead of requiring a new one. */
-    restartTurn?: boolean;
   }): Promise<ClaudeSdkTurn> {
     return withSessionLock(this.path, async () => {
       if (!HashSchema.safeParse(options.fingerprint).success) {
@@ -204,13 +202,8 @@ export class ClaudeSdkSessionStore {
       const canonicalMessages = structuredClone(options.messages);
       const inputHashes = historyHashes(canonicalMessages);
       const previous = await this.readState();
-      const restart =
-        options.restartTurn === true &&
-        lastRequestIndex(canonicalMessages) >= 0;
       let frontier: number | undefined;
-      if (restart) {
-        // The interrupted run's transcript ends mid-turn, so it can't be resumed.
-      } else if (
+      if (
         previous?.conversationKey === this.conversationKey &&
         hashesMatchPrefix(previous.blockHashes, inputHashes)
       ) {
@@ -282,10 +275,15 @@ export class ClaudeSdkSessionStore {
     });
   }
 
-  /** Call only after a successful terminal SDK result and canonical history update. */
+  /**
+   * Call only after a successful terminal SDK result and canonical history
+   * update. `compacted` means Claude compacted the session this turn, so the
+   * history no longer extends what the turn began with.
+   */
   async complete(
     turn: ClaudeSdkTurn,
     completedCanonicalMessages: Message[],
+    options?: { compacted?: boolean },
   ): Promise<boolean> {
     return withSessionLock(this.path, async () => {
       const current = await this.readState();
@@ -296,7 +294,8 @@ export class ClaudeSdkSessionStore {
         current.conversationKey !== this.conversationKey ||
         current.runId !== turn.runId ||
         current.sessionId !== turn.sessionId ||
-        !hashesMatchPrefix(current.blockHashes, blockHashes)
+        (!options?.compacted &&
+          !hashesMatchPrefix(current.blockHashes, blockHashes))
       ) {
         return false;
       }
@@ -493,7 +492,6 @@ export async function prepareSdkPrompt(
   messages: Message[],
   sessionId?: string,
   currentTurnStart = lastRequestIndex(messages),
-  modelNote?: string,
 ): Promise<SDKUserMessage> {
   if (
     currentTurnStart < 0 ||
@@ -530,9 +528,6 @@ export async function prepareSdkPrompt(
         content.push(...contextBlocks([block], message.role));
       }
     }
-  }
-  if (modelNote) {
-    content.push({ type: "text", text: modelNote });
   }
   return {
     type: "user",

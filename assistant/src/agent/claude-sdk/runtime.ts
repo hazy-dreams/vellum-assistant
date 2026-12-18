@@ -33,6 +33,7 @@ import { ProviderError } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
 import { getSandboxWorkingDir } from "../../util/platform.js";
 import { joinDeliveredMessages } from "../../util/text-spacing.js";
+import { HarnessCompaction } from "../harness-compaction.js";
 import type {
   AgentLoopRunOptions,
   AgentLoopRunResult,
@@ -85,12 +86,6 @@ export interface ClaudeSdkRunOptions {
   deferAssistantOutput?: boolean;
   resolveTools?: (history: Message[]) => ToolDefinition[];
   onToolsSent?: (tools: ToolDefinition[]) => void;
-  /** Ends the run after a tool batch so the caller can compact the history. */
-  shouldYieldForBudget?: (history: Message[]) => boolean;
-  /** Model-only note appended to the run's first prompt. */
-  guidance?: string;
-  /** The previous run of this turn paused for compaction; restart its request. */
-  restartTurn?: boolean;
   /** Injectable transport for lifecycle tests; production uses the pinned SDK. */
   query?: (params: {
     prompt: AsyncIterable<SDKUserMessage>;
@@ -103,8 +98,11 @@ export interface ClaudeSdkRunOptions {
 export interface ClaudeSdkRunResult extends AgentLoopRunResult {
   reason: AgentLoopExitReason;
   error?: Error;
-  /** The run stopped for `shouldYieldForBudget`; the turn is not finished. */
-  budgetYield?: boolean;
+  /**
+   * Claude compacted its session and the history was rebased on the saved
+   * compaction; `newMessages` holds only output after it.
+   */
+  compacted?: boolean;
 }
 
 /** Streaming input stays open for hook-requested continuations, then drains. */
@@ -153,7 +151,6 @@ export async function runClaudeSdkAgent(
   const newMessages: Message[] = [];
   let reason: AgentLoopExitReason = "no_tool_calls";
   const getReason = (): AgentLoopExitReason => reason;
-  let budgetYield = false;
   let error: Error | undefined;
   let query: ReturnType<NonNullable<ClaudeSdkRunOptions["query"]>> | undefined;
   const input = new InputQueue();
@@ -288,6 +285,33 @@ export async function runClaudeSdkAgent(
       providerDurationMs: streamedCallCount === 0 ? durationMs : 0,
     });
     fallbackUsage.clear();
+  };
+  // Claude compacts its own session. Once it has both reported the boundary
+  // and handed over its summary, the summary replaces the summarized history
+  // here and in the conversation.
+  const harnessCompaction = new HarnessCompaction({
+    conversationId,
+    requestId: run.requestId,
+    emit,
+    injectionLedgerResets: run.injectionLedgerResets,
+  });
+  const saveCompactions = run.resolveContextWindow?.().compactsItself === true;
+  let harnessSummary: string | undefined;
+  let sawCompactBoundary = false;
+  let compactedSession = false;
+  const saveHarnessCompaction = async (): Promise<void> => {
+    if (!sawCompactBoundary || harnessSummary === undefined) {
+      return;
+    }
+    const summary = harnessSummary;
+    harnessSummary = undefined;
+    sawCompactBoundary = false;
+    const compacted = await harnessCompaction.finished([...history], summary);
+    // The compaction committed this run's output so far, so like the loop's
+    // in-place compaction it becomes the base and only later output is new.
+    history.splice(0, history.length, ...compacted);
+    newMessages.length = 0;
+    compactedSession = true;
   };
   let closed = false;
   const completedCalls = new Set<string>();
@@ -692,7 +716,6 @@ export async function runClaudeSdkAgent(
     const session = await store?.begin({
       messages: history,
       fingerprint,
-      restartTurn: options.restartTurn,
     });
     // A saved frontier can split a canonical message after role repair. Its
     // boundary indexes that split, not the caller's unsplit outbound copy.
@@ -708,7 +731,6 @@ export async function runClaudeSdkAgent(
         promptMessages,
         session?.sessionId,
         session?.resume ? 0 : session?.currentTurnStart,
-        options.guidance,
       ),
     );
     const sdk =
@@ -743,7 +765,9 @@ export async function runClaudeSdkAgent(
           }),
         ),
         mcpServers: { vellum: bridge.server },
-        ...claudeSdkIsolationOptions(),
+        ...claudeSdkIsolationOptions(
+          run.resolveContextWindow?.().maxInputTokens,
+        ),
         verbatimPrompts: true,
         permissionMode: "default",
         canUseTool: async () => ({
@@ -752,6 +776,18 @@ export async function runClaudeSdkAgent(
             "Only assistant-managed tools are available in this conversation.",
         }),
         hooks: {
+          PostCompact: [
+            {
+              hooks: [
+                async (hookInput) => {
+                  if (hookInput.hook_event_name === "PostCompact") {
+                    harnessSummary = hookInput.compact_summary;
+                  }
+                  return {};
+                },
+              ],
+            },
+          ],
           PreToolUse: [
             { hooks: [async (...args) => bridge.preToolUse(...args)] },
           ],
@@ -797,11 +833,7 @@ export async function runClaudeSdkAgent(
                       hasToolUse: toolCount > 0,
                       history,
                     });
-                    budgetYield =
-                      decision !== "handoff" &&
-                      getReason() === "no_tool_calls" &&
-                      options.shouldYieldForBudget?.(history) === true;
-                    if (decision === "handoff" || budgetYield) {
+                    if (decision === "handoff") {
                       reason = "checkpoint_handoff";
                       void query?.interrupt().catch(() => {
                         // The subprocess can close before its interrupt acknowledgement.
@@ -877,9 +909,17 @@ export async function runClaudeSdkAgent(
           `Claude subscription request failed (${event.error}). No API fallback was attempted.`,
         );
       }
+      if (saveCompactions && event.type === "system") {
+        if (event.subtype === "status" && event.status === "compacting") {
+          await harnessCompaction.started([...history]);
+        } else if (event.subtype === "compact_boundary") {
+          sawCompactBoundary = true;
+        }
+      }
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const frame = event.event;
         if (frame.type === "message_start") {
+          await saveHarnessCompaction();
           observeGuidanceContinuation();
           await finalizeMessage(null);
           // Match the canonical budget gates, before this call adds output.
@@ -1021,6 +1061,7 @@ export async function runClaudeSdkAgent(
           streamingMessageId !== event.message.id &&
           !assistantFrameIds.has(event.uuid)
         ) {
+          await saveHarnessCompaction();
           observeGuidanceContinuation();
           assistantFrameIds.add(event.uuid);
           streamed = false;
@@ -1077,6 +1118,7 @@ export async function runClaudeSdkAgent(
           await finalizeMessage(event.message.stop_reason);
         }
       } else if (event.type === "result") {
+        await saveHarnessCompaction();
         await flushFallbackUsage(
           event.usage.output_tokens,
           event.duration_api_ms,
@@ -1183,7 +1225,9 @@ export async function runClaudeSdkAgent(
       store &&
       (getReason() === "no_tool_calls" || cleanNativeYield())
     ) {
-      const completed = await store.complete(session, history);
+      const completed = await store.complete(session, history, {
+        compacted: compactedSession,
+      });
       log.info(
         { conversationId, completed },
         "Claude SDK session completion attempted",
@@ -1299,8 +1343,6 @@ export async function runClaudeSdkAgent(
     reason,
     error,
     exitReason: getReason() === "checkpoint_handoff" ? "handoff" : null,
-    ...(budgetYield && getReason() === "checkpoint_handoff"
-      ? { budgetYield: true }
-      : {}),
+    ...(compactedSession ? { compacted: true } : {}),
   };
 }

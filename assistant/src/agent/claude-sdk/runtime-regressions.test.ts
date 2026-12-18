@@ -1,7 +1,15 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import type {
   Options,
@@ -35,6 +43,7 @@ import type {
   PostModelCallContext,
   PostToolUseContext,
 } from "../../hooks/types.js";
+import * as compactModule from "../../plugins/defaults/compaction/compact.js";
 import type { PluginHooks } from "../../plugins/types.js";
 import type { Message, ToolDefinition } from "../../providers/types.js";
 import type { AgentEvent, LoopToolExecutor } from "../loop.js";
@@ -373,6 +382,45 @@ async function checkpoint(options: Options) {
     }
   }
   return outputs;
+}
+
+function compacting(): SDKMessage {
+  return {
+    type: "system",
+    subtype: "status",
+    status: "compacting",
+    uuid,
+    session_id: uuid,
+  };
+}
+
+function compactBoundary(): SDKMessage {
+  return {
+    type: "system",
+    subtype: "compact_boundary",
+    compact_metadata: { trigger: "auto", pre_tokens: 400_000 },
+    uuid,
+    session_id: uuid,
+  };
+}
+
+async function postCompact(options: Options, summary: string) {
+  for (const matcher of options.hooks?.PostCompact ?? []) {
+    for (const hook of matcher.hooks) {
+      await hook(
+        {
+          hook_event_name: "PostCompact",
+          trigger: "auto",
+          compact_summary: summary,
+          session_id: uuid,
+          transcript_path: "/tmp/fixture-not-read.jsonl",
+          cwd: "/tmp",
+        },
+        undefined,
+        { signal: new AbortController().signal },
+      );
+    }
+  }
 }
 
 function deferred() {
@@ -1088,6 +1136,147 @@ describe("Claude SDK root runtime regressions", () => {
         content: [{ type: "text", text: "Verified answer" }],
       },
     ]);
+  });
+
+  describe("Claude compacting its own session", () => {
+    const summaryHead: Message = {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "<context_summary>\nClaude's summary\n</context_summary>",
+        },
+      ],
+    };
+    const compactsItself = () => ({
+      maxInputTokens: 300_000,
+      overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
+      compactsItself: true,
+    });
+
+    function stubCompact() {
+      const compact = spyOn(compactModule, "defaultCompact").mockImplementation(
+        async (args) => ({
+          messages: [
+            summaryHead,
+            ...args.messages.slice(args.fixedTailStartIndex),
+          ],
+          compacted: true,
+          previousEstimatedInputTokens: 400_000,
+          estimatedInputTokens: 9_000,
+          maxInputTokens: 300_000,
+          thresholdTokens: 210_000,
+          compactedMessages: args.fixedTailStartIndex ?? 0,
+          compactedPersistedMessages: args.fixedTailStartIndex ?? 0,
+          summaryCalls: 0,
+          summaryInputTokens: 0,
+          summaryOutputTokens: 0,
+          summaryModel: "",
+          summaryText: "Claude's summary",
+        }),
+      );
+      cleanups.push(async () => compact.mockRestore());
+      return compact;
+    }
+
+    function compactingRun() {
+      return transport(async function* ({ options }) {
+        yield* toolFrames("compact-tool");
+        const client = await connect(options.mcpServers?.vellum);
+        await authorize(options, "compact-tool");
+        await invoke(client, "compact-tool");
+        await checkpoint(options);
+        yield compacting();
+        await postCompact(options, "Claude's summary");
+        yield compactBoundary();
+        yield* textBlocks("after-compact", ["Done"]);
+        yield result();
+      });
+    }
+
+    const compactionEvents = (events: AgentEvent[]) =>
+      events
+        .map((event) => event.type)
+        .filter((type) =>
+          [
+            "context_compacting",
+            "history_stripped",
+            "compaction_completed",
+          ].includes(type),
+        );
+
+    test("saves Claude's summary into the history and resumes the compacted session next turn", async () => {
+      const directory = await mkdtemp(join(tmpdir(), "sdk-runtime-compact-"));
+      cleanups.push(async () => {
+        assertNotLiveDb(directory);
+        await rm(directory, { recursive: true, force: true });
+      });
+      const compact = stubCompact();
+      const first = compactingRun();
+      first.options.conversationDir = directory;
+      first.options.run.resolveContextWindow = compactsItself;
+      const output = await runClaudeSdkAgent(first.options);
+
+      expect(output.error).toBeUndefined();
+      expect(first.sdkOptions[0]?.settings).toMatchObject({
+        autoCompactEnabled: true,
+        autoCompactWindow: 300_000,
+      });
+      expect(compact).toHaveBeenCalledTimes(1);
+      // The tail keeps Claude's last exchange: the tool call and its result.
+      expect(compact.mock.calls[0]![0]).toMatchObject({
+        force: true,
+        fixedTailStartIndex: 1,
+        harnessSummary: "Claude's summary",
+      });
+      expect(compactionEvents(first.events)).toEqual([
+        "context_compacting",
+        "history_stripped",
+        "compaction_completed",
+      ]);
+      expect(output.compacted).toBe(true);
+      expect(output.history[0]).toEqual(summaryHead);
+      expect(output.history.map((message) => message.role)).toEqual([
+        "assistant",
+        "assistant",
+        "user",
+        "assistant",
+      ]);
+      // The compaction committed the tool round; only the reply is new.
+      expect(output.newMessages).toEqual([output.history.at(-1)!]);
+      expect(JSON.stringify(output.newMessages)).toContain("Done");
+
+      const second = transport(async function* () {
+        yield* textBlocks("second-reply", ["Second answer"]);
+        yield result();
+      });
+      second.options.conversationDir = directory;
+      second.options.canonicalMessages = [
+        ...output.history,
+        { role: "user", content: [{ type: "text", text: "Next request" }] },
+      ];
+      second.options.run.messages = second.options.canonicalMessages;
+      second.options.run.resolveContextWindow = compactsItself;
+      const resumed = await runClaudeSdkAgent(second.options);
+      expect(resumed.error).toBeUndefined();
+      expect(second.sdkOptions[0]?.resume).toBe(first.sdkOptions[0]?.sessionId);
+      expect(JSON.stringify(second.prompts[0])).toContain("Next request");
+      expect(JSON.stringify(second.prompts[0])).not.toContain(
+        "Claude's summary",
+      );
+    });
+
+    test("leaves the history alone when the caller does not take harness compactions", async () => {
+      const compact = stubCompact();
+      const f = compactingRun();
+      const output = await runClaudeSdkAgent(f.options);
+      expect(output.error).toBeUndefined();
+      expect(compact).not.toHaveBeenCalled();
+      expect(compactionEvents(f.events)).toEqual([]);
+      expect(output.compacted).toBeUndefined();
+      expect(output.history[0]).toEqual(f.options.run.messages[0]!);
+      expect(output.newMessages).toHaveLength(3);
+    });
   });
 
   test("a restarted root runtime resumes from canonical history and sends only appended input", async () => {
@@ -1830,158 +2019,6 @@ describe("Claude SDK root runtime regressions", () => {
       expect(f.interrupt).toHaveBeenCalledTimes(1);
     }
     expect(f.execute).toHaveBeenCalledTimes(1);
-  });
-
-  test.each([true, false])(
-    "the budget check after a tool batch ends the run for compaction only when over the line (over=%s)",
-    async (over) => {
-      const seen: Message[][] = [];
-      const f = transport(async function* ({ options }) {
-        yield* toolFrames("budget-yield");
-        const client = await connect(options.mcpServers?.vellum);
-        await authorize(options, "budget-yield");
-        await invoke(client, "budget-yield");
-        await checkpoint(options);
-        yield* textBlocks("budget-after", ["Continued"]);
-        yield result();
-      });
-      f.options.shouldYieldForBudget = (history) => {
-        seen.push(structuredClone(history));
-        return over;
-      };
-      const output = await runClaudeSdkAgent(f.options);
-      expect(seen).toHaveLength(1);
-      expect(JSON.stringify(seen[0])).toContain("tool_result");
-      if (over) {
-        expect(output.reason).toBe("checkpoint_handoff");
-        expect(output.budgetYield).toBe(true);
-        expect(f.interrupt).toHaveBeenCalledTimes(1);
-      } else {
-        expect(output.error).toBeUndefined();
-        expect(output.reason).toBe("no_tool_calls");
-        expect(output.budgetYield).toBeUndefined();
-        expect(f.interrupt).not.toHaveBeenCalled();
-      }
-    },
-  );
-
-  test("a tool's own yield to the user wins over a budget pause in the same batch", async () => {
-    let batchOutput: unknown;
-    const f = transport(async function* ({ options, nextPrompt }) {
-      yield* toolFrames("budget-tool-yield");
-      const client = await connect(options.mcpServers?.vellum);
-      await authorize(options, "budget-tool-yield");
-      await invoke(client, "budget-tool-yield");
-      const tail = nextPrompt();
-      batchOutput = await checkpoint(options);
-      yield yieldResult();
-      await tail;
-    });
-    f.execute.mockImplementation(async () => ({
-      content: "Waiting for the user",
-      isError: false,
-      yieldToUser: true,
-    }));
-    f.options.shouldYieldForBudget = () => true;
-    const output = await runClaudeSdkAgent(f.options);
-    expect(output.error).toBeUndefined();
-    expect(output.reason).toBe("yield_to_user");
-    expect(output.budgetYield).toBeUndefined();
-    expect(f.interrupt).not.toHaveBeenCalled();
-    expect(batchOutput).toEqual([
-      { continue: false, stopReason: yieldStopReason },
-    ]);
-  });
-
-  test.each([true, false])(
-    "a saved session restarts a turn paused for compaction (restartTurn=%s)",
-    async (restartTurn) => {
-      const directory = await mkdtemp(join(tmpdir(), "sdk-budget-restart-"));
-      cleanups.push(async () => {
-        assertNotLiveDb(directory);
-        await rm(directory, { recursive: true, force: true });
-      });
-      const first = transport(async function* ({ options }) {
-        yield* toolFrames("budget-restart");
-        const client = await connect(options.mcpServers?.vellum);
-        await authorize(options, "budget-restart");
-        await invoke(client, "budget-restart");
-        await checkpoint(options);
-        yield result();
-      });
-      first.options.conversationDir = directory;
-      first.options.shouldYieldForBudget = () => true;
-      const paused = await runClaudeSdkAgent(first.options);
-      expect(paused.budgetYield).toBe(true);
-      const second = transport(async function* () {
-        yield* textBlocks("budget-restarted", ["Finished the task"]);
-        yield result();
-      });
-      second.options.conversationDir = directory;
-      second.options.run.messages = paused.history;
-      second.options.restartTurn = restartTurn;
-      const resumed = await runClaudeSdkAgent(second.options);
-      if (!restartTurn) {
-        expect(resumed.error?.message).toContain("needs a new user request");
-        return;
-      }
-      expect(resumed.error).toBeUndefined();
-      expect(resumed.reason).toBe("no_tool_calls");
-      expect(second.sdkOptions[0]?.resume).toBeUndefined();
-      expect(second.sdkOptions[0]?.sessionId).not.toBe(
-        first.sdkOptions[0]?.sessionId,
-      );
-      const prompt = JSON.stringify(second.prompts[0]);
-      expect(prompt).toContain("Complete the requested task");
-      expect(prompt).toContain("Performed once");
-      expect(resumed.history.at(-1)?.content).toEqual([
-        { type: "text", text: "Finished the task" },
-      ]);
-      expect(second.execute).not.toHaveBeenCalled();
-    },
-  );
-
-  test("a queued-message handoff is not reported as a budget yield", async () => {
-    const f = transport(async function* ({ options }) {
-      yield* toolFrames("budget-handoff");
-      const client = await connect(options.mcpServers?.vellum);
-      await authorize(options, "budget-handoff");
-      await invoke(client, "budget-handoff");
-      await checkpoint(options);
-      yield result();
-    });
-    f.options.run.onCheckpoint = async () => "handoff" as const;
-    f.options.shouldYieldForBudget = () => true;
-    const output = await runClaudeSdkAgent(f.options);
-    expect(output.reason).toBe("checkpoint_handoff");
-    expect(output.budgetYield).toBeUndefined();
-    expect(f.interrupt).toHaveBeenCalledTimes(1);
-  });
-
-  test("run guidance reaches Claude in the first prompt, not history", async () => {
-    let batchOutput: unknown;
-    const f = transport(async function* ({ options }) {
-      yield* toolFrames("guided");
-      const client = await connect(options.mcpServers?.vellum);
-      await authorize(options, "guided");
-      await invoke(client, "guided");
-      batchOutput = await checkpoint(options);
-      yield* textBlocks("guided-after", ["Status for the user"]);
-      yield result();
-    });
-    f.options.guidance = "Fixture wrap-up note";
-    const output = await runClaudeSdkAgent(f.options);
-    expect(output.error).toBeUndefined();
-    expect(output.reason).toBe("no_tool_calls");
-    const first = JSON.stringify(f.prompts[0]);
-    expect(first).toContain("Complete the requested task");
-    expect(first.indexOf("Fixture wrap-up note")).toBeGreaterThan(
-      first.indexOf("Complete the requested task"),
-    );
-    expect(JSON.stringify(batchOutput)).not.toContain("Fixture wrap-up note");
-    expect(JSON.stringify(output.history)).not.toContain(
-      "Fixture wrap-up note",
-    );
   });
 
   // Resume regressions use a fake native transport, the real in-memory MCP

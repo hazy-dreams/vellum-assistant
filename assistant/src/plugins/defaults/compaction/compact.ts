@@ -64,6 +64,11 @@ export interface CompactionContext {
    */
   fixedBoundaryRowIndex?: number;
   /**
+   * Summary an agent harness already wrote when it compacted its own session;
+   * saved at `fixedTailStartIndex` with no summary call.
+   */
+  harnessSummary?: string;
+  /**
    * Set when this compaction is recovering from a provider context-overflow
    * rejection rather than the ordinary auto-threshold trip. Its presence
    * routes the request through the manager's reduction ladder (which escalates

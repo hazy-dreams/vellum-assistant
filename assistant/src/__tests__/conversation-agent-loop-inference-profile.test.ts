@@ -57,6 +57,12 @@ setConfig("llm", {
       model: "claude-opus-4-8",
       contextWindow: { maxInputTokens: 50000 },
     },
+    "claude-subscription": {
+      source: "user",
+      provider: "claude-agent-sdk",
+      model: "claude-opus-4-8",
+      contextWindow: { maxInputTokens: 300000 },
+    },
   },
 });
 setConfig("workspaceGit", { turnCommitMaxWaitMs: 10 });
@@ -328,6 +334,9 @@ interface CapturedAgentLoopRun {
   forceOverrideProfile: boolean | undefined;
   resolvedOverrideProfile: string | undefined;
   resolvedMaxInputTokens: number | undefined;
+  resolvedContextWindow:
+    | ReturnType<NonNullable<AgentLoopRunOptions["resolveContextWindow"]>>
+    | undefined;
 }
 
 let mutateBeforeResolveOverrideProfile: (() => void) | undefined;
@@ -346,6 +355,7 @@ function makeCtx(
       forceOverrideProfile: options.forceOverrideProfile,
       resolvedOverrideProfile: options.resolveOverrideProfile?.(),
       resolvedMaxInputTokens: options.resolveContextWindow?.().maxInputTokens,
+      resolvedContextWindow: options.resolveContextWindow?.(),
     });
     return [
       ...options.messages,
@@ -619,6 +629,29 @@ describe("runAgentLoopImpl — per-conversation inferenceProfile", () => {
     expect(captured[0].resolvedOverrideProfile).toBe("quality-optimized");
     expect(captured[0].resolvedMaxInputTokens).toBe(50000);
     expect(ctx.currentTurnOverrideProfile).toBeUndefined();
+  });
+});
+
+describe("runAgentLoopImpl: self-compacting routes", () => {
+  test("a route whose harness compacts itself turns off the loop's compaction and recovery", async () => {
+    const run = async (inferenceProfile: string) => {
+      const captured: CapturedAgentLoopRun[] = [];
+      const ctx = makeCtx(captured, {
+        conversationType: "standard",
+        inferenceProfile,
+      });
+      await runAgentLoopImpl(ctx, "hello", "msg-1", () => {});
+      expect(captured.length).toBeGreaterThan(0);
+      return captured[0]!.resolvedContextWindow!;
+    };
+
+    const claude = await run("claude-subscription");
+    expect(claude.compactsItself).toBe(true);
+    expect(claude.overflowRecovery.enabled).toBe(false);
+
+    const native = await run("quality-optimized");
+    expect(native.compactsItself).toBe(false);
+    expect(native.overflowRecovery.enabled).toBe(true);
   });
 });
 

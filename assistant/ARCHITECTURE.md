@@ -1144,6 +1144,10 @@ sequenceDiagram
 
 The session loop implements a deterministic overflow convergence pipeline that recovers from context-too-large provider rejections without surfacing errors to the user. Instead of the previous behavior where a `CONTEXT_TOO_LARGE` error was emitted as a `conversation_error`, the pipeline iteratively reduces the context payload until it fits within the provider's limit.
 
+### Self-Compacting Harnesses
+
+Routes whose provider kind is in `SELF_COMPACTING_PROVIDER_KINDS` (`src/config/llm-context-resolution.ts`, currently `claude-agent-sdk`) compact their own session, so the effective context window reports `compactsItself: true` and Vellum stays out of the way: the preflight budget check and the overflow recovery pipeline below are disabled, `maybeCompact` returns nothing (including the wake pre-run check), and idle compaction skips the conversation. When the harness compacts during a foreground turn, `HarnessCompaction` (`src/agent/harness-compaction.ts`) saves the harness's own summary into canonical history through `applyHarnessSummary` (`src/context/compactor.ts`) without a second summarization call, and emits the usual compaction events. Background wakes do not save harness summaries; Vellum's copy grows until the next foreground compaction. Manual `/compact` still uses Vellum's compactor. See [`docs/claude-subscription.md`](docs/claude-subscription.md#context-estimation-and-automatic-compaction) for the Claude details.
+
 ### Two-Phase Architecture
 
 **Phase 1 — Preflight budgeting:** Before calling the provider, the session loop estimates prompt token count and compares it against a preflight budget (`maxInputTokens * (1 - safetyMarginRatio)`). If the estimate exceeds the budget, the reducer runs proactively, avoiding a wasted provider round-trip. This catches overflow caused by large tool results, media payloads, or accumulated history before any network call.

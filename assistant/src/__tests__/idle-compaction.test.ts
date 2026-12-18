@@ -19,6 +19,7 @@ mock.module("../persistence/conversation-queries.js", () => ({
 class FakeConversation {
   tokens = 0;
   busy = false;
+  selfCompacting = false;
   claimLost = false;
   compactCalls = 0;
   released: number[] = [];
@@ -29,6 +30,9 @@ class FakeConversation {
   }
   hasInFlightWork() {
     return this.busy;
+  }
+  compactsItself() {
+    return this.selfCompacting;
   }
   async acquireProcessingFenced() {
     return this.claimLost ? null : 7;
@@ -117,6 +121,14 @@ describe("runIdleCompaction", () => {
     });
     expect(await runIdleCompaction(NOW)).toEqual([]);
     expect(c.compactCalls).toBe(0);
+  });
+
+  test("leaves a conversation whose model compacts its own session", async () => {
+    const c = add("claude", QUIET_MS, MIN_TOKENS + 1);
+    c.selfCompacting = true;
+    expect(await runIdleCompaction(NOW)).toEqual([]);
+    expect(c.compactCalls).toBe(0);
+    expect(c.released).toEqual([]);
   });
 
   test("skips a busy conversation and one whose claim is lost", async () => {

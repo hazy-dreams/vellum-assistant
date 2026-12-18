@@ -30,7 +30,11 @@ export async function runIdleCompaction(now = Date.now()): Promise<string[]> {
       continue;
     }
     const conversation = await getConversationIfExists(row.id);
-    if (!conversation || conversation.hasInFlightWork()) {
+    if (
+      !conversation ||
+      conversation.hasInFlightWork() ||
+      conversation.compactsItself()
+    ) {
       continue;
     }
     const tokens = conversation.contextWindowManager.estimateInputTokens(

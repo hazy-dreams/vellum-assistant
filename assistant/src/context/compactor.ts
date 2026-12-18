@@ -1655,40 +1655,18 @@ export async function runAssistantDrivenCompaction(
     };
   }
 
-  const compactableMessages = args.messages.slice(0, tailIndex);
-  // Strip runtime injections from preserved tail messages before they land in
-  // the compacted history. The static blocks (NOW.md, PKB, v2 essentials/
-  // threads/recent/buffer, system reminders) on the tail are stale snapshots
-  // from the moment of capture — keeping them would (a) waste tokens on
-  // outdated content, (b) duplicate against the freshly re-injected blocks
-  // the next turn produces, and (c) leak `<system_reminder>` text the model
-  // is not supposed to see in history. `<turn_context>` is intentionally
-  // preserved by `RUNTIME_INJECTION_PREFIXES`.
-  const tailMessages = stripInjectionsForCompaction(
-    args.messages.slice(tailIndex),
-  );
-
-  const compactedMessages: Message[] = [summaryMessage];
-  SYNTHETIC_COMPACTION_MESSAGES.add(summaryMessage);
-  if (retainedImageMessage) {
-    compactedMessages.push(retainedImageMessage);
-    SYNTHETIC_COMPACTION_MESSAGES.add(retainedImageMessage);
-  }
-  compactedMessages.push(...tailMessages);
-
-  const nonPersistedCompactedAway = Math.min(
-    args.nonPersistedPrefixCount ?? 0,
-    compactableMessages.length,
-  );
-  const compactedPersistedMessages = Math.max(
-    0,
-    compactableMessages.length - nonPersistedCompactedAway,
-  );
+  const { compactedMessages, compactedPersistedMessages } =
+    assembleCompactedHistory(
+      args,
+      tailIndex,
+      summaryMessage,
+      retainedImageMessage,
+    );
 
   log.info(
     {
       conversationId: args.conversationId,
-      compactedMessages: compactableMessages.length,
+      compactedMessages: tailIndex,
       compactedPersistedMessages,
       tailIndex,
       ...(tailIndex !== resolvedTailIndex
@@ -1710,7 +1688,7 @@ export async function runAssistantDrivenCompaction(
     estimatedInputTokens: args.previousEstimatedInputTokens,
     maxInputTokens: args.maxInputTokens,
     thresholdTokens,
-    compactedMessages: compactableMessages.length,
+    compactedMessages: tailIndex,
     compactedPersistedMessages,
     preservedTailMessages: args.messages.length - tailIndex,
     summaryCalls: 1,
@@ -1728,6 +1706,99 @@ export async function runAssistantDrivenCompaction(
     keyState: parsed.keyState,
     summaryFailed: false,
     tailFloorReached,
+  };
+}
+
+/**
+ * The compacted history for a cut at `tailIndex`: the summary head (and
+ * retained images) followed by the verbatim tail, with the persisted-row count
+ * the cut summarizes away.
+ */
+function assembleCompactedHistory(
+  args: Pick<CompactionRunArgs, "messages" | "nonPersistedPrefixCount">,
+  tailIndex: number,
+  summaryMessage: Message,
+  retainedImageMessage: Message | null,
+): { compactedMessages: Message[]; compactedPersistedMessages: number } {
+  // Strip runtime injections from preserved tail messages before they land in
+  // the compacted history. The static blocks (NOW.md, PKB, v2 essentials/
+  // threads/recent/buffer, system reminders) on the tail are stale snapshots
+  // from the moment of capture. Keeping them would (a) waste tokens on
+  // outdated content, (b) duplicate against the freshly re-injected blocks
+  // the next turn produces, and (c) leak `<system_reminder>` text the model
+  // is not supposed to see in history. `<turn_context>` is intentionally
+  // preserved by `RUNTIME_INJECTION_PREFIXES`.
+  const tailMessages = stripInjectionsForCompaction(
+    args.messages.slice(tailIndex),
+  );
+  const compactedMessages: Message[] = [summaryMessage];
+  SYNTHETIC_COMPACTION_MESSAGES.add(summaryMessage);
+  if (retainedImageMessage) {
+    compactedMessages.push(retainedImageMessage);
+    SYNTHETIC_COMPACTION_MESSAGES.add(retainedImageMessage);
+  }
+  compactedMessages.push(...tailMessages);
+  const nonPersistedCompactedAway = Math.min(
+    args.nonPersistedPrefixCount ?? 0,
+    tailIndex,
+  );
+  return {
+    compactedMessages,
+    compactedPersistedMessages: Math.max(
+      0,
+      tailIndex - nonPersistedCompactedAway,
+    ),
+  };
+}
+
+/**
+ * Saves a compaction an agent harness ran on its own session: the harness
+ * already wrote `summary`, so there is no summary call. History before
+ * `tailStartIndex` becomes the summary; the rest stays verbatim, starting on
+ * an assistant message when the harness keeps its last exchange.
+ */
+export function applyHarnessSummary(
+  args: CompactionRunArgs & { summary: string; tailStartIndex: number },
+): CompactionRunResult {
+  const thresholdTokens = Math.floor(
+    args.maxInputTokens * args.compaction.autoThreshold,
+  );
+  const { tailStartIndex } = args;
+  const summaryText = args.summary.trim();
+  const { compactedMessages, compactedPersistedMessages } =
+    assembleCompactedHistory(
+      args,
+      tailStartIndex,
+      {
+        role: "assistant",
+        content: [{ type: "text", text: wrapContextSummaryText(summaryText) }],
+      },
+      null,
+    );
+  log.info(
+    {
+      conversationId: args.conversationId,
+      compactedMessages: tailStartIndex,
+      compactedPersistedMessages,
+      summaryChars: summaryText.length,
+    },
+    "Applied harness compaction",
+  );
+  return {
+    messages: compactedMessages,
+    compacted: true,
+    previousEstimatedInputTokens: args.previousEstimatedInputTokens,
+    estimatedInputTokens: args.previousEstimatedInputTokens,
+    maxInputTokens: args.maxInputTokens,
+    thresholdTokens,
+    compactedMessages: tailStartIndex,
+    compactedPersistedMessages,
+    preservedTailMessages: args.messages.length - tailStartIndex,
+    summaryCalls: 0,
+    summaryInputTokens: 0,
+    summaryOutputTokens: 0,
+    summaryModel: "",
+    summaryText,
   };
 }
 

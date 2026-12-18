@@ -730,13 +730,19 @@ export async function runAgentLoopImpl(
   const resolveContextWindow = (): {
     maxInputTokens: number;
     overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
+    compactsItself: boolean;
   } => {
     refreshCurrentProfileState();
-    const { enabled, safetyMarginRatio } =
-      currentEffectiveContextWindow.overflowRecovery;
+    const { compactsItself, overflowRecovery } = currentEffectiveContextWindow;
+    // A harness that compacts its own session also recovers its own
+    // overflows, so the loop's budget gate and reduction ladder stand down.
     return {
       maxInputTokens: currentEffectiveContextWindow.maxInputTokens,
-      overflowRecovery: { enabled, safetyMarginRatio },
+      overflowRecovery: {
+        enabled: overflowRecovery.enabled && !compactsItself,
+        safetyMarginRatio: overflowRecovery.safetyMarginRatio,
+      },
+      compactsItself,
     };
   };
 
