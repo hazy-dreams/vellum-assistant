@@ -1,0 +1,132 @@
+name: Fork Release
+
+# Every 4 hours, publishes a release when main has moved since the latest one.
+# Each release is the source `vellum upgrade` builds from plus the signed macOS
+# app the desktop app updates itself from (FORKING.md). Repos without the
+# signing secrets skip it. Pull requests that touch the release path build and
+# sign without publishing.
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/fork-release.yaml"
+      - "clients/macos/scripts/pack.sh"
+      - "clients/macos/scripts/release-artifacts.ts"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HAS_SIGNING: ${{ secrets.MAC_SIGNING_P12 != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to release
+        id: plan
+        run: |
+          if [ "$HAS_SIGNING" != true ]; then
+            echo "No signing secrets in this repository; nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head=$(git rev-parse HEAD)
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -z "$latest" ]; then
+            version=1.0.0
+          else
+            [[ "$latest" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::latest release $latest is not vX.Y.Z"; exit 1; }
+            if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$(git rev-list -n 1 "$latest")" = "$head" ]; then
+              echo "main is still at $latest; nothing to do."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          fi
+          default_branch=$(gh repo view "$GITHUB_REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name)
+          publish=$([ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" = "refs/heads/$default_branch" ] && echo true || echo false)
+          echo "Building $version from $head (previous: ${latest:-none}, publish: $publish)"
+          {
+            echo "build=true"
+            echo "publish=$publish"
+            echo "version=$version"
+            echo "head=$head"
+            echo "previous=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Bun
+        if: steps.plan.outputs.build == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.11"
+
+      - name: Install dependencies
+        if: steps.plan.outputs.build == 'true'
+        run: bun install --frozen-lockfile --filter=@vellumai/macos --filter=@vellumai/web --filter=@vellumai/cli --filter=@vellumai/assistant
+
+      - name: Import the signing identity
+        if: steps.plan.outputs.build == 'true'
+        id: identity
+        env:
+          P12: ${{ secrets.MAC_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          hashes=$(security find-identity -p codesigning "$keychain" | awk '/^ *[0-9]+\)/ {print $2}' | sort -u)
+          [ "$(printf '%s\n' "$hashes" | grep -c .)" = 1 ] || { echo "::error::expected one signing identity in MAC_SIGNING_P12"; exit 1; }
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          echo "hash=$hashes" >> "$GITHUB_OUTPUT"
+
+      - name: Build and sign the macOS app
+        if: steps.plan.outputs.build == 'true'
+        working-directory: clients/macos
+        env:
+          VELLUM_PRIVATE_CLI_ENTRY: bundled
+          VELLUM_APP_VERSION: ${{ steps.plan.outputs.version }}
+          VELLUM_UPDATE_FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/
+          VELLUM_MAC_SIGNING_IDENTITY: ${{ steps.identity.outputs.hash }}
+          VELLUM_MAC_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+        run: |
+          bun run pack
+          bun scripts/release-artifacts.ts
+          ls -la dist-release
+
+      - name: Publish the release
+        if: steps.plan.outputs.publish == 'true'
+        working-directory: clients/macos
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          HEAD_SHA: ${{ steps.plan.outputs.head }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          notes=(--generate-notes)
+          [ -n "$PREVIOUS" ] && notes+=(--notes-start-tag "$PREVIOUS")
+          gh release create "v$VERSION" dist-release/*.zip dist-release/*-mac.yml \
+            --target "$HEAD_SHA" --title "Vellum $VERSION" --latest "${notes[@]}"
+          # What every installed app reads next must be this build's manifest.
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$(basename dist-release/*-mac.yml)" \
+            | cmp - dist-release/*-mac.yml

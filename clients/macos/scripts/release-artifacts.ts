@@ -21,7 +21,8 @@
  *
  * Writes `dist-release/<Product>-<version>-<arch>-mac.zip` and
  * `dist-release/<environment>-mac.yml`, the files electron-updater's generic
- * provider reads. Publishing them is a separate, manual step.
+ * provider reads. `.github/workflows/fork-release.yaml` publishes them, or see
+ * FORKING.md to publish by hand.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

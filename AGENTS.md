@@ -76,6 +76,8 @@ TestFlight builds are produced by the `release-ios.yaml` reusable workflow in th
 
 ## Cutting Releases
 
+This fork publishes on its own schedule: `.github/workflows/fork-release.yaml` releases `main` every 4 hours when it has changed, by the owner's choice. The rule below covers the inherited upstream release workflows.
+
 **Never cut or promote a release automatically. Always get explicit manual confirmation from the user first.** This applies to both release steps: dispatching `create-release-branch.yml` (branch cut + staging bake) and dispatching `release.yml` on a `release/v<X.Y.Z>` branch (production deploy). An explicit user request for the release in the current conversation counts as confirmation; otherwise ask and wait. Never dispatch either workflow as a side effect of other work (merging PRs, completing a plan, scheduled or autonomous agent runs), and standing authorizations (e.g. auto-merge) do not extend to releases. The hourly dev-release cron and the Tue/Thu branch-cut cron are disabled. Branch cuts and production promotion both require an explicit workflow_dispatch. Process details: `/release` (`.claude/skills/release/SKILL.md`).
 
 ## Testing
