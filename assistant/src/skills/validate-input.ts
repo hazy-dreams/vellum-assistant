@@ -144,6 +144,46 @@ export function coerceStringBooleans(
   });
 }
 
+const DECIMAL_NUMBER = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Coerce plain decimal strings (`"200"`, `"-1.5"`) to numbers for properties
+ * the schema declares as `type: "number"` or `type: "integer"`, the numeric
+ * counterpart of {@link coerceStringBooleans}. An `integer` property only
+ * takes a whole number. Anything else, including hex, exponents and blanks,
+ * is left for validation to reject.
+ *
+ * Pure: returns a new object when a coercion applies, otherwise returns
+ * `input` unchanged. Never mutates `input` or `schema`.
+ */
+export function coerceNumericStrings(
+  input: Record<string, unknown>,
+  schema: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const toNumber =
+    (integer: boolean) =>
+    (value: unknown): { value: number } | undefined => {
+      if (typeof value !== "string") {
+        return undefined;
+      }
+      const trimmed = value.trim();
+      if (!DECIMAL_NUMBER.test(trimmed)) {
+        return undefined;
+      }
+      const parsed = Number(trimmed);
+      if (integer ? !Number.isSafeInteger(parsed) : !Number.isFinite(parsed)) {
+        return undefined;
+      }
+      return { value: parsed };
+    };
+  return coercePropertiesOfType(
+    coercePropertiesOfType(input, schema, "number", toNumber(false)),
+    schema,
+    "integer",
+    toNumber(true),
+  );
+}
+
 /**
  * Coerce finite JSON numbers to strings for properties the schema declares as
  * `type: "string"`.

@@ -38,8 +38,13 @@ import {
 import { createOrReuseToolGrantRequest } from "../runtime/tool-grant-request-helper.js";
 import { redactSecrets } from "../security/secret-scanner.js";
 import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
+import {
+  coerceNumericStrings,
+  coerceStringBooleans,
+} from "../skills/validate-input.js";
 import { recordToolDenied, recordToolError } from "../telemetry/tool-audit.js";
 import { getLogger } from "../util/logger.js";
+import { isPlainObject } from "../util/object.js";
 import { resolveExecutionTarget } from "./execution-target.js";
 import { safeTimeoutMs } from "./execution-timeout.js";
 import { channelCoordinatesFromToolContext } from "./policy-context.js";
@@ -750,7 +755,11 @@ export class ToolApprovalHandler {
     recordToolCompletion(context.conversationId, name, durationMs, true);
   }
 
-  /** Validate bash before any argument-sensitive risk or approval decision. */
+  /**
+   * Read string-encoded numbers and booleans as the types the tool's schema
+   * declares, and validate bash, before any argument-sensitive risk or
+   * approval decision.
+   */
   prepareInput(
     name: string,
     input: Record<string, unknown>,
@@ -762,7 +771,15 @@ export class ToolApprovalHandler {
     if (context.signal?.aborted || isUnparseableToolArgs(input)) {
       return { ok: true as const, data: input };
     }
-    const parsed = prepareBuiltinShellInput(name, input, getToolOwner(name));
+    const schema = getTool(name)?.input_schema;
+    const typedInput = isPlainObject(schema)
+      ? coerceNumericStrings(coerceStringBooleans(input, schema), schema)
+      : input;
+    const parsed = prepareBuiltinShellInput(
+      name,
+      typedInput,
+      getToolOwner(name),
+    );
     if (!parsed.ok) {
       this.auditGateError(
         context,

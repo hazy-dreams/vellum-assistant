@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   coerceArrayShapes,
+  coerceNumericStrings,
   coerceStringBooleans,
   validateInputAgainstSchema,
 } from "../skills/validate-input.js";
@@ -798,5 +799,49 @@ describe("validateInputAgainstSchema — purity", () => {
 
     expect(input).toEqual(inputSnapshot);
     expect(schema).toEqual(schemaSnapshot);
+  });
+});
+
+describe("coerceNumericStrings", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      timeout_seconds: { type: "number" },
+      limit: { type: "integer" },
+      label: { type: "string" },
+      either: { type: ["number", "null"] },
+    },
+  };
+
+  test("reads plain decimal strings as numbers for number and integer properties", () => {
+    expect(
+      coerceNumericStrings(
+        { timeout_seconds: " -1.5 ", limit: "100", label: "7" },
+        schema,
+      ),
+    ).toEqual({ timeout_seconds: -1.5, limit: 100, label: "7" });
+  });
+
+  test("leaves values that are not plain decimals for validation to reject", () => {
+    for (const raw of ["", "abc", "0x10", "1e3", "Infinity", "1.", ".5"]) {
+      expect(coerceNumericStrings({ timeout_seconds: raw }, schema)).toEqual({
+        timeout_seconds: raw,
+      });
+    }
+  });
+
+  test("leaves a fractional or unsafe value on an integer property", () => {
+    expect(coerceNumericStrings({ limit: "2.5" }, schema)).toEqual({
+      limit: "2.5",
+    });
+    expect(
+      coerceNumericStrings({ limit: "12345678901234567890" }, schema),
+    ).toEqual({ limit: "12345678901234567890" });
+  });
+
+  test("returns the input by reference when nothing applies", () => {
+    const input = { timeout_seconds: 5, either: "3" };
+    expect(coerceNumericStrings(input, schema)).toBe(input);
+    expect(coerceNumericStrings(input, undefined)).toBe(input);
   });
 });
