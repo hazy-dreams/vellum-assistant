@@ -137,7 +137,7 @@ A plain build never checks for updates. To ship updates to your own Macs, you ne
    security export -k <signing keychain> -t identities -f pkcs12 -P <password> -o signing.p12
    ```
 
-   From then on `.github/workflows/fork-release.yaml` checks every 4 hours and, when `main` has changed since the latest release, does steps 2 and 3 itself: it builds and signs the next patch version and publishes it as latest, together with the source `vellum upgrade` builds from. If nothing changed it does nothing. Delete `signing.p12` afterwards. GitHub pauses scheduled workflows in public repositories after 60 days without commits; re-enable it on the Actions tab.
+   From then on `.github/workflows/fork-release.yaml` checks every hour and, when `main` has changed since the latest release, does steps 2 and 3 itself: it builds and signs the next patch version and publishes it as latest, together with the source `vellum upgrade` builds from. If nothing changed it does nothing. Delete `signing.p12` afterwards. GitHub pauses scheduled workflows in public repositories after 60 days without commits; re-enable it on the Actions tab.
 
 2. **Build a release** with a version higher than the installed one and your feed baked in. For a GitHub fork, the feed is the latest release's download folder:
 
