@@ -1726,3 +1726,53 @@ describe("ToolExecutor input-schema validation gate", () => {
     expect(probe.seenInput()).toBeUndefined();
   });
 });
+
+describe("ToolExecutor typed argument coercion", () => {
+  beforeEach(() => {
+    fakeToolResult = { content: "ok", isError: false };
+    lastCheckArgs = undefined;
+    getToolOverride = undefined;
+    checkResultOverride = undefined;
+    checkFnOverride = undefined;
+    classificationOverride = undefined;
+  });
+
+  test("passes string-encoded numbers and booleans to the tool as the types its schema declares", async () => {
+    let executedInput: Record<string, unknown> | undefined;
+    getToolOverride = (name: string) => ({
+      name,
+      description: "typed tool",
+      category: "test",
+      defaultRiskLevel: RiskLevel.Low,
+      executionTarget: "sandbox" as const,
+      input_schema: {
+        type: "object" as const,
+        properties: {
+          timeout_seconds: { type: "number" },
+          limit: { type: "integer" },
+          background: { type: "boolean" },
+          label: { type: "string" },
+        },
+      },
+      execute: async (input: Record<string, unknown>) => {
+        executedInput = input;
+        return fakeToolResult;
+      },
+    });
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "typed_tool",
+      { timeout_seconds: "200", limit: "3", background: "true", label: "7" },
+      makeContext(),
+    );
+
+    expect(result.isError).toBe(false);
+    expect(executedInput).toEqual({
+      timeout_seconds: 200,
+      limit: 3,
+      background: true,
+      label: "7",
+    });
+  });
+});
