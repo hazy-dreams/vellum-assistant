@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { ClaudeSessionCompaction } from "../agent/claude-sdk/compact.js";
 import { Conversation } from "../daemon/conversation.js";
 import { formatCleanResult } from "../daemon/conversation-process.js";
+import { resolveStoredMessageText } from "../i18n/index.js";
 import type { Message } from "../providers/types.js";
 
 const history: Message[] = [
@@ -94,7 +95,7 @@ describe("Conversation.forceClean", () => {
     expect(claude.self.messages).toBe(history);
   });
 
-  test("tells the user why nothing was cleaned", () => {
+  test("stores why nothing was cleaned as a translatable key", () => {
     expect(
       formatCleanResult({
         previousEstimatedInputTokens: 1_234,
@@ -103,8 +104,11 @@ describe("Conversation.forceClean", () => {
         preservedMessages: 2,
         selfManaged: true,
       }),
+    ).toBe("conversation.clean.selfManaged");
+    expect(
+      resolveStoredMessageText("conversation.clean.selfManaged", "es"),
     ).toBe(
-      "Nothing to clean. Claude manages its own context in this conversation; use /compact to compact it.",
+      "No hay nada que limpiar. Claude gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
     );
   });
 });

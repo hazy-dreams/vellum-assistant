@@ -2,6 +2,10 @@ import { peekAcpSessionManager } from "../../acp/index.js";
 import { GUARDIAN_TERMINAL_REASON_SUPERSEDED } from "../../api/responses/home.js";
 import { syncTerminalGuardianRequestStatus } from "../../approvals/guardian-request-status-sync.js";
 import {
+  resolveStoredMessageText,
+  type SupportedLocale,
+} from "../../i18n/index.js";
+import {
   clearAll,
   getConversation,
   isSuppressedQueuedMessage,
@@ -174,6 +178,7 @@ export interface MetaSlashCommandResult {
 export async function resolveMetaSlashCommand(
   conversationId: string,
   command: string,
+  locale?: SupportedLocale,
 ): Promise<MetaSlashCommandResult | null> {
   const resolvedId = resolveConversationId(conversationId);
   if (!resolvedId) {
@@ -213,7 +218,7 @@ export async function resolveMetaSlashCommand(
       const result = await conversation.forceClean();
       return {
         kind: "clean",
-        text: formatCleanResult(result),
+        text: resolveStoredMessageText(formatCleanResult(result), locale),
         contextUsage: {
           tokens: result.estimatedInputTokens,
           maxTokens: result.maxInputTokens,

@@ -119,6 +119,7 @@ import type { AbortReason } from "../util/abort-reasons.js";
 import { UserError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { withSqliteRetry } from "../util/sqlite-retry.js";
+import { safeStringSlice } from "../util/unicode.js";
 import type { WorkspaceGitService } from "../workspace/git-service.js";
 import type { commitTurnChanges } from "../workspace/turn-commit.js";
 import { trackDaemonActivity, turnActivityLabel } from "./activity-trail.js";
@@ -3141,7 +3142,7 @@ export class Conversation {
           keepFrom: tailIndex,
           ...(rowText
             ? {
-                instructions: `Keep the conversation from the message starting "${rowText.replace(/\s+/g, " ").trim().slice(0, 200)}" onward in full detail, and summarize only what came before it.`,
+                instructions: `Keep the conversation from the message starting "${safeStringSlice(rowText.replace(/\s+/g, " ").trim(), 0, 200)}" onward in full detail, and summarize only what came before it.`,
               }
             : {}),
         });

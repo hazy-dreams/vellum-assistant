@@ -55,8 +55,11 @@ const failed = (message: string): ProviderError =>
 
 /**
  * Runs Claude's own `/compact` on the conversation's Claude session, which
- * owns the history Claude continues from. Returns null when Claude has no
- * session for the conversation, so there is nothing of Claude's to compact.
+ * owns the history Claude continues from. Returns null when there is nothing
+ * of Claude's to save: Claude has no session for the conversation, or the
+ * last block it saw is gone from history (another model's compaction
+ * summarized it away), so it is unknown which messages Claude's summary
+ * would cover.
  */
 export async function compactClaudeSession(
   options: CompactClaudeSessionOptions,
@@ -66,7 +69,7 @@ export async function compactClaudeSession(
     options.conversationDir,
   ).savedSession(options.messages);
   if (
-    !saved ||
+    saved?.lastSeenMessage === undefined ||
     !(await (options.sessionExists ?? claudeSessionExists)(
       saved.sessionId,
       cwd,
@@ -176,7 +179,7 @@ export async function compactClaudeSession(
       summary,
       keepFrom: Math.min(
         options.keepFrom ?? harnessTailStart(options.messages),
-        saved.lastSeenMessage ?? Infinity,
+        saved.lastSeenMessage,
       ),
     };
   } finally {

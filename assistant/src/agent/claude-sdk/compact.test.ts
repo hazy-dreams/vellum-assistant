@@ -208,6 +208,21 @@ describe("compactClaudeSession", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("leaves history to Vellum's compactor once Claude's last block is gone", async () => {
+    await savedSession([user("One"), assistant("Claude answered")]);
+    const calls: Call[] = [];
+
+    // Another model's compaction summarized Claude's last reply away, so
+    // Claude's summary could not say what it covers.
+    const result = await run(
+      [user("Summary of earlier turns"), assistant("Another model answered")],
+      calls,
+    );
+
+    expect(result).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
   test("reports Claude's compaction error", async () => {
     const history = [user("One"), assistant("Answer")];
     await savedSession(history);

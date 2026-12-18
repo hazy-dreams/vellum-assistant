@@ -44,6 +44,7 @@ import {
 import { normalizeConversationType } from "../../daemon/message-types/shared.js";
 import { bestEffortModeSessionTracking } from "../../daemon/mode-session-tracking.js";
 import { stripConversationIds } from "../../home/feed-writer.js";
+import { localeFromAcceptLanguage } from "../../i18n/index.js";
 import {
   archiveConversation,
   batchSetConversationPlacement,
@@ -828,6 +829,7 @@ async function handleRetryLastAssistantTurn({
 async function handleResolveMetaSlashCommand({
   pathParams = {},
   body = {},
+  headers,
 }: RouteHandlerArgs) {
   const command = body.command as string | undefined;
   if (!command || typeof command !== "string") {
@@ -835,7 +837,11 @@ async function handleResolveMetaSlashCommand({
   }
   let result: Awaited<ReturnType<typeof resolveMetaSlashCommand>>;
   try {
-    result = await resolveMetaSlashCommand(pathParams.id!, command);
+    result = await resolveMetaSlashCommand(
+      pathParams.id!,
+      command,
+      localeFromAcceptLanguage(headers?.["accept-language"]),
+    );
   } catch (err) {
     if (err instanceof UserError) {
       throw new BadRequestError(err.message);

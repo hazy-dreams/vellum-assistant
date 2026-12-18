@@ -153,9 +153,11 @@ command, and "summarize up to here" does the same with instructions to keep the
 chosen turn onward in full detail. Vellum then saves Claude's summary the same
 way as an automatic compaction, keeping verbatim at least the last exchange and
 everything Claude has not seen yet, so the next turn still finds the last block
-Claude saw. If Claude has no session for the conversation (it has not answered
-there yet, or its transcript is gone), Vellum's compactor runs instead, since
-the next turn will start a session from Vellum's copy. `/clean` does nothing in
+Claude saw. Vellum's compactor runs instead when Claude has no session for the
+conversation (it has not answered there yet, or its transcript is gone), or when
+the last block Claude saw is no longer in Vellum's copy (another model's
+compaction summarized it away), since it is then unknown which messages
+Claude's summary would cover. `/clean` does nothing in
 a Claude chat: Claude never sees Vellum's copy of past turns, so there is
 nothing of Claude's to clean.
 

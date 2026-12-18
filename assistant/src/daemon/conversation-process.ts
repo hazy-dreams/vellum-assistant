@@ -20,7 +20,11 @@ import {
   type TurnInterfaceContext,
 } from "../channels/types.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
-import type { SupportedLocale } from "../i18n/index.js";
+import {
+  MESSAGE_KEYS,
+  resolveStoredMessageText,
+  type SupportedLocale,
+} from "../i18n/index.js";
 import { extractPreferences } from "../notifications/preference-extractor.js";
 import { createPreference } from "../notifications/preferences-store.js";
 import {
@@ -143,8 +147,9 @@ export function formatSummarizeUpToResult(result: ContextWindowResult): string {
 
 /** Format the result of a forced clean into a user-facing message. */
 export function formatCleanResult(result: CleanResult): string {
+  // Stored as a message key; each edge resolves it in the reader's locale.
   if (result.selfManaged) {
-    return "Nothing to clean. Claude manages its own context in this conversation; use /compact to compact it.";
+    return MESSAGE_KEYS.CONVERSATION_CLEAN_SELF_MANAGED;
   }
   const reclaimed =
     result.previousEstimatedInputTokens - result.estimatedInputTokens;
@@ -1080,7 +1085,7 @@ async function drainSingleMessage(
 
       next.onEvent({
         type: "assistant_text_delta",
-        text: responseText,
+        text: resolveStoredMessageText(responseText, next.locale),
         conversationId: conversation.conversationId,
       });
       next.onEvent({
@@ -2356,7 +2361,7 @@ export async function processMessage(
 
       onEvent({
         type: "assistant_text_delta",
-        text: responseText,
+        text: resolveStoredMessageText(responseText, locale),
         conversationId: conversation.conversationId,
       });
       onEvent({

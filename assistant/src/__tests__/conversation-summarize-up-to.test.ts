@@ -414,6 +414,25 @@ describe("Conversation.summarizeUpToMessage", () => {
     expect(compactCalls[0].harnessSummary).toBe("Claude's summary");
   });
 
+  test("a Claude chat never cuts a character in half in the instructions", async () => {
+    // 199 code units, then an emoji whose surrogate pair straddles the limit.
+    mockDbMessages[4] = {
+      ...mockDbMessages[4]!,
+      content: [{ type: "text", text: `${"x".repeat(199)}\u{1F600} and more` }],
+    };
+    const conversation = makeConversation();
+    const compactClaudeSession = mock(
+      async (_options: { instructions?: string }) => null,
+    );
+    Object.assign(conversation, { compactClaudeSession });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    const instructions = compactClaudeSession.mock.calls[0]![0].instructions!;
+    expect(instructions).toContain(`"${"x".repeat(199)}"`);
+    expect(instructions).not.toContain("\uD83D");
+  });
+
   test("a Claude chat keeps from Claude's last message when it saw less", async () => {
     const conversation = makeConversation();
     Object.assign(conversation, {
