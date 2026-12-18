@@ -129,12 +129,41 @@ usage remains uncalibrated because it can aggregate multiple calls without a
 reliable input boundary. Aggregate events never train one prompt's estimate;
 usage totals and call counts retain their existing accounting.
 
-Calibrated estimates feed Vellum's existing turn-start compaction checks. They do
-not add checks or stop/restart machinery inside a running SDK query. The shared
-calibrator retains its minimum-sample and outlier guards, smoothing and
-process-local lifetime: restarting clears learned corrections. This is not an
-exact tokenizer or a guarantee that every native call stays below the configured
-Vellum budget.
+Calibrated estimates feed Vellum's shared budget estimators, but they no longer
+trigger compaction for SDK conversations (see below). The shared calibrator retains
+its minimum-sample and outlier guards, smoothing and process-local lifetime:
+restarting clears learned corrections. This is not an exact tokenizer.
+
+Claude Code compacts SDK conversations itself. Every run, including resumes,
+sets `autoCompactEnabled` and an `autoCompactWindow` read from the profile's
+current `contextWindow.maxInputTokens` (clamped to the 100k to 1M range Claude
+Code accepts), so a budget change in settings applies on the next run without
+restarting the session.
+
+`claude-agent-sdk` is listed in `SELF_COMPACTING_PROVIDER_KINDS`
+(`config/llm-context-resolution.ts`), which sets `compactsItself` on the
+effective context window. For those routes Vellum does not compact: the
+turn-start budget gate and the context overflow recovery pipeline are off,
+`Conversation.maybeCompact` returns nothing (covering the wake pre-run check),
+and idle compaction skips the conversation. Manual `/compact` still runs
+Vellum's compactor, which changes history and starts a fresh SDK session on the
+next turn.
+
+When Claude compacts during a foreground turn, the runtime captures the summary
+from the `PostCompact` hook and the `compact_boundary` event, then saves it into
+canonical history through the model-neutral `HarnessCompaction`
+(`agent/harness-compaction.ts`) and `applyHarnessSummary`
+(`context/compactor.ts`). No second summarization call is made. The summary
+replaces history before the last assistant message, which stays verbatim with
+everything after it, and clients see the usual compaction start and end events.
+Vellum's prompt injections (such as workspace notes) return on the next turn,
+not within the turn that compacted.
+
+Background wakes do not save Claude's summary, because the wake path holds
+indexes into history while it runs. Claude still compacts its own session
+during a wake, and Vellum's copy only grows, so the next turn resumes the same
+session and the next foreground compaction brings canonical history back in
+line.
 
 ## History, resume and interruption
 
@@ -143,7 +172,10 @@ in `.claude-sdk-session.json` within its conversation directory. Native Claude
 transcripts remain managed by Claude Code. Resume requires an exact canonical
 history prefix and matching runtime fingerprint. Dirty, aborted, changed or
 forked sessions rebuild from labelled history on a new user request; the same
-interrupted prompt is never automatically replayed.
+interrupted prompt is never automatically replayed. After a run that saved a
+Claude compaction, the session file is re-stamped with the compacted history
+instead of failing the prefix check, so the next turn resumes Claude's
+compacted session rather than replaying the full transcript.
 
 Historical tools/results are inert context when bootstrapping a session. Current
 images and PDFs use the SDK's native content blocks. Vellum memory injections
