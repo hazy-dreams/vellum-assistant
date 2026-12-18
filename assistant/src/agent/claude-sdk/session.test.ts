@@ -306,6 +306,73 @@ describe("ClaudeSdkSessionStore", () => {
     expect(next.messages).toEqual([user("Long task")]);
   });
 
+  test.each<[string, ContentBlock]>([
+    [
+      "inline image",
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: PNG_B64 },
+      },
+    ],
+    [
+      "uploaded file",
+      {
+        type: "file",
+        source: { type: "base64", media_type: "text/plain", data: "aGk=" },
+        _attachmentId: "upload",
+      },
+    ],
+  ])(
+    "does not replay an interrupted request ending in an %s",
+    async (_name, media) => {
+      const withText: Message = {
+        role: "user",
+        content: [...user("Look at this").content, media],
+      };
+      const mediaOnly: Message = { role: "user", content: [media] };
+      for (const request of [withText, mediaOnly]) {
+        const fresh = new ClaudeSdkSessionStore(
+          join(directory, _name, String(request.content.length)),
+        );
+        await fresh.begin({ messages: [request], sessionExists });
+        await expect(
+          fresh.begin({ messages: [request], sessionExists }),
+        ).rejects.toThrow("cannot be replayed automatically");
+      }
+    },
+  );
+
+  test("an upload stored as a reference is the block Claude already saw", async () => {
+    const live: Message = {
+      role: "user",
+      content: [
+        {
+          type: "image",
+          source: { type: "base64", media_type: "image/png", data: PNG_B64 },
+          _attachmentId: "upload",
+        },
+      ],
+    };
+    const stored: Message = {
+      role: "user",
+      content: [
+        {
+          type: "image",
+          source: {
+            type: "workspace_ref",
+            media_type: "image/png",
+            attachmentId: "upload",
+            sizeBytes: 68,
+          },
+        },
+      ],
+    };
+    await store.begin({ messages: [live], sessionExists });
+    await expect(
+      store.begin({ messages: [stored], sessionExists }),
+    ).rejects.toThrow("cannot be replayed automatically");
+  });
+
   test("a repeated request after an interruption is new, not the interrupted one", async () => {
     await store.begin({ messages: [user("yes")], sessionExists });
     const next = await store.begin({

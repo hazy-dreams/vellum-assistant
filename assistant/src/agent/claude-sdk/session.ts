@@ -94,6 +94,15 @@ function blockAnchor(
     case "tool_result":
     case "web_search_tool_result":
       return hash([role, block.type, block.tool_use_id]);
+    case "image":
+    case "file":
+      return hash([
+        role,
+        block.type,
+        block.source.type === "workspace_ref"
+          ? block.source.attachmentId
+          : (block._attachmentId ?? block.source.data),
+      ]);
     default:
       return undefined;
   }
