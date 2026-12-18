@@ -139,13 +139,13 @@ function lastSeenMark(messages: Message[]): SeenMark {
 }
 
 /**
- * Splits history after the block Claude saw last. A repeated block (the same
- * text sent twice) resolves to the copy nearest the saved position.
+ * The block Claude saw last. A repeated block (the same text sent twice)
+ * resolves to the copy nearest the saved position.
  */
-function splitAfterLastSeen(
+function findLastSeen(
   messages: Message[],
   { lastSeen, lastSeenPosition = 0 }: SeenMark,
-): [Message[], Message[]] | undefined {
+): BlockPosition | undefined {
   let match: BlockPosition | undefined;
   let distance = Infinity;
   blockPositions(messages).forEach((position, index) => {
@@ -155,7 +155,16 @@ function splitAfterLastSeen(
       distance = gap;
     }
   });
-  if (!lastSeen || !match) {
+  return lastSeen ? match : undefined;
+}
+
+/** Splits history after the block Claude saw last. */
+function splitAfterLastSeen(
+  messages: Message[],
+  mark: SeenMark,
+): [Message[], Message[]] | undefined {
+  const match = findLastSeen(messages, mark);
+  if (!match) {
     return undefined;
   }
   const { role, content } = messages[match.message]!;
@@ -295,6 +304,24 @@ export class ClaudeSdkSessionStore {
         currentTurnStart,
       };
     });
+  }
+
+  /**
+   * The conversation's saved Claude session, with the index of the message
+   * holding the last block Claude saw when that block is still in `messages`.
+   */
+  async savedSession(
+    messages: Message[],
+  ): Promise<{ sessionId: string; lastSeenMessage?: number } | undefined> {
+    const stored = await this.readState();
+    if (stored?.conversationKey !== this.conversationKey) {
+      return undefined;
+    }
+    const match = findLastSeen(messages, stored);
+    return {
+      sessionId: stored.sessionId,
+      ...(match ? { lastSeenMessage: match.message } : {}),
+    };
   }
 
   /** Call only after a successful terminal SDK result and canonical history update. */

@@ -15,6 +15,7 @@
  * - conversation-usage.ts        — recordUsage
  */
 
+import type { ClaudeSessionCompaction } from "../agent/claude-sdk/compact.js";
 import { repairHistory } from "../agent/history-repair/history-repair.js";
 import type { AgentLoopConfig, PreparedModelCall } from "../agent/loop.js";
 import { AgentLoop } from "../agent/loop.js";
@@ -249,6 +250,8 @@ export interface CleanResult {
   estimatedInputTokens: number;
   maxInputTokens: number;
   preservedMessages: number;
+  /** Set when nothing was cleaned because Claude manages the context itself. */
+  selfManaged?: boolean;
 }
 
 /**
@@ -2980,7 +2983,55 @@ export class Conversation {
   async forceCompact(
     onEvent?: (msg: AssistantEvent) => void,
   ): Promise<ContextWindowResult> {
-    return this.runUserCompaction(() => this.runCompaction(true), onEvent);
+    return this.runUserCompaction(async () => {
+      const claude = await this.compactClaudeSession();
+      return this.runCompaction(
+        true,
+        undefined,
+        claude
+          ? {
+              fixedTailStartIndex: claude.keepFrom,
+              harnessSummary: claude.summary,
+            }
+          : undefined,
+      );
+    }, onEvent);
+  }
+
+  /**
+   * Claude chats continue Claude's own session, so compacting one means
+   * Claude compacting that session; Vellum then saves Claude's summary over
+   * its own copy of the history. Null when the conversation is not a Claude
+   * chat or Claude has no session for it yet, so Vellum's compactor runs.
+   */
+  private async compactClaudeSession(
+    options: { keepFrom?: number; instructions?: string } = {},
+  ): Promise<ClaudeSessionCompaction | null> {
+    if (!this.compactsItself()) {
+      return null;
+    }
+    const conversation = getConversation(this.conversationId);
+    const { resolveConfiguredProvider } =
+      await import("../providers/provider-send-message.js");
+    const configured = await resolveConfiguredProvider("mainAgent", {
+      overrideProfile: resolveOverrideProfile(this) ?? undefined,
+      selectionSeed: this.conversationId,
+    });
+    if (!conversation || configured?.provider.name !== "claude-agent-sdk") {
+      return null;
+    }
+    const { compactClaudeSession } =
+      await import("../agent/claude-sdk/compact.js");
+    return compactClaudeSession({
+      conversationDir: getResolvedConversationDirPath(
+        this.conversationId,
+        conversation.createdAt,
+      ),
+      messages: this.messages,
+      model: configured.resolvedConfig.model,
+      signal: this.abortController?.signal,
+      ...options,
+    });
   }
 
   /**
@@ -3083,22 +3134,34 @@ export class Conversation {
           firstRowByHistoryIndex[historyIndex] = rowIndex;
         }
       }
-      return await this.runUserCompaction(
-        () =>
-          this.runCompaction(true, undefined, {
-            fixedTailStartIndex: tailIndex,
-            // When repair merged preceding continuation rows into the
-            // boundary's message, the row boundary retreats to the message's
-            // first contributing row: the summary call reads
-            // messages[0..tailIndex), which excludes the merged rows' content,
-            // so the image manifest and watermarks must not treat them as
-            // summarized.
-            fixedBoundaryRowIndex:
-              firstRowByHistoryIndex[tailIndex] ?? boundaryRowIndex,
-            fixedBoundaryRowView: { rows, firstRowByHistoryIndex },
-          }),
-        onEvent,
-      );
+      return await this.runUserCompaction(async () => {
+        // Claude summarizes its whole session; the instructions keep the
+        // chosen turn and everything after it in full detail.
+        const claude = await this.compactClaudeSession({
+          keepFrom: tailIndex,
+          ...(rowText
+            ? {
+                instructions: `Keep the conversation from the message starting "${rowText.replace(/\s+/g, " ").trim().slice(0, 200)}" onward in full detail, and summarize only what came before it.`,
+              }
+            : {}),
+        });
+        // Claude's kept tail can start earlier, at the last message it saw.
+        const keepFrom = claude?.keepFrom ?? tailIndex;
+        return this.runCompaction(true, undefined, {
+          fixedTailStartIndex: keepFrom,
+          // When repair merged preceding continuation rows into the
+          // boundary's message, the row boundary retreats to the message's
+          // first contributing row: the summary covers
+          // messages[0..keepFrom), which excludes the merged rows' content,
+          // so the image manifest and watermarks must not treat them as
+          // summarized.
+          fixedBoundaryRowIndex:
+            firstRowByHistoryIndex[keepFrom] ??
+            (keepFrom === tailIndex ? boundaryRowIndex : 0),
+          fixedBoundaryRowView: { rows, firstRowByHistoryIndex },
+          ...(claude ? { harnessSummary: claude.summary } : {}),
+        });
+      }, onEvent);
     } finally {
       // Only undo the temporary guardian context this method installed. If
       // trustContext was legitimately updated at an `await` boundary, the
@@ -3207,6 +3270,8 @@ export class Conversation {
         rows: MessageRow[];
         firstRowByHistoryIndex: (number | null)[];
       };
+      /** Summary Claude wrote when it compacted its own session. */
+      harnessSummary?: string;
     },
   ): Promise<ContextWindowResult> {
     const overrideProfile = resolveOverrideProfile(this) ?? null;
@@ -3269,6 +3334,7 @@ export class Conversation {
       actorTrustClass: this.trustContext?.trustClass,
       fixedTailStartIndex: opts?.fixedTailStartIndex,
       fixedBoundaryRowIndex: opts?.fixedBoundaryRowIndex,
+      harnessSummary: opts?.harnessSummary,
     });
     // Row-exact watermark accounting for a caller-fixed boundary, derived
     // from the cut the compactor ACTUALLY used (`result.compactedMessages`
@@ -3352,6 +3418,17 @@ export class Conversation {
     const previousEstimatedInputTokens = await this.calculateTokens(
       this.messages,
     );
+    // Claude continues its own session rather than reading Vellum's copy of
+    // past turns, so there is nothing of Claude's here to clean.
+    if (this.compactsItself()) {
+      return {
+        previousEstimatedInputTokens,
+        estimatedInputTokens: previousEstimatedInputTokens,
+        maxInputTokens: this.contextWindowManager.maxInputTokens,
+        preservedMessages: this.messages.length,
+        selfManaged: true,
+      };
+    }
     const stripped = stripInjectionsForCompaction(this.messages);
     // The marker is what keeps `loadFromDb` from rehydrating the stripped
     // blocks, so it lands before the ledgers reset (a reset without it would

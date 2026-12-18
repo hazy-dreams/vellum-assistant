@@ -145,9 +145,19 @@ restarting the session.
 effective context window. For those routes Vellum does not compact: the
 turn-start budget gate and the context overflow recovery pipeline are off,
 `Conversation.maybeCompact` returns nothing (covering the wake pre-run check),
-and idle compaction skips the conversation. Manual `/compact` still runs
-Vellum's compactor, which shortens Vellum's copy only; the next turn still
-resumes Claude's session.
+and idle compaction skips the conversation.
+
+Manual compaction goes to Claude too (`agent/claude-sdk/compact.ts`). `/compact`
+resumes the conversation's Claude session with Claude Code's own `/compact`
+command, and "summarize up to here" does the same with instructions to keep the
+chosen turn onward in full detail. Vellum then saves Claude's summary the same
+way as an automatic compaction, keeping verbatim at least the last exchange and
+everything Claude has not seen yet, so the next turn still finds the last block
+Claude saw. If Claude has no session for the conversation (it has not answered
+there yet, or its transcript is gone), Vellum's compactor runs instead, since
+the next turn will start a session from Vellum's copy. `/clean` does nothing in
+a Claude chat: Claude never sees Vellum's copy of past turns, so there is
+nothing of Claude's to clean.
 
 When Claude compacts during a foreground turn, the runtime captures the summary
 from the `PostCompact` hook and the `compact_boundary` event, then saves it into

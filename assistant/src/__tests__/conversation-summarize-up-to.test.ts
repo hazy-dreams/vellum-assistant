@@ -393,6 +393,50 @@ describe("Conversation.summarizeUpToMessage", () => {
     expect(compactCalls[0].messages).toHaveLength(6);
   });
 
+  test("a Claude chat saves Claude's own summary at the chosen turn", async () => {
+    const conversation = makeConversation();
+    const compactClaudeSession = mock(async () => ({
+      summary: "Claude's summary",
+      keepFrom: 4,
+    }));
+    Object.assign(conversation, { compactClaudeSession });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactClaudeSession).toHaveBeenCalledWith({
+      keepFrom: 4,
+      instructions:
+        'Keep the conversation from the message starting "u3" onward in full detail, and summarize only what came before it.',
+    });
+    expect(compactCalls).toHaveLength(1);
+    expect(compactCalls[0].fixedTailStartIndex).toBe(4);
+    expect(compactCalls[0].fixedBoundaryRowIndex).toBe(4);
+    expect(compactCalls[0].harnessSummary).toBe("Claude's summary");
+  });
+
+  test("a Claude chat keeps from Claude's last message when it saw less", async () => {
+    const conversation = makeConversation();
+    Object.assign(conversation, {
+      compactClaudeSession: async () => ({
+        summary: "Claude's summary",
+        keepFrom: 3,
+      }),
+    });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactCalls[0].fixedTailStartIndex).toBe(3);
+    expect(compactCalls[0].fixedBoundaryRowIndex).toBe(3);
+  });
+
+  test("other models summarize with Vellum's compactor", async () => {
+    const conversation = makeConversation();
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactCalls[0].harnessSummary).toBeUndefined();
+  });
+
   test("offsets by the summary message and the compacted row prefix", async () => {
     mockConversation.contextSummary = "earlier summary";
     mockConversation.contextCompactedMessageCount = 2;

@@ -143,6 +143,9 @@ export function formatSummarizeUpToResult(result: ContextWindowResult): string {
 
 /** Format the result of a forced clean into a user-facing message. */
 export function formatCleanResult(result: CleanResult): string {
+  if (result.selfManaged) {
+    return "Nothing to clean. Claude manages its own context in this conversation; use /compact to compact it.";
+  }
   const reclaimed =
     result.previousEstimatedInputTokens - result.estimatedInputTokens;
   return [
