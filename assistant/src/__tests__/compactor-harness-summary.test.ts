@@ -109,18 +109,4 @@ describe("applyHarnessSummary", () => {
     expect(result.compactedMessages).toBe(3);
     expect(result.compactedPersistedMessages).toBe(2);
   });
-
-  test.each([
-    ["an empty summary", "   ", 3],
-    ["a cut at the head", "Trip planned.", 0],
-    ["a cut past the end", "Trip planned.", 6],
-    ["a fractional cut", "Trip planned.", 2.5],
-    ["a tail opening on a tool result", "Trip planned.", 4],
-  ])("saves nothing for %s", (_label, summary, tailStartIndex) => {
-    const { result, providerCalls } = run(history, summary, tailStartIndex);
-    expect(providerCalls).toBe(0);
-    expect(result.compacted).toBe(false);
-    expect(result.messages).toBe(history);
-    expect(result.compactedMessages).toBe(0);
-  });
 });

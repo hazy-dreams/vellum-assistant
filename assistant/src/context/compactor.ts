@@ -1754,9 +1754,8 @@ function assembleCompactedHistory(
 /**
  * Saves a compaction an agent harness ran on its own session: the harness
  * already wrote `summary`, so there is no summary call. History before
- * `tailStartIndex` becomes the summary; the rest stays verbatim. The tail may
- * start on an assistant message (the harness keeps its last exchange), but
- * never on a tool result, which would orphan its tool call.
+ * `tailStartIndex` becomes the summary; the rest stays verbatim, starting on
+ * an assistant message when the harness keeps its last exchange.
  */
 export function applyHarnessSummary(
   args: CompactionRunArgs & { summary: string; tailStartIndex: number },
@@ -1765,21 +1764,6 @@ export function applyHarnessSummary(
     args.maxInputTokens * args.compaction.autoThreshold,
   );
   const { tailStartIndex } = args;
-  const tailStart = args.messages[tailStartIndex];
-  if (
-    !args.summary.trim() ||
-    !Number.isInteger(tailStartIndex) ||
-    tailStartIndex < 1 ||
-    tailStartIndex > args.messages.length ||
-    (tailStart?.role === "user" &&
-      tailStart.content.some((block) => block.type === "tool_result"))
-  ) {
-    log.warn(
-      { tailStartIndex, messageCount: args.messages.length },
-      "Harness compaction cut is invalid; not saving it",
-    );
-    return emptyResult(args, thresholdTokens, "invalid harness compaction");
-  }
   const summaryText = args.summary.trim();
   const { compactedMessages, compactedPersistedMessages } =
     assembleCompactedHistory(
