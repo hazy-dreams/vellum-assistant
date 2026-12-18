@@ -2597,58 +2597,6 @@ paths:
                   - userId
                   - authenticated
                 additionalProperties: false
-  /v1/auto-profile/preview:
-    post:
-      operationId: autoprofile_preview_post
-      summary: Preview the Auto profile's pick for a draft
-      description:
-        Ask the Auto profile which default profile a draft message would run on, using the conversation's recent
-        history when one is given. The pick is kept briefly so the turn that sends the same text reuses it. Spends one
-        Jev call per request.
-      tags:
-        - conversations
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                text:
-                  type: string
-                  minLength: 1
-                  maxLength: 20000
-                conversationId:
-                  type: string
-                  description: Conversation the draft belongs to, for recent history. Omit for a new chat.
-              required:
-                - text
-      responses:
-        "200":
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  profile:
-                    anyOf:
-                      - type: string
-                      - type: "null"
-                  outcome:
-                    type: string
-                    enum:
-                      - routed
-                      - unavailable
-                      - timeout
-                      - error
-                      - fallback
-                  confidence:
-                    type: number
-                required:
-                  - profile
-                  - outcome
-                additionalProperties: false
   /v1/avatar/accent:
     post:
       operationId: avatar_accent_post
@@ -6155,14 +6103,13 @@ paths:
                   type: string
                   enum:
                     - claude-agent-sdk
+                    - chatgpt
                     - anthropic
                     - openai
                     - gemini
                     - fireworks
-                    - openrouter
-                    - chatgpt
-                    - vellum
                     - together
+                    - openrouter
                     - vercel-ai-gateway
                     - minimax
                     - atlascloud
@@ -6349,7 +6296,6 @@ paths:
                 source:
                   type: string
                   enum:
-                    - managed
                     - user
                 label:
                   anyOf:
@@ -6386,10 +6332,6 @@ paths:
                     required:
                       - profile
                       - weight
-                fallbackProfile:
-                  readOnly: true
-                  type: string
-                  minLength: 1
       responses:
         "200":
           description: Successful response
@@ -17145,7 +17087,7 @@ paths:
           description:
             "Filter by provider id. One of: claude-agent-sdk, anthropic, openai, gemini, ollama, fireworks, together,
             openrouter, vercel-ai-gateway, litellm, opencode, openai-compatible, minimax, atlascloud, baseten, ionet,
-            poolside, typesafe, vellum"
+            poolside, typesafe"
       responses:
         "200":
           description: Successful response
@@ -17293,9 +17235,7 @@ paths:
     get:
       operationId: inference_profiles_get
       summary: List effective inference profiles
-      description:
-        "Return the effective profile catalog: code-defined managed defaults merged with user profiles, each
-        annotated with source and (when it has a connection) availability."
+      description: Return the profile catalog, each profile annotated with (when it has a connection) availability.
       tags:
         - inference
       responses:
@@ -17411,9 +17351,7 @@ paths:
         "404":
           description: Profile not found
         "409":
-          description:
-            Profile is still referenced by activeProfile, advisorProfile, a call site, a default-tier override, a mix
-            arm, or another profile's fallbackProfile
+          description: Profile is still referenced by activeProfile, advisorProfile, a helper profile, a call site, or a mix arm
     get:
       operationId: inference_profiles_by_name_get
       summary: Get an effective inference profile
@@ -17493,7 +17431,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/InferenceProfileWriteResult"
         "400":
-          description: Invalid fields, a profile that cannot serve requests, or attempt to edit a managed profile
+          description: Invalid fields or a profile that cannot serve requests
         "404":
           description: Profile not found
   /v1/inference/profiles/{name}/validate:
@@ -17544,7 +17482,7 @@ paths:
           description:
             "Filter by provider. One of: claude-agent-sdk, anthropic, openai, gemini, ollama, fireworks, together,
             openrouter, vercel-ai-gateway, litellm, opencode, openai-compatible, minimax, atlascloud, baseten, ionet,
-            poolside, typesafe, vellum, chatgpt"
+            poolside, typesafe, chatgpt"
       responses:
         "200":
           description: Successful response
@@ -17565,9 +17503,8 @@ paths:
       summary: Create a provider connection
       description:
         Create a new named provider connection. When auth is omitted it is derived from the provider (keyless
-        providers get none, vellum gets platform, everything else needs credential for api_key auth). An explicit auth
-        object must agree with the provider; platform auth belongs to vellum and only to vellum. Fails with 409 if a
-        connection with this name already exists.
+        providers get none, everything else needs credential for api_key auth). An explicit auth object must agree with
+        the provider. Fails with 409 if a connection with this name already exists.
       tags:
         - inference
       requestBody:
@@ -17619,9 +17556,7 @@ paths:
     delete:
       operationId: inference_providerconnections_by_name_delete
       summary: Delete a provider connection
-      description:
-        Delete a provider connection. Fails with 400 for the Vellum-managed connection (vellum) which is re-seeded
-        on boot. Fails with 409 if any profile or call-site references the connection.
+      description: Delete a provider connection. Fails with 409 if any profile or call-site references the connection.
       tags:
         - inference
       parameters:
@@ -17644,8 +17579,6 @@ paths:
                 required:
                   - ok
                 additionalProperties: false
-        "400":
-          description: Connection is a Vellum-managed connection and cannot be deleted
         "404":
           description: Connection not found
         "409":
@@ -17677,8 +17610,7 @@ paths:
       description:
         Update an existing connection. Cannot rename or change the provider. Omitting auth keeps the stored auth;
         passing credential alone rotates the key via provider-derived api_key auth. An explicit auth object must agree
-        with the connection's provider; platform auth belongs to vellum and only to vellum. For the Vellum-managed
-        connection (vellum) the auth is locked to platform; label remains editable.
+        with the connection's provider.
       tags:
         - inference
       parameters:
@@ -17723,7 +17655,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SavedProviderConnection"
         "400":
-          description: Invalid auth schema, or attempt to change auth on a managed connection
+          description: Invalid auth schema
         "404":
           description: Connection not found
   /v1/inference/send:
@@ -39424,7 +39356,6 @@ components:
           anyOf:
             - type: string
               enum:
-                - managed
                 - user
             - type: "null"
         label:
@@ -39475,12 +39406,6 @@ components:
                 required:
                   - profile
                   - weight
-            - type: "null"
-        fallbackProfile:
-          anyOf:
-            - readOnly: true
-              type: string
-              minLength: 1
             - type: "null"
       additionalProperties: {}
     InputModalities:
@@ -39693,7 +39618,6 @@ components:
         - ionet
         - poolside
         - typesafe
-        - vellum
         - chatgpt
     Auth:
       oneOf:
@@ -39708,13 +39632,6 @@ components:
           required:
             - type
             - credential
-        - type: object
-          properties:
-            type:
-              type: string
-              const: platform
-          required:
-            - type
         - type: object
           properties:
             type:
@@ -39951,14 +39868,13 @@ components:
                   type: string
                   enum:
                     - claude-agent-sdk
+                    - chatgpt
                     - anthropic
                     - openai
                     - gemini
                     - fireworks
-                    - openrouter
-                    - chatgpt
-                    - vellum
                     - together
+                    - openrouter
                     - vercel-ai-gateway
                     - minimax
                     - atlascloud
@@ -40295,7 +40211,6 @@ components:
         source:
           type: string
           enum:
-            - managed
             - user
         label:
           anyOf:
@@ -40333,13 +40248,7 @@ components:
               - profile
               - weight
             additionalProperties: false
-        fallbackProfile:
-          readOnly: true
-          type: string
-          minLength: 1
         supportsVision:
-          type: boolean
-        invariant:
           type: boolean
       additionalProperties: {}
     DefaultProviderStatus:
@@ -40350,14 +40259,13 @@ components:
             - type: string
               enum:
                 - claude-agent-sdk
+                - chatgpt
                 - anthropic
                 - openai
                 - gemini
                 - fireworks
-                - openrouter
-                - chatgpt
-                - vellum
                 - together
+                - openrouter
                 - vercel-ai-gateway
                 - minimax
                 - atlascloud
@@ -40383,7 +40291,6 @@ components:
                 - missing_credential
                 - provider_mismatch
                 - unsupported_auth
-                - vellum_unauthenticated
                 - unknown
                 - missing_default
             message:
@@ -40601,9 +40508,7 @@ components:
             - disabled
         source:
           type: string
-          enum:
-            - managed
-            - user
+          const: user
         provider_connection:
           type: string
         availability:
@@ -40633,7 +40538,6 @@ components:
             - missing_credential
             - provider_mismatch
             - unsupported_auth
-            - vellum_unauthenticated
             - unknown
         message:
           type: string
@@ -40759,8 +40663,6 @@ components:
           type: integer
           minimum: -9007199254740991
           maximum: 9007199254740991
-        isManaged:
-          type: boolean
       required:
         - name
         - provider
@@ -40770,7 +40672,6 @@ components:
         - models
         - createdAt
         - updatedAt
-        - isManaged
       additionalProperties: false
     SavedProviderConnection:
       type: object
@@ -40806,8 +40707,6 @@ components:
           type: integer
           minimum: -9007199254740991
           maximum: 9007199254740991
-        isManaged:
-          type: boolean
         endpoint_check:
           $ref: "#/components/schemas/EndpointCheck"
       required:
@@ -40819,7 +40718,6 @@ components:
         - models
         - createdAt
         - updatedAt
-        - isManaged
       additionalProperties: false
     EndpointCheck:
       type: object
@@ -40905,14 +40803,6 @@ components:
           required:
             - type
             - credential
-          additionalProperties: false
-        - type: object
-          properties:
-            type:
-              type: string
-              const: platform
-          required:
-            - type
           additionalProperties: false
         - type: object
           properties:
