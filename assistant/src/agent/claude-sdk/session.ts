@@ -25,15 +25,14 @@ import { ConfigError } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
 
 const SESSION_FILENAME = ".claude-sdk-session.json";
-const CONTEXT_VERSION = 1;
 const HashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const SessionSchema = z
   .object({
-    version: z.literal(2),
+    version: z.literal(3),
     conversationKey: HashSchema,
     sessionId: z.string().uuid(),
-    fingerprint: HashSchema,
-    blockHashes: z.array(HashSchema),
+    lastSeen: HashSchema.optional(),
+    lastSeenPosition: z.number().int().nonnegative().optional(),
     inFlight: z.boolean(),
     runId: z.string().uuid(),
   })
@@ -73,87 +72,95 @@ async function withSessionLock<T>(
   }
 }
 
-function stableJson(value: unknown): string {
-  const serialized = JSON.stringify(value, (_key, entry: unknown) => {
-    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-      return Object.fromEntries(
-        Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-      );
-    }
-    return entry;
-  });
-  if (serialized === undefined) {
-    throw new ConfigError("Claude session context must be JSON serializable.");
-  }
-  return serialized;
-}
-
 function hash(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex");
-}
-
-export function createSdkSessionFingerprint(configuration: unknown): string {
-  return hash({ contextVersion: CONTEXT_VERSION, configuration });
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
 const sessionLog = getLogger("claude-sdk-session");
 
-function hashesMatchPrefix(prefix: string[], values: string[]): boolean {
-  return (
-    prefix.length <= values.length &&
-    prefix.every((entry, index) => entry === values[index])
-  );
+/** Identifies a block by what Claude saw, ignoring fields only Vellum keeps. */
+function blockAnchor(
+  role: Message["role"],
+  block: ContentBlock,
+): string | undefined {
+  switch (block.type) {
+    case "text":
+      return block.text.trim()
+        ? hash([role, block.type, block.text])
+        : undefined;
+    case "tool_use":
+    case "server_tool_use":
+      return hash([role, block.type, block.id]);
+    case "tool_result":
+    case "web_search_tool_result":
+      return hash([role, block.type, block.tool_use_id]);
+    default:
+      return undefined;
+  }
 }
 
-/** UI is presentation only. Opaque reasoning remains part of native identity. */
-function identityBlocks(blocks: ContentBlock[]): ContentBlock[] {
-  return blocks.flatMap((block): ContentBlock[] => {
-    if (block.type === "ui_surface") {
-      return [];
-    }
-    if (block.type === "text") {
-      return [{ type: "text", text: block.text }];
-    }
-    if (block.type === "tool_result") {
-      const { contentBlocks, ...result } = block;
-      const nested = identityBlocks(contentBlocks ?? []);
-      return [
-        nested.length > 0 ? { ...result, contentBlocks: nested } : result,
-      ];
-    }
-    return [block];
-  });
+interface BlockPosition {
+  message: number;
+  block: number;
+  anchor: string | undefined;
 }
 
-function historyHashes(messages: Message[]): string[] {
-  return messages.flatMap((message) =>
-    identityBlocks(message.content).map((block) =>
-      hash({ role: message.role, block }),
+/** Every non-UI block in order, so positions survive UI decoration. */
+function blockPositions(messages: Message[]): BlockPosition[] {
+  return messages.flatMap(({ role, content }, message) =>
+    content.flatMap((block, index) =>
+      block.type === "ui_surface"
+        ? []
+        : [{ message, block: index, anchor: blockAnchor(role, block) }],
     ),
   );
 }
 
-/** Splits within a message when role normalization crosses the saved frontier. */
-function splitHistory(
-  messages: Message[],
-  frontier: number,
-): [Message[], Message[]] {
-  const historical: Message[] = [];
-  const appended: Message[] = [];
-  let remaining = frontier;
-  for (const message of messages) {
-    const content = identityBlocks(message.content);
-    const before = content.slice(0, remaining);
-    const after = content.slice(remaining);
-    if (before.length > 0) {
-      historical.push({ role: message.role, content: before });
+type SeenMark = Pick<SessionState, "lastSeen" | "lastSeenPosition">;
+
+function lastSeenMark(messages: Message[]): SeenMark {
+  const positions = blockPositions(messages);
+  for (let index = positions.length - 1; index >= 0; index--) {
+    const { anchor } = positions[index]!;
+    if (anchor) {
+      return { lastSeen: anchor, lastSeenPosition: index };
     }
-    if (after.length > 0) {
-      appended.push({ role: message.role, content: after });
-    }
-    remaining = Math.max(0, remaining - content.length);
   }
-  return [historical, appended];
+  return {};
+}
+
+/**
+ * Splits history after the block Claude saw last. A repeated block (the same
+ * text sent twice) resolves to the copy nearest the saved position.
+ */
+function splitAfterLastSeen(
+  messages: Message[],
+  { lastSeen, lastSeenPosition = 0 }: SeenMark,
+): [Message[], Message[]] | undefined {
+  let match: BlockPosition | undefined;
+  let distance = Infinity;
+  blockPositions(messages).forEach((position, index) => {
+    const gap = Math.abs(index - lastSeenPosition);
+    if (position.anchor === lastSeen && gap < distance) {
+      match = position;
+      distance = gap;
+    }
+  });
+  if (!lastSeen || !match) {
+    return undefined;
+  }
+  const { role, content } = messages[match.message]!;
+  const tail = content.slice(match.block + 1);
+  return [
+    [
+      ...messages.slice(0, match.message),
+      { role, content: content.slice(0, match.block + 1) },
+    ],
+    [
+      ...(tail.length > 0 ? [{ role, content: tail }] : []),
+      ...messages.slice(match.message + 1),
+    ],
+  ];
 }
 
 function hasUserRequest(message: Message): boolean {
@@ -177,7 +184,28 @@ function lastRequestIndex(messages: Message[]): number {
   return -1;
 }
 
-/** Stores only session identifiers and canonical-history hashes, never credentials. */
+/** Index after the last assistant output: where the trailing user turn begins. */
+function userTurnStart(messages: Message[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (
+      message.role === "assistant" &&
+      message.content.some((block) => block.type !== "ui_surface")
+    ) {
+      return index + 1;
+    }
+  }
+  return 0;
+}
+
+const REPLAY_ERROR =
+  "Claude Agent needs a new user request. A completed or interrupted prompt cannot be replayed automatically.";
+
+/**
+ * Maps a conversation to its Claude session, which owns the conversation's
+ * history. Stores only session identifiers and an anchor hash, never content
+ * or credentials.
+ */
 export class ClaudeSdkSessionStore {
   private readonly directory: string;
   private readonly path: string;
@@ -189,78 +217,63 @@ export class ClaudeSdkSessionStore {
     this.conversationKey = hash(this.directory);
   }
 
+  /**
+   * Resumes the saved session whenever Claude still has it. Only history
+   * after the last block Claude saw is sent (for example turns another model
+   * answered); without that anchor, or after an interrupted run, only the
+   * trailing user turn is sent.
+   */
   async begin(options: {
     messages: Message[];
-    fingerprint: string;
+    sessionExists: (sessionId: string) => Promise<boolean>;
   }): Promise<ClaudeSdkTurn> {
     return withSessionLock(this.path, async () => {
-      if (!HashSchema.safeParse(options.fingerprint).success) {
-        throw new ConfigError(
-          "Invalid Claude session configuration fingerprint.",
-        );
-      }
       const canonicalMessages = structuredClone(options.messages);
-      const inputHashes = historyHashes(canonicalMessages);
-      const previous = await this.readState();
-      let frontier: number | undefined;
-      if (
-        previous?.conversationKey === this.conversationKey &&
-        hashesMatchPrefix(previous.blockHashes, inputHashes)
-      ) {
-        frontier = previous.blockHashes.length;
+      const stored = await this.readState();
+      const previous =
+        stored?.conversationKey === this.conversationKey ? stored : undefined;
+      const split = previous
+        ? splitAfterLastSeen(canonicalMessages, previous)
+        : undefined;
+      const resume =
+        !!previous && (await options.sessionExists(previous.sessionId));
+      let messages: Message[];
+      let currentTurnStart: number;
+      if (resume) {
+        const unseen = split?.[1] ?? canonicalMessages;
+        messages =
+          split && !previous.inFlight
+            ? unseen
+            : unseen.slice(userTurnStart(unseen));
+        currentTurnStart = userTurnStart(messages);
+      } else {
+        messages = split ? [...split[0], ...split[1]] : canonicalMessages;
+        currentTurnStart = split
+          ? split[0].length + userTurnStart(split[1])
+          : lastRequestIndex(messages);
       }
-      const matchingPrefix = frontier !== undefined;
-      const [historical, appended] =
-        frontier !== undefined
-          ? splitHistory(canonicalMessages, frontier)
-          : [[], canonicalMessages];
-      if (!appended.some(hasUserRequest)) {
-        throw new ConfigError(
-          "Claude Agent needs a new user request. A completed or interrupted prompt cannot be replayed automatically.",
-        );
+      if (!messages.slice(currentTurnStart).some(hasUserRequest)) {
+        throw new ConfigError(REPLAY_ERROR);
       }
-      const resume = Boolean(
-        matchingPrefix &&
-        previous &&
-        !previous.inFlight &&
-        previous.fingerprint === options.fingerprint,
-      );
-      if (!resume) {
-        // Diagnostics only (no content logged): why a turn could not resume.
-        const firstMismatch = previous
-          ? previous.blockHashes.findIndex(
-              (entry, index) => entry !== inputHashes[index],
-            )
-          : -1;
+      if (!resume || !split) {
         sessionLog.info(
           {
-            hasPrevious: !!previous,
-            keyMatch: previous?.conversationKey === this.conversationKey,
-            previousLength: previous?.blockHashes.length ?? null,
-            inputLength: inputHashes.length,
-            firstMismatch,
+            hasPrevious: !!stored,
+            keyMatch: !!previous,
+            resume,
+            anchorFound: !!split,
             previousInFlight: previous?.inFlight ?? null,
-            fingerprintMatch: previous?.fingerprint === options.fingerprint,
           },
-          "Claude SDK session not resumed",
+          resume
+            ? "Claude SDK session resumed without its history anchor"
+            : "Claude SDK session not resumed",
         );
       }
-      const messages = resume
-        ? appended
-        : matchingPrefix
-          ? [...historical, ...appended]
-          : canonicalMessages;
-      const currentTurnStart = resume
-        ? 0
-        : matchingPrefix
-          ? historical.length
-          : lastRequestIndex(messages);
       const state: SessionState = {
-        version: 2,
+        version: 3,
         conversationKey: this.conversationKey,
         sessionId: resume ? previous!.sessionId : randomUUID(),
-        fingerprint: options.fingerprint,
-        blockHashes: inputHashes,
+        ...lastSeenMark(canonicalMessages),
         inFlight: true,
         runId: randomUUID(),
       };
@@ -275,31 +288,27 @@ export class ClaudeSdkSessionStore {
     });
   }
 
-  /**
-   * Call only after a successful terminal SDK result and canonical history
-   * update. `compacted` means Claude compacted the session this turn, so the
-   * history no longer extends what the turn began with.
-   */
+  /** Call only after a successful terminal SDK result and canonical history update. */
   async complete(
     turn: ClaudeSdkTurn,
     completedCanonicalMessages: Message[],
-    options?: { compacted?: boolean },
   ): Promise<boolean> {
     return withSessionLock(this.path, async () => {
       const current = await this.readState();
-      const blockHashes = historyHashes(completedCanonicalMessages);
       if (
         !current ||
         !current.inFlight ||
         current.conversationKey !== this.conversationKey ||
         current.runId !== turn.runId ||
-        current.sessionId !== turn.sessionId ||
-        (!options?.compacted &&
-          !hashesMatchPrefix(current.blockHashes, blockHashes))
+        current.sessionId !== turn.sessionId
       ) {
         return false;
       }
-      await this.writeState({ ...current, blockHashes, inFlight: false });
+      await this.writeState({
+        ...current,
+        ...lastSeenMark(completedCanonicalMessages),
+        inFlight: false,
+      });
       return true;
     });
   }

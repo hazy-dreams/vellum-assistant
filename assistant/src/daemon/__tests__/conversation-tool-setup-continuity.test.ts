@@ -1,15 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
 import {
   asConversation,
   mockChannelCapabilities,
 } from "../../__tests__/helpers/mock-conversation.js";
 import { getConfig } from "../../config/loader.js";
-import type { Message, ToolDefinition } from "../../providers/types.js";
+import type { ToolDefinition } from "../../providers/types.js";
 import type { Conversation } from "../conversation.js";
 import type { SkillProjectionCache } from "../conversation-skill-tools.js";
 
@@ -31,8 +27,6 @@ const { __clearRegistryForTesting, registerTool, registerPluginTools } =
   await import("../../tools/registry.js");
 const { ToolApprovalHandler } =
   await import("../../tools/tool-approval-handler.js");
-const { ClaudeSdkSessionStore, createSdkSessionFingerprint, prepareSdkPrompt } =
-  await import("../../agent/claude-sdk/session.js");
 import type { PermissionPrompter } from "../../permissions/prompter.js";
 import type { SecretPrompter } from "../../permissions/secret-prompter.js";
 import type { ToolExecutor } from "../../tools/executor.js";
@@ -77,16 +71,7 @@ function makeCtx(overrides: Partial<Conversation> = {}): Conversation {
   });
   return ctx;
 }
-const user = (text: string): Message => ({
-  role: "user",
-  content: [{ type: "text", text }],
-});
-const assistant = (text: string): Message => ({
-  role: "assistant",
-  content: [{ type: "text", text }],
-});
 let previousExclude: string[];
-const directories: string[] = [];
 beforeEach(() => {
   __clearRegistryForTesting();
   previousExclude = getConfig().tools.exclude;
@@ -95,13 +80,9 @@ beforeEach(() => {
     registerTool(def);
   }
 });
-afterEach(async () => {
+afterEach(() => {
   getConfig().tools.exclude = previousExclude;
   __clearRegistryForTesting();
-  for (const dir of directories.splice(0)) {
-    assertNotLiveDb(dir);
-    await rm(dir, { recursive: true, force: true });
-  }
 });
 
 describe("presence-stable tool schemas", () => {
@@ -164,89 +145,6 @@ describe("presence-stable tool schemas", () => {
       ).toBe(true);
     }
     expect(execute).not.toHaveBeenCalled();
-  });
-
-  test("resolver output preserves a clean native session across both presence transitions", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "tool-schema-continuity-"));
-    directories.push(directory);
-    const ctx = makeCtx();
-    const resolve = createResolveToolsCallback(definitions, ctx)!;
-    const fingerprint = () =>
-      createSdkSessionFingerprint({
-        model: "sonnet",
-        systemPrompt: "Fixture instructions",
-        tools: resolve([]),
-        executablePath: "/fixture/claude",
-      });
-    const store = new ClaudeSdkSessionStore(directory);
-    const firstInput = [user("First request")];
-    const first = await store.begin({
-      messages: firstInput,
-      fingerprint: fingerprint(),
-    });
-    const completed: Message[] = [
-      ...firstInput,
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool_use",
-            id: "historical-action",
-            name: "file_read",
-            input: { value: "once" },
-          },
-        ],
-      },
-      {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "historical-action",
-            content: "Already completed",
-          },
-        ],
-      },
-      assistant("Finished first turn"),
-    ];
-    expect(await store.complete(first, completed)).toBe(true);
-    const prefix = JSON.stringify(completed);
-    ctx.currentTurnIsNonInteractive = true;
-    const notification = user(
-      "Helper completed\n<non_interactive_context>Do not ask questions.</non_interactive_context>",
-    );
-    const second = await new ClaudeSdkSessionStore(directory).begin({
-      messages: [...completed, notification],
-      fingerprint: fingerprint(),
-    });
-    expect(second.resume).toBe(true);
-    expect(second.sessionId).toBe(first.sessionId);
-    expect(second.messages).toEqual([notification]);
-    expect(
-      JSON.stringify(
-        await prepareSdkPrompt(
-          second.messages,
-          second.sessionId,
-          second.currentTurnStart,
-        ),
-      ),
-    ).not.toContain("historical-action");
-    const secondHistory = [
-      ...completed,
-      notification,
-      assistant("Used helper result"),
-    ];
-    expect(await store.complete(second, secondHistory)).toBe(true);
-    ctx.currentTurnIsNonInteractive = false;
-    const thirdInput = user("Continue here");
-    const third = await new ClaudeSdkSessionStore(directory).begin({
-      messages: [...secondHistory, thirdInput],
-      fingerprint: fingerprint(),
-    });
-    expect(third.resume).toBe(true);
-    expect(third.sessionId).toBe(first.sessionId);
-    expect(third.messages).toEqual([thirdInput]);
-    expect(JSON.stringify(completed)).toBe(prefix);
   });
 
   test("owner background UI requests pass availability through direct and skill dispatch without faking interactivity", async () => {

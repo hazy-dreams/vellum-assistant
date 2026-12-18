@@ -143,6 +143,7 @@ describe("Claude subscription auxiliary provider", () => {
     expect(options.settings).toEqual({
       disableAllHooks: true,
       autoMemoryEnabled: false,
+      cleanupPeriodDays: 36_500,
     });
     expect(options.permissionMode).toBe("dontAsk");
     expect(options.maxTurns).toBe(1);

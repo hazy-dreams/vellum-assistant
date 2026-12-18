@@ -119,6 +119,7 @@ describe("Claude SDK model discovery", () => {
     expect(options.settings).toEqual({
       disableAllHooks: true,
       autoMemoryEnabled: false,
+      cleanupPeriodDays: 36_500,
     });
     expect(options.skills).toEqual([]);
     expect(options.plugins).toEqual([]);

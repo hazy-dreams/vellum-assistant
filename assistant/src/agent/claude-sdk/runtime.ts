@@ -49,11 +49,7 @@ import {
   claudeSdkIsolationOptions,
   resolveClaudeExecutable,
 } from "./launch.js";
-import {
-  ClaudeSdkSessionStore,
-  createSdkSessionFingerprint,
-  prepareSdkPrompt,
-} from "./session.js";
+import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
 import { claudeSdkTimeoutEnvironment } from "./timeout.js";
 import {
   type ClaudeSdkToolCall,
@@ -93,6 +89,8 @@ export interface ClaudeSdkRunOptions {
   }) => Pick<Query, "close" | "interrupt" | "setMcpServers"> &
     AsyncIterable<SDKMessage>;
   preflight?: typeof preflightClaudeSdkAuth;
+  /** Whether Claude still has a saved session; production reads its transcripts. */
+  sessionExists?: (sessionId: string, cwd: string) => Promise<boolean>;
 }
 
 export interface ClaudeSdkRunResult extends AgentLoopRunResult {
@@ -103,6 +101,14 @@ export interface ClaudeSdkRunResult extends AgentLoopRunResult {
    * compaction; `newMessages` holds only output after it.
    */
   compacted?: boolean;
+}
+
+async function claudeSessionExists(
+  sessionId: string,
+  cwd: string,
+): Promise<boolean> {
+  const { getSessionInfo } = await import("@anthropic-ai/claude-agent-sdk");
+  return (await getSessionInfo(sessionId, { dir: cwd })) !== undefined;
 }
 
 /** Streaming input stays open for hook-requested continuations, then drains. */
@@ -707,18 +713,13 @@ export async function runClaudeSdkAgent(
     const store = conversationDir
       ? new ClaudeSdkSessionStore(conversationDir)
       : undefined;
-    const fingerprint = createSdkSessionFingerprint({
-      model: options.model,
-      systemPrompt: options.systemPrompt,
-      tools: toolSet,
-      executablePath: auth.executablePath,
-    });
     const session = await store?.begin({
       messages: history,
-      fingerprint,
+      sessionExists: (sessionId) =>
+        (options.sessionExists ?? claudeSessionExists)(sessionId, cwd),
     });
-    // A saved frontier can split a canonical message after role repair. Its
-    // boundary indexes that split, not the caller's unsplit outbound copy.
+    // The last block Claude saw can fall inside a canonical message. The
+    // turn boundary indexes that split, not the caller's unsplit outbound copy.
     // Reapply the shared sanitizer only when the store has reshaped history;
     // otherwise preserve the caller's prepared transport representation.
     const promptMessages = session?.resume
@@ -730,7 +731,7 @@ export async function runClaudeSdkAgent(
       await prepareSdkPrompt(
         promptMessages,
         session?.sessionId,
-        session?.resume ? 0 : session?.currentTurnStart,
+        session?.currentTurnStart,
       ),
     );
     const sdk =
@@ -1225,9 +1226,7 @@ export async function runClaudeSdkAgent(
       store &&
       (getReason() === "no_tool_calls" || cleanNativeYield())
     ) {
-      const completed = await store.complete(session, history, {
-        compacted: compactedSession,
-      });
+      const completed = await store.complete(session, history);
       log.info(
         { conversationId, completed },
         "Claude SDK session completion attempted",

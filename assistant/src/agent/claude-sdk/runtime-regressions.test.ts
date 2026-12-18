@@ -268,6 +268,7 @@ function transport(
     toolExecutor: execute,
     model: "sonnet",
     maxTokens: 4096,
+    sessionExists: async () => true,
     preflight: async ({ executablePath, env }) => ({
       ok: true,
       executablePath,
@@ -1440,7 +1441,7 @@ describe("Claude SDK root runtime regressions", () => {
     "changed-user-text",
     "changed-tool-result",
   ] as const)(
-    "runtime history continuity handles %s without replaying old actions",
+    "runtime history continuity resumes across %s without replaying old actions",
     async (mode) => {
       const { repairHistory } =
         await import("../history-repair/history-repair.js");
@@ -1460,8 +1461,6 @@ describe("Claude SDK root runtime regressions", () => {
       expect(first.execute).toHaveBeenCalledTimes(1);
       const initialSnapshot = JSON.stringify(initial.history);
       let edited = structuredClone(initial.history);
-      const shouldResume =
-        mode === "ui-decoration" || mode === "same-role-regrouping";
       if (mode === "ui-decoration") {
         edited.at(-1)!.content.unshift({
           type: "ui_surface",
@@ -1502,30 +1501,17 @@ describe("Claude SDK root runtime regressions", () => {
       expect(second.execute).not.toHaveBeenCalled();
       expect(JSON.stringify(second.prompts[0])).toContain("Next request");
       expect(JSON.stringify(initial.history)).toBe(initialSnapshot);
-      if (shouldResume) {
-        expect(second.sdkOptions[0]?.resume).toBe(
-          first.sdkOptions[0]?.sessionId,
-        );
-        expect(second.sdkOptions[0]?.sessionId).toBeUndefined();
-        expect(JSON.stringify(second.prompts[0])).not.toContain(
-          "already-performed-action",
-        );
-        expect(JSON.stringify(second.prompts[0])).not.toContain("First answer");
-      } else {
-        expect(second.sdkOptions[0]?.resume).toBeUndefined();
-        expect(second.sdkOptions[0]?.sessionId).toBeDefined();
-        expect(second.sdkOptions[0]?.sessionId).not.toBe(
-          first.sdkOptions[0]?.sessionId,
-        );
-        expect(JSON.stringify(second.prompts[0])).toContain(
-          "Past conversation context",
-        );
-      }
+      expect(second.sdkOptions[0]?.resume).toBe(first.sdkOptions[0]?.sessionId);
+      expect(second.sdkOptions[0]?.sessionId).toBeUndefined();
+      expect(JSON.stringify(second.prompts[0])).not.toContain(
+        "already-performed-action",
+      );
+      expect(JSON.stringify(second.prompts[0])).not.toContain("First answer");
     },
   );
 
   test.each(["dirty", "fingerprint"] as const)(
-    "a %s rebuild preserves a merged historical/current request boundary",
+    "a %s run resumes without re-sending a merged historical request",
     async (mode) => {
       const directory = await sessionDirectory("sdk-rebuild-frontier-");
       const first = transport(async function* () {
@@ -1562,15 +1548,9 @@ describe("Claude SDK root runtime regressions", () => {
       }
       const output = await runClaudeSdkAgent(second.options);
       expect(output.error).toBeUndefined();
-      expect(second.sdkOptions[0]?.resume).toBeUndefined();
-      expect(second.sdkOptions[0]?.sessionId).not.toBe(
-        first.sdkOptions[0]?.sessionId,
-      );
+      expect(second.sdkOptions[0]?.resume).toBe(first.sdkOptions[0]?.sessionId);
       const prompt = JSON.stringify(second.prompts[0]);
-      expect(prompt).toContain("Old action request");
-      expect(prompt.slice(prompt.indexOf("Current request:"))).not.toContain(
-        "Old action request",
-      );
+      expect(prompt).not.toContain("Old action request");
       expect(prompt).toContain("Check what happened, do not repeat it");
       expect(second.execute).not.toHaveBeenCalled();
     },
@@ -1619,7 +1599,7 @@ describe("Claude SDK root runtime regressions", () => {
       yield result();
     });
     second.options.conversationDir = directory;
-    second.options.systemPrompt = "Changed fixture instructions";
+    second.options.sessionExists = async () => false;
     const canonical = structuredClone(first.options.canonicalMessages);
     canonical[1]!.content.unshift({
       type: "ui_surface",
