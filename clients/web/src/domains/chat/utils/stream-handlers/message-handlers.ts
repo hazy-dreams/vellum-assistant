@@ -232,6 +232,7 @@ export function handleAssistantActivityState(
       describesReplyTool ? undefined : event.statusText,
       {
         canStartFromIdle: convId != null && convId === activeConversationId,
+        reason: event.reason,
       },
     );
     recordDiagnostic("sse_activity_state_thinking_handled", {

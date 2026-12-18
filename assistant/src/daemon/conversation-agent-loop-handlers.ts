@@ -3898,6 +3898,13 @@ export async function dispatchAgentEvent(
             deps.ctx.messages = startMessages ?? event.messages;
           }
         }
+        // Replaces the "Compacting context" label, which the client keeps
+        // showing until the next activity state arrives. An existing reason,
+        // so clients that reject unknown reasons still clear the label, and
+        // no status text, so the client shows its own localized default.
+        deps.ctx.emitActivityState("thinking", "thinking_delta", {
+          requestId: deps.reqId,
+        });
         break;
       }
       case "history_stripped":

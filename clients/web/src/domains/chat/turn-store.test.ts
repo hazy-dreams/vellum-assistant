@@ -559,6 +559,41 @@ describe("ACTIVITY_STATE_THINKING", () => {
     expect(state.phase).toBe("thinking");
   });
 
+  test("compacting follows the reason of the latest thinking event", () => {
+    const compacting = applyEvents(INITIAL_TURN_STATE, [
+      { type: "USER_SEND_REQUESTED", turnId: "t-1" },
+      {
+        type: "ACTIVITY_STATE_THINKING",
+        statusText: "Compacting context",
+        reason: "context_compacting",
+      },
+    ]);
+    expect(compacting.compacting).toBe(true);
+    const done = turnReducer(compacting, {
+      type: "ACTIVITY_STATE_THINKING",
+      statusText: "Thinking",
+      reason: "thinking_delta",
+    });
+    expect(done.compacting).toBe(false);
+  });
+
+  test("compacting is cleared with statusText on terminal events", () => {
+    const compacting = applyEvents(INITIAL_TURN_STATE, [
+      { type: "USER_SEND_REQUESTED", turnId: "t-1" },
+      {
+        type: "ACTIVITY_STATE_THINKING",
+        statusText: "Compacting context",
+        reason: "context_compacting",
+      },
+    ]);
+    expect(
+      turnReducer(compacting, { type: "MESSAGE_COMPLETE" }).compacting,
+    ).toBe(false);
+    expect(
+      turnReducer(compacting, { type: "GENERATION_HANDOFF" }).compacting,
+    ).toBe(false);
+  });
+
   test("statusText updates when a new thinking event arrives", () => {
     const first = applyEvents(INITIAL_TURN_STATE, [
       { type: "USER_SEND_REQUESTED", turnId: "t-1" },
@@ -1000,6 +1035,7 @@ describe("TURN_RESET", () => {
       lastTerminalReason: "error",
       statusText: null,
       liveWebActivity: {},
+      compacting: true,
     };
     const state = turnReducer(dirty, { type: "TURN_RESET" });
     expect(state).toEqual(INITIAL_TURN_STATE);
@@ -1723,6 +1759,25 @@ describe("queue management", () => {
     const result = turnReducer(idle, { type: "MESSAGE_DEQUEUED" });
     expect(result.phase).toBe("idle");
     expect(result.pendingQueuedCount).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// onActivityThinking (live store action)
+// ---------------------------------------------------------------------------
+
+describe("onActivityThinking compacting", () => {
+  test("marks a compaction while it runs and clears it on the next status", () => {
+    useTurnStore.setState({ ...INITIAL_TURN_STATE });
+    useTurnStore.getState().requestSend("t-1");
+    useTurnStore.getState().onActivityThinking("Compacting context", {
+      reason: "context_compacting",
+    });
+    expect(useTurnStore.getState().compacting).toBe(true);
+    useTurnStore.getState().onActivityThinking("Thinking", {
+      reason: "thinking_delta",
+    });
+    expect(useTurnStore.getState().compacting).toBe(false);
   });
 });
 

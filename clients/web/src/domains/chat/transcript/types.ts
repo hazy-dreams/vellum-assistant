@@ -42,6 +42,9 @@ export interface ThinkingItem extends TranscriptItemBase {
   /** Daemon-provided activity label (e.g. "Processing bash results").
    *  When absent, the render layer falls back to a generic default. */
   label?: string;
+  /** Whether `label` names a compaction in progress. Neither the step stack
+   *  nor the generic "Working" word says that, so the row keeps the label. */
+  compacting?: boolean;
   /**
    * Whether the shimmering label is currently visible. The item itself exists
    * for the WHOLE in-flight turn (a fixed-height slot, so the transcript never

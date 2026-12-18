@@ -292,7 +292,7 @@ describe("the reply tool in the live turn", () => {
     );
     expect(ctx.turnActions.onActivityThinking).toHaveBeenCalledWith(
       "Processing bash results",
-      { canStartFromIdle: false },
+      { canStartFromIdle: false, reason: "tool_result_received" },
     );
   });
 });

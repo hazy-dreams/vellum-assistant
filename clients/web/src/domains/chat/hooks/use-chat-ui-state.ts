@@ -58,6 +58,8 @@ export interface ChatUIState {
    *  must OR those in separately. */
   isSendDisabledFromTurn: boolean;
   thinkingLabel: string | null;
+  /** Whether `thinkingLabel` names a compaction in progress. */
+  thinkingCompacting: boolean;
   activeConversationIsProcessing: boolean;
   /** Resolved active assistant ID (from resolved-assistants-store). */
   assistantId: string | null;
@@ -81,6 +83,7 @@ export function useChatUIState(): ChatUIState {
   const phase = useTurnStore.use.phase();
   const activeToolCallCount = useTurnStore.use.activeToolCallCount();
   const statusText = useTurnStore.use.statusText();
+  const compacting = useTurnStore.use.compacting();
 
   const assistantId = useResolvedAssistantsStore.use.activeAssistantId();
   const activeConversationId = useConversationStore.use.activeConversationId();
@@ -168,6 +171,7 @@ export function useChatUIState(): ChatUIState {
       hasStreamingAssistantMessage,
       hasStreamingAssistantThinking,
       hasLiveStepStack,
+      compacting,
       hasPendingSecret: !!pendingSecret,
       hasPendingConfirmation: !!pendingConfirmation,
       hasPendingQuestion: !!pendingQuestion,
@@ -182,6 +186,7 @@ export function useChatUIState(): ChatUIState {
       hasStreamingAssistantMessage,
       hasStreamingAssistantThinking,
       hasLiveStepStack,
+      compacting,
       pendingSecret,
       pendingConfirmation,
       pendingQuestion,
@@ -207,6 +212,7 @@ export function useChatUIState(): ChatUIState {
     isAssistantBusy,
     isSendDisabledFromTurn,
     thinkingLabel: statusText,
+    thinkingCompacting: compacting,
     activeConversationIsProcessing,
     assistantId,
     activeConversationId,

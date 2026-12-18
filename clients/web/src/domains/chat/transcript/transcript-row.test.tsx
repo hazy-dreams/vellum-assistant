@@ -405,4 +405,23 @@ describe("the turn-status slot's own word for the wait", () => {
     const { getByTestId } = renderLabelled();
     expect(getByTestId("transcript-thinking-row").textContent).toBe("Working");
   });
+
+  test("keeps the compaction label even when the step stack is the live label", () => {
+    // The step stack never names a compaction, so "Working" would hide why
+    // the turn paused.
+    useAssistantFeatureFlagStore.setState({ sendUserMessage: true });
+    const { getByTestId } = render(
+      <TranscriptRow
+        item={{
+          ...thinkingItem,
+          label: "Compacting context",
+          compacting: true,
+        }}
+        onSurfaceAction={() => {}}
+      />,
+    );
+    expect(getByTestId("transcript-thinking-row").textContent).toBe(
+      "Compacting context",
+    );
+  });
 });

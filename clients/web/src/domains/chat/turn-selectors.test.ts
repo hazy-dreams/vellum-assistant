@@ -91,6 +91,61 @@ describe("shouldShowThinkingIndicator — step stack handoff", () => {
   });
 });
 
+describe("shouldShowThinkingIndicator: compaction in progress", () => {
+  test("shows while compacting even after reasoning has streamed", () => {
+    // The inline SingleActivity link only says "Thinking", so the row keeps
+    // the compaction label in front.
+    expect(
+      shouldShowThinkingIndicator(
+        "thinking",
+        0,
+        ctx({
+          compacting: true,
+          hasStreamingAssistantMessage: true,
+          hasStreamingAssistantThinking: true,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  test("shows while compacting even with a live step stack", () => {
+    expect(
+      shouldShowThinkingIndicator(
+        "thinking",
+        0,
+        ctx({ compacting: true, hasLiveStepStack: true }),
+      ),
+    ).toBe(true);
+  });
+
+  test("stands down once the turn streams text again", () => {
+    expect(
+      shouldShowThinkingIndicator(
+        "streaming",
+        0,
+        ctx({
+          compacting: true,
+          hasStreamingAssistantMessage: true,
+          hasStreamingAssistantThinking: true,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  test("a pending prompt or a running tool still hides it", () => {
+    expect(
+      shouldShowThinkingIndicator(
+        "thinking",
+        0,
+        ctx({ compacting: true, hasPendingConfirmation: true }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldShowThinkingIndicator("thinking", 1, ctx({ compacting: true })),
+    ).toBe(false);
+  });
+});
+
 describe("isAssistantBusy — authoritative processing close-gate", () => {
   test("cannot stop once the server reports the turn idle", () => {
     expect(

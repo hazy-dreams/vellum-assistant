@@ -351,6 +351,7 @@ export function ChatMainPanel({
     isAssistantBusy,
     isSendDisabledFromTurn,
     thinkingLabel,
+    thinkingCompacting,
     activeConversationIsProcessing,
     assistantId,
     activeConversationId,
@@ -726,6 +727,7 @@ export function ChatMainPanel({
     showThinking,
     turnActive: isAssistantBusy,
     thinkingLabel,
+    thinkingCompacting,
     showOnboardingChoice,
     creditsExhausted: balanceStatus.isExhausted,
   });
