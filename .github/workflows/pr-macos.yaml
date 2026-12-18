@@ -26,6 +26,10 @@ concurrency:
   group: pr-macos-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+# electron.vite.config.ts refuses to build without a CLI entry for the app.
+env:
+  VELLUM_PRIVATE_CLI_ENTRY: bundled
+
 jobs:
   typecheck:
     name: Type Check

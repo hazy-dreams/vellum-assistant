@@ -55,6 +55,7 @@ mock.module("./about.client", () => ({
 
 mock.module("./auto-update.client", () => ({
   checkForUpdates: () => undefined,
+  updatesEnabled: false,
 }));
 
 mock.module("./commands.client", () => ({

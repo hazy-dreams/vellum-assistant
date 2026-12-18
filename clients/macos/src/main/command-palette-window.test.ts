@@ -245,6 +245,7 @@ mock.module("./about.client", () => ({
 
 mock.module("./auto-update.client", () => ({
   checkForUpdates: mock(() => undefined),
+  updatesEnabled: false,
 }));
 
 mock.module("./devtools", () => ({
