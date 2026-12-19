@@ -61,5 +61,5 @@ Never run a build inside the live runtime, replace an installed app by hand, or 
 1. Branch from current `main` in a separate worktree. Leave unrelated work alone.
 2. Add the smallest regression test, fix the bug, and run the relevant checks. Routine adapter tests don't make live subscription calls.
 3. Review the whole diff, new files included, for personal paths, secrets, private state and build artifacts. The pre-commit hook checks for real-looking emails and phone numbers.
-4. Merge to `main` only with explicit approval, without force-pushing. A merge ships: `fork-release.yaml` publishes `main` as the next release within 4 hours. Inherited upstream workflows can publish artifacts or send notifications, so don't dispatch them or create `release/v*` branches without separate approval.
+4. Merge to `main` only with explicit approval, without force-pushing. A merge doesn't ship: `clients/macos/scripts/release.ts --publish` releases `main` and needs its own approval. Inherited upstream workflows can publish artifacts or send notifications, so don't dispatch them or create `release/v*` branches without separate approval.
 5. A deployment is its own approved step. Don't call something installed until the running processes and the intended source and artifact hashes are checked.
