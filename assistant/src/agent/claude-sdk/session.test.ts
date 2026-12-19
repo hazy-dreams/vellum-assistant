@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
+import { cleanAssistantContent } from "../../daemon/assistant-attachments.js";
 import { createInlineAttachment } from "../../persistence/attachments-store.js";
 import { createConversation } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
@@ -249,17 +250,97 @@ describe("ClaudeSdkSessionStore", () => {
     );
   });
 
-  test("resumes with only the trailing user turn when the last-seen block is gone", async () => {
+  describe("when the last block Claude saw is gone from history", () => {
+    const summary = assistant(
+      "<context_summary>\nFirst, answered.\n</context_summary>",
+    );
+
+    test("starts a fresh session from history another model compacted", async () => {
+      const first = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(first, [user("First"), assistant("Answer")]);
+      const history = [
+        summary,
+        user("Asked elsewhere"),
+        assistant("Other answer"),
+        user("Back with Claude"),
+      ];
+      const next = await store.begin({ messages: history, sessionExists });
+      expect(next.resume).toBe(false);
+      expect(next.sessionId).not.toBe(first.sessionId);
+      expect(next.messages).toEqual(history);
+      expect(next.currentTurnStart).toBe(3);
+      const text = promptText(
+        await prepareSdkPrompt(
+          next.messages,
+          next.sessionId,
+          next.currentTurnStart,
+        ),
+      );
+      expect(text).toContain("First, answered.");
+      expect(text).toContain('{"role":"user","text":"Asked elsewhere"}');
+      expect(text.slice(text.indexOf("Current request:"))).toBe(
+        "Current request:\nBack with Claude",
+      );
+
+      const completed = [...history, assistant("Claude again")];
+      expect(await store.complete(next, completed)).toBe(true);
+      const after = await store.begin({
+        messages: [...completed, user("Continue")],
+        sessionExists,
+      });
+      expect(after.resume).toBe(true);
+      expect(after.sessionId).toBe(next.sessionId);
+      expect(after.messages).toEqual([user("Continue")]);
+    });
+
+    test("starts a fresh session after an interrupted run", async () => {
+      const interrupted = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      const history = [summary, assistant("Partial"), user("Next")];
+      const next = await store.begin({ messages: history, sessionExists });
+      expect(next.resume).toBe(false);
+      expect(next.sessionId).not.toBe(interrupted.sessionId);
+      expect(next.messages).toEqual(history);
+      expect(next.currentTurnStart).toBe(2);
+    });
+
+    test("does not resubmit a request another model already answered", async () => {
+      const first = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(first, [user("First"), assistant("Answer")]);
+      await expect(
+        store.begin({
+          messages: [
+            summary,
+            user("Asked elsewhere"),
+            assistant("Other answer"),
+          ],
+          sessionExists,
+        }),
+      ).rejects.toThrow("cannot be replayed automatically");
+    });
+  });
+
+  test("resumes after Vellum strips an attachment tag from Claude's reply", async () => {
+    const reply = assistant(
+      'Here you go.\n\n<vellum-attachment source="sandbox" path="scratch/voice.mp3" />',
+    );
     const first = await store.begin({
       messages: [user("First")],
       sessionExists,
     });
-    await store.complete(first, [user("First"), assistant("Answer")]);
+    await store.complete(first, [user("First"), reply]);
+    const { cleanedContent } = cleanAssistantContent(reply.content);
+    expect(cleanedContent).toEqual([{ type: "text", text: "Here you go." }]);
     const next = await store.begin({
-      messages: [
-        assistant("<context_summary>\nRewritten.\n</context_summary>"),
-        user("Next"),
-      ],
+      messages: [user("First"), assistant("Here you go."), user("Next")],
       sessionExists,
     });
     expect(next.resume).toBe(true);

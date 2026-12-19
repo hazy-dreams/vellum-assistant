@@ -10,6 +10,7 @@ import type {
 } from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
 
+import { parseDirectives } from "../../daemon/assistant-attachments.js";
 import {
   isDecodableTextMimeType,
   keepFileAsWorkspaceRef,
@@ -78,16 +79,19 @@ function hash(value: unknown): string {
 
 const sessionLog = getLogger("claude-sdk-session");
 
-/** Identifies a block by what Claude saw, ignoring fields only Vellum keeps. */
+/**
+ * Identifies a block by what Claude saw, ignoring fields only Vellum keeps and
+ * the attachment tags Vellum strips from saved replies.
+ */
 function blockAnchor(
   role: Message["role"],
   block: ContentBlock,
 ): string | undefined {
   switch (block.type) {
-    case "text":
-      return block.text.trim()
-        ? hash([role, block.type, block.text])
-        : undefined;
+    case "text": {
+      const text = parseDirectives(block.text).cleanText;
+      return text.trim() ? hash([role, block.type, text]) : undefined;
+    }
     case "tool_use":
     case "server_tool_use":
       return hash([role, block.type, block.id]);
@@ -227,10 +231,11 @@ export class ClaudeSdkSessionStore {
   }
 
   /**
-   * Resumes the saved session whenever Claude still has it. Only history
-   * after the last block Claude saw is sent (for example turns another model
-   * answered); without that anchor, or after an interrupted run, only the
-   * trailing user turn is sent.
+   * Resumes the saved session when Claude still has it and history still
+   * holds the last block Claude saw. Only what follows that block is sent (for
+   * example turns another model answered), or only the trailing user turn after
+   * an interrupted run. Without that block there is no telling what Claude
+   * missed, so a new session starts from the full history.
    */
   async begin(options: {
     messages: Message[];
@@ -245,37 +250,41 @@ export class ClaudeSdkSessionStore {
         ? splitAfterLastSeen(canonicalMessages, previous)
         : undefined;
       const resume =
-        !!previous && (await options.sessionExists(previous.sessionId));
+        !!previous &&
+        !!split &&
+        (await options.sessionExists(previous.sessionId));
       let messages: Message[];
       let currentTurnStart: number;
       if (resume) {
-        const unseen = split?.[1] ?? canonicalMessages;
-        messages =
-          split && !previous.inFlight
-            ? unseen
-            : unseen.slice(userTurnStart(unseen));
+        const unseen = split[1];
+        messages = previous.inFlight
+          ? unseen.slice(userTurnStart(unseen))
+          : unseen;
         currentTurnStart = userTurnStart(messages);
       } else {
         messages = split ? [...split[0], ...split[1]] : canonicalMessages;
-        currentTurnStart = split
-          ? split[0].length + userTurnStart(split[1])
-          : lastRequestIndex(messages);
+        if (split) {
+          currentTurnStart = split[0].length + userTurnStart(split[1]);
+        } else {
+          // With a saved session, a request before the last assistant output was
+          // already submitted once, so only a trailing user turn counts as new.
+          currentTurnStart = previous
+            ? userTurnStart(messages)
+            : lastRequestIndex(messages);
+        }
       }
       if (!messages.slice(currentTurnStart).some(hasUserRequest)) {
         throw new ConfigError(REPLAY_ERROR);
       }
-      if (!resume || !split) {
+      if (!resume) {
         sessionLog.info(
           {
             hasPrevious: !!stored,
             keyMatch: !!previous,
-            resume,
             anchorFound: !!split,
             previousInFlight: previous?.inFlight ?? null,
           },
-          resume
-            ? "Claude SDK session resumed without its history anchor"
-            : "Claude SDK session not resumed",
+          "Claude SDK session not resumed",
         );
       }
       const state: SessionState = {

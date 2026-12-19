@@ -146,8 +146,9 @@ effective context window. For those routes Vellum does not compact: the
 turn-start budget gate and the context overflow recovery pipeline are off,
 `Conversation.maybeCompact` returns nothing (covering the wake pre-run check),
 and idle compaction skips the conversation. Manual `/compact` still runs
-Vellum's compactor, which shortens Vellum's copy only; the next turn still
-resumes Claude's session.
+Vellum's compactor, which shortens Vellum's copy only. The next turn resumes
+Claude's session if the last block Claude saw is still in that copy, and
+otherwise starts a new session from it (see below).
 
 When Claude compacts during a foreground turn, the runtime captures the summary
 from the `PostCompact` hook and the `compact_boundary` event, then saves it into
@@ -170,19 +171,23 @@ line.
 Claude's session is the conversation's history of record. Vellum persists only
 the session ID, a hash of the last block Claude saw (with its position) and an
 in-flight marker in `.claude-sdk-session.json` within its conversation
-directory. Every turn resumes that session while Claude Code still has its
-transcript. Changes to Vellum's copy (edits, bookkeeping fields, UI, its own
-compaction), the model, the system prompt or the tool list never start a new
-session.
+directory. A turn resumes that session while Claude Code still has its
+transcript and Vellum's copy still holds that block. Changes elsewhere in
+Vellum's copy (earlier edits, bookkeeping fields, UI), the model, the system
+prompt or the tool list never start a new session.
 
 On resume, Vellum sends only what comes after the last block Claude saw, such
 as turns another model answered, labelled as past context before the new
-request. After an interrupted run, or when that block is no longer in Vellum's
-copy, only the trailing user turn is sent. The same interrupted prompt is never
-automatically replayed. Claude Code keeps transcripts for 100 years
-(`cleanupPeriodDays`) instead of its 30-day default; if a transcript is gone
-anyway, or the conversation directory was copied, the turn starts a new session
-from labelled history.
+request. After an interrupted run, only the trailing user turn is sent. The same
+interrupted prompt is never automatically replayed.
+
+The turn starts a new session from Vellum's full labelled history when there is
+no way to tell what Claude missed: the block is no longer in Vellum's copy (for
+example, another model's turns were compacted along with it, the exchange was
+undone, or the block's text was rewritten), the transcript is gone, or the
+conversation directory was copied. This costs one uncached replay of that
+history. Claude Code keeps transcripts for 100 years (`cleanupPeriodDays`)
+instead of its 30-day default.
 
 Historical tools/results are inert context when bootstrapping a session. Current
 images and PDFs use the SDK's native content blocks. Vellum memory injections
