@@ -44,6 +44,7 @@ interface ChannelMeta {
     | "channelMeta.telegram.disconnectMessage"
     | "channelMeta.discord.disconnectMessage"
     | "channelMeta.imessage.disconnectMessage"
+    | "channelMeta.email.disconnectMessage"
     | "channelMeta.phone.disconnectMessage"
     | undefined;
   /**
@@ -117,11 +118,10 @@ export const CHANNEL_META = {
   },
   email: {
     labelKey: "channelMeta.email.label",
-    // Email's setup is address and domain management rather than a
-    // credential form, rendered by the panel's own email branch, so every
-    // generic affordance is declared off: no form, no disconnect route, no
-    // pitch. The trust floor is the one generic control it shares.
-    disconnectMessageKey: undefined,
+    // Which form email needs depends on the provider, so the panel's own
+    // email branch renders it and no generic form or pitch is declared.
+    // Disconnecting clears the AgentMail inbox.
+    disconnectMessageKey: "channelMeta.email.disconnectMessage",
     hasTrustFloorControl: true,
     credentialForm: undefined,
     disconnectedPitchKey: undefined,

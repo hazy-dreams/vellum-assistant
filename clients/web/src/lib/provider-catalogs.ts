@@ -207,17 +207,17 @@ export function sttProvidersForHostOS(
 }
 
 // ---------------------------------------------------------------------------
-// Email BYO
+// Email providers that deliver through a webhook
 // ---------------------------------------------------------------------------
 
-export interface EmailByoProvider {
+export interface EmailWebhookProvider {
   id: "mailgun" | "resend";
   displayName: string;
   setupSkill: string;
   docsUrl: string;
 }
 
-export const EMAIL_BYO_PROVIDERS: readonly EmailByoProvider[] = [
+export const EMAIL_WEBHOOK_PROVIDERS: readonly EmailWebhookProvider[] = [
   {
     id: "mailgun",
     displayName: "Mailgun",

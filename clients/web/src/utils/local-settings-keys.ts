@@ -10,7 +10,6 @@ export const LS_IMAGE_GEN_PROVIDER = "vellum:ai:imageGenProvider";
 export const LS_IMAGE_GEN_MODEL = "vellum:ai:imageGenModel";
 export const LS_WEB_SEARCH_PROVIDER = "vellum:ai:webSearchProvider";
 export const LS_WEB_FETCH_PROVIDER = "vellum:ai:webFetchProvider";
-export const LS_EMAIL_MODE = "vellum:ai:emailMode";
 export const LS_EMAIL_BYO_PROVIDER = "vellum:ai:emailByoProvider";
 /**
  * Prefix, completed with the assistant id: a JSON array of message ids the

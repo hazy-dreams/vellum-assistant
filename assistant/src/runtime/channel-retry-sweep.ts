@@ -15,6 +15,7 @@ import { findConversation } from "../daemon/conversation-registry.js";
 import { getDiskPressureStatus } from "../daemon/disk-pressure-guard.js";
 import { classifyDiskPressureTurnPolicy } from "../daemon/disk-pressure-policy.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { wakeForEmail } from "../email/email-wake.js";
 import {
   type ProviderMessageMetadata,
   providerMessageMetadataSchema,
@@ -483,6 +484,16 @@ export async function sweepFailedEvents(
         "Channel retry deferred: conversation is mid-turn",
       );
       deferRetryUntilIdle(event.id);
+      continue;
+    }
+
+    if (payload.wakesForEmail === true && externalMessageId) {
+      await wakeForEmail({
+        eventId: event.id,
+        conversationId: event.conversationId,
+        messageId: externalMessageId,
+        trustContext,
+      });
       continue;
     }
 

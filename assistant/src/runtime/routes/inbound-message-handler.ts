@@ -45,6 +45,10 @@ import { getDiskPressureStatus } from "../../daemon/disk-pressure-guard.js";
 import { classifyDiskPressureTurnPolicy } from "../../daemon/disk-pressure-policy.js";
 import { processMessage } from "../../daemon/process-message.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
+import {
+  getEmailWakeConversationId,
+  wakeForEmail,
+} from "../../email/email-wake.js";
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
 import type { ProviderMessageMetadata } from "../../messaging/provider-message-metadata.js";
 import type { Message as ProviderMessage } from "../../messaging/provider-types.js";
@@ -826,6 +830,10 @@ export async function handleChannelInbound({
   }
 
   // ── New message path ──
+  const emailWakeConversationId =
+    sourceMetadata?.emailProvider === "agentmail"
+      ? getEmailWakeConversationId()
+      : undefined;
   const result = recordInbound(
     sourceChannel,
     conversationExternalId,
@@ -833,23 +841,27 @@ export async function handleChannelInbound({
     {
       sourceMessageId,
       sourceThreadId: channelThreadId,
+      conversationId: emailWakeConversationId,
     },
   );
 
   const replyCallbackUrl = body.replyCallbackUrl;
 
   // `external_conversation_bindings` is assistant-agnostic: one row per chat,
-  // whichever caller writes it.
-  upsertBinding({
-    conversationId: result.conversationId,
-    sourceChannel,
-    externalChatId: conversationExternalId,
-    externalChatName: slackChannelName,
-    externalThreadId: channelThreadId ?? null,
-    externalUserId: canonicalSenderId ?? rawSenderId ?? null,
-    displayName: body.actorDisplayName ?? null,
-    username: body.actorUsername ?? null,
-  });
+  // whichever caller writes it. A conversation woken for email keeps the
+  // binding of the chat it belongs to.
+  if (!emailWakeConversationId) {
+    upsertBinding({
+      conversationId: result.conversationId,
+      sourceChannel,
+      externalChatId: conversationExternalId,
+      externalChatName: slackChannelName,
+      externalThreadId: channelThreadId ?? null,
+      externalUserId: canonicalSenderId ?? rawSenderId ?? null,
+      displayName: body.actorDisplayName ?? null,
+      username: body.actorUsername ?? null,
+    });
+  }
 
   // ── Actor role resolution ──
   // Built from the gateway-stamped trust verdict (ACL + identity). An absent
@@ -1365,6 +1377,7 @@ export async function handleChannelInbound({
       actorUsername: body.actorUsername,
       trustCtx,
       replyCallbackUrl,
+      wakesForEmail: emailWakeConversationId !== undefined,
     });
 
     if (ingressResult.blocked) {
@@ -1436,6 +1449,20 @@ export async function handleChannelInbound({
             );
           });
         }
+      }
+
+      if (emailWakeConversationId) {
+        void wakeForEmail({
+          eventId: result.eventId,
+          conversationId: emailWakeConversationId,
+          messageId: externalMessageId,
+          trustContext: trustCtx,
+        });
+        return {
+          accepted: result.accepted,
+          duplicate: result.duplicate,
+          eventId: result.eventId,
+        };
       }
 
       // Slack inbound metadata captured for thread-aware persistence. The

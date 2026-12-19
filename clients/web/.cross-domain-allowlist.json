@@ -3,8 +3,8 @@
     "chat",
     "settings"
   ],
-  "src/domains/channels/components/email-channel-section.tsx": [
-    "assistant-inbox"
+  "src/domains/channels/components/agentmail-section.tsx": [
+    "chat"
   ],
   "src/domains/channels/components/email-managed-content.tsx": [
     "assistant-inbox"

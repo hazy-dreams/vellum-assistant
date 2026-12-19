@@ -141,7 +141,8 @@
       "disconnectMessage": "这将清除此助手存储的 Linq 令牌，您的消息将不再送达。您的 Linq 线路仍归您所有。"
     },
     "email": {
-      "label": "电子邮件"
+      "label": "电子邮件",
+      "disconnectMessage": "这将清除此助手存储的 AgentMail API 密钥，助手将不再收到电子邮件。您的收件箱及其中的邮件仍保留在 AgentMail 中。"
     },
     "phone": {
       "label": "电话呼叫",
@@ -157,14 +158,40 @@
   },
   "emailChannelSection": {
     "apiKeyConfigured": "{providerName} API 密钥已配置。要重新配置，请运行 <code>{setupSkill}</code> 技能。",
-    "connecting": "正在连接到 Vellum 平台…",
     "openProvider": "打开 {providerName}",
-    "platformLoginNotice": "登录 Vellum 平台以管理电子邮件设置。",
     "providerLabel": "提供商",
     "saveSuccessToast": "电子邮件设置已保存。",
     "setupInstructions": "通过助手 CLI 配置 {providerName}：要求助手运行 <code>{setupSkill}</code> 技能。它将引导您存储 API 密钥、检测域并（可选）连接入站 Webhook。",
     "subtitle": "配置您的助手如何发送和接收电子邮件",
     "title": "电子邮件"
+  },
+  "agentMailSection": {
+    "ownAddress": "只有在您自己的地址通过验证后，您的助手才能识别您的邮件。请在<contacts>联系人</contacts>中将其添加到您的联系人。",
+    "conversationLabel": "邮件唤醒",
+    "conversationHelper": "当您允许的人发来邮件时，您的助手会在这里阅读。",
+    "conversationPerThread": "每个邮件会话使用新的对话",
+    "conversationMissing": "该对话已不在您的列表中",
+    "conversationSaveFailed": "无法保存邮件唤醒的对话。",
+    "untitledConversation": "未命名对话"
+  },
+  "agentMailSetupWizard": {
+    "stepKey": "API 密钥",
+    "stepInbox": "收件箱",
+    "unavailable": "AgentMail 没有响应。请稍后重试。",
+    "keyRefused": "AgentMail 未接受此 API 密钥。请创建新密钥并粘贴到此处。",
+    "noInboxes": "此 API 密钥还没有收件箱。请先在 AgentMail 中添加，然后重试。",
+    "inboxNotFound": "此收件箱已不存在。请选择其他收件箱。",
+    "keyInstructions": "AgentMail 为您的助手提供专属电子邮件地址。在 AgentMail 控制台中打开 API Keys，然后创建密钥。",
+    "keyLabel": "AgentMail API 密钥",
+    "checking": "正在检查…",
+    "continue": "继续",
+    "loadingInboxes": "正在查找您的收件箱…",
+    "inboxLabel": "收件箱",
+    "inboxHelper": "这将成为您助手的电子邮件地址。",
+    "connect": "连接",
+    "connecting": "正在连接…",
+    "tryAgain": "重试",
+    "changeKey": "使用其他 API 密钥"
   },
   "emailManagedContent": {
     "addressLabel": "地址",

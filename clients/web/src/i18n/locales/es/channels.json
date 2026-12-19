@@ -141,7 +141,8 @@
       "disconnectMessage": "Esto borra el token de Linq guardado para este asistente y los mensajes dejan de llegarle. Tu línea de Linq sigue siendo tuya."
     },
     "email": {
-      "label": "Correo"
+      "label": "Correo",
+      "disconnectMessage": "Esto borra la clave API de AgentMail guardada para este asistente, y los correos dejan de llegarle. Tu buzón y sus correos siguen en AgentMail."
     },
     "phone": {
       "label": "Llamadas telefónicas",
@@ -157,14 +158,40 @@
   },
   "emailChannelSection": {
     "apiKeyConfigured": "Clave API de {providerName} configurada. Para reconfigurar, ejecuta la habilidad <code>{setupSkill}</code>.",
-    "connecting": "Conectando con la plataforma Vellum…",
     "openProvider": "Abrir {providerName}",
-    "platformLoginNotice": "Inicia sesión en la plataforma Vellum para administrar la configuración de correo.",
     "providerLabel": "Proveedor",
     "saveSuccessToast": "Configuración de correo guardada.",
     "setupInstructions": "Configura {providerName} mediante la CLI del asistente: pídele al asistente que ejecute la habilidad <code>{setupSkill}</code>. Te guiará para guardar la clave API, detectar el dominio y (opcionalmente) configurar un webhook entrante.",
     "subtitle": "Configura cómo tu asistente envía y recibe correo",
     "title": "Correo"
+  },
+  "agentMailSection": {
+    "ownAddress": "Tu asistente solo reconoce tus correos cuando tu propia dirección está verificada. Añádela a tu contacto en <contacts>Contactos</contacts>.",
+    "conversationLabel": "El correo activa",
+    "conversationHelper": "Cuando alguien que permites envía un correo, tu asistente lo lee aquí.",
+    "conversationPerThread": "Una conversación nueva por cada hilo de correo",
+    "conversationMissing": "Esa conversación ya no está en tu lista",
+    "conversationSaveFailed": "No se pudo guardar qué conversación activa el correo.",
+    "untitledConversation": "Conversación sin título"
+  },
+  "agentMailSetupWizard": {
+    "stepKey": "Clave API",
+    "stepInbox": "Buzón",
+    "unavailable": "AgentMail no respondió. Inténtalo de nuevo en un momento.",
+    "keyRefused": "AgentMail no aceptó esta clave API. Crea una nueva y pégala aquí.",
+    "noInboxes": "Esta clave API aún no tiene un buzón. Añade uno en AgentMail e inténtalo de nuevo.",
+    "inboxNotFound": "Este buzón ya no existe. Elige otro.",
+    "keyInstructions": "AgentMail le da a tu asistente su propia dirección de correo. En la consola de AgentMail, abre API Keys y crea una clave.",
+    "keyLabel": "Clave API de AgentMail",
+    "checking": "Comprobando…",
+    "continue": "Continuar",
+    "loadingInboxes": "Buscando tus buzones…",
+    "inboxLabel": "Buzón",
+    "inboxHelper": "Esta será la dirección de correo de tu asistente.",
+    "connect": "Conectar",
+    "connecting": "Conectando…",
+    "tryAgain": "Reintentar",
+    "changeKey": "Usar otra clave API"
   },
   "emailManagedContent": {
     "addressLabel": "Dirección",

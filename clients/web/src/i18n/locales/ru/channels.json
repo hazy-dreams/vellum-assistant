@@ -141,7 +141,8 @@
       "disconnectMessage": "Это удалит сохранённый токен Linq для этого ассистента, и сообщения перестанут до него доходить. Линия Linq останется за вами."
     },
     "email": {
-      "label": "Почта"
+      "label": "Почта",
+      "disconnectMessage": "Сохранённый API-ключ AgentMail для этого ассистента будет удалён, и письма перестанут до него доходить. Ящик и письма останутся в AgentMail."
     },
     "phone": {
       "label": "Телефонные звонки",
@@ -157,14 +158,40 @@
   },
   "emailChannelSection": {
     "apiKeyConfigured": "API-ключ {providerName} настроен. Повторная настройка: запуск навыка <code>{setupSkill}</code>.",
-    "connecting": "Подключение к платформе Vellum…",
     "openProvider": "Открыть {providerName}",
-    "platformLoginNotice": "Вход на платформу Vellum для управления настройками почты.",
     "providerLabel": "Провайдер",
     "saveSuccessToast": "Настройки почты сохранены.",
     "setupInstructions": "Настройка {providerName} через CLI ассистента: запрос ассистенту запустить навык <code>{setupSkill}</code>. Он поможет сохранить API-ключ, определить домен и (по желанию) подключить входящий webhook.",
     "subtitle": "Настройка отправки и получения почты ассистентом",
     "title": "Почта"
+  },
+  "agentMailSection": {
+    "ownAddress": "Ассистент узнаёт ваши письма, только когда ваш адрес подтверждён. Добавьте его к своему контакту в разделе <contacts>Контакты</contacts>.",
+    "conversationLabel": "Куда приходит почта",
+    "conversationHelper": "Когда пишет тот, кому вы разрешили, ассистент читает письмо здесь.",
+    "conversationPerThread": "Новый разговор для каждой цепочки писем",
+    "conversationMissing": "Этого разговора больше нет в списке",
+    "conversationSaveFailed": "Не удалось сохранить разговор для почты.",
+    "untitledConversation": "Разговор без названия"
+  },
+  "agentMailSetupWizard": {
+    "stepKey": "API-ключ",
+    "stepInbox": "Ящик",
+    "unavailable": "AgentMail не ответил. Повторите попытку чуть позже.",
+    "keyRefused": "AgentMail не принял этот API-ключ. Создайте новый и вставьте его сюда.",
+    "noInboxes": "У этого API-ключа пока нет ящика. Добавьте его в AgentMail и повторите попытку.",
+    "inboxNotFound": "Этого ящика больше нет. Выберите другой.",
+    "keyInstructions": "AgentMail даёт ассистенту собственный почтовый адрес. В консоли AgentMail откройте API Keys и создайте ключ.",
+    "keyLabel": "API-ключ AgentMail",
+    "checking": "Проверяем…",
+    "continue": "Продолжить",
+    "loadingInboxes": "Ищем ваши ящики…",
+    "inboxLabel": "Ящик",
+    "inboxHelper": "Это станет почтовым адресом ассистента.",
+    "connect": "Подключить",
+    "connecting": "Подключаем…",
+    "tryAgain": "Повторить",
+    "changeKey": "Другой API-ключ"
   },
   "emailManagedContent": {
     "addressLabel": "Адрес",

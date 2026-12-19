@@ -60,10 +60,12 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
     },
   }),
   integrationsImessageConfigGetQueryKey: () => ["imessage-config"],
+  integrationsAgentmailConfigGetQueryKey: () => ["agentmail-config"],
 }));
 
 mock.module("@/generated/daemon/sdk.gen", () => ({
   integrationsDiscordConfigDelete: async () => ({}),
+  integrationsAgentmailConfigDelete: async () => ({}),
   integrationsImessageConfigDelete: async () => ({}),
   integrationsDiscordConfigPost: async () => ({ data: {} }),
   integrationsSlackChannelConfigDelete: async () => ({}),

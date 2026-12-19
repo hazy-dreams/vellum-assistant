@@ -17935,6 +17935,218 @@ paths:
                 required:
                   - success
                 additionalProperties: false
+  /v1/integrations/agentmail/config:
+    delete:
+      operationId: integrations_agentmail_config_delete
+      summary: Disconnect AgentMail
+      description: Clear the stored API key and the chosen inbox. Mail already in AgentMail is untouched.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasKey:
+                    type: boolean
+                  connected:
+                    type: boolean
+                  address:
+                    type: string
+                  conversationId:
+                    type: string
+                required:
+                  - hasKey
+                  - connected
+                additionalProperties: false
+    get:
+      operationId: integrations_agentmail_config_get
+      summary: Get AgentMail config
+      description:
+        Whether an API key is stored and an inbox is chosen, with the inbox's address and the conversation new mail
+        wakes. Never returns the key.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasKey:
+                    type: boolean
+                  connected:
+                    type: boolean
+                  address:
+                    type: string
+                  conversationId:
+                    type: string
+                required:
+                  - hasKey
+                  - connected
+                additionalProperties: false
+    post:
+      operationId: integrations_agentmail_config_post
+      summary: Save AgentMail key
+      description:
+        Check an AgentMail API key and store it if it can use an inbox. The channel stays off until an inbox is
+        connected.
+      tags:
+        - integrations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                apiKey:
+                  type: string
+                  minLength: 1
+                  description: AgentMail API key
+              required:
+                - apiKey
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - saved
+                      - key_refused
+                      - no_inboxes
+                required:
+                  - status
+                additionalProperties: false
+  /v1/integrations/agentmail/connect:
+    post:
+      operationId: integrations_agentmail_connect_post
+      summary: Connect an AgentMail inbox
+      description: Make one of the key's inboxes the assistant's own address.
+      tags:
+        - integrations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inboxId:
+                  type: string
+                  minLength: 1
+                  description: One of the stored key's inboxes
+              required:
+                - inboxId
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - connected
+                      - key_refused
+                      - inbox_not_found
+                required:
+                  - status
+                additionalProperties: false
+  /v1/integrations/agentmail/conversation:
+    post:
+      operationId: integrations_agentmail_conversation_post
+      summary: Choose the conversation email wakes
+      description: Send new mail to one conversation, or pass null to give each email thread its own.
+      tags:
+        - integrations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                conversationId:
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                    - type: "null"
+                  description: The conversation to wake, or null for one per email thread
+              required:
+                - conversationId
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasKey:
+                    type: boolean
+                  connected:
+                    type: boolean
+                  address:
+                    type: string
+                  conversationId:
+                    type: string
+                required:
+                  - hasKey
+                  - connected
+                additionalProperties: false
+  /v1/integrations/agentmail/inboxes:
+    get:
+      operationId: integrations_agentmail_inboxes_get
+      summary: List AgentMail inboxes
+      description: The inboxes the stored API key can use.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                      - key_refused
+                  inboxes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        inboxId:
+                          type: string
+                          minLength: 1
+                        address:
+                          type: string
+                          format: email
+                          pattern: ^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
+                      required:
+                        - inboxId
+                        - address
+                      additionalProperties: false
+                required:
+                  - status
+                  - inboxes
+                additionalProperties: false
   /v1/integrations/discord/config:
     delete:
       operationId: integrations_discord_config_delete

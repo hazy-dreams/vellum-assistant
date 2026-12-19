@@ -130,9 +130,8 @@ export function ChannelPanel({
   // their card chrome, so it returns bare (the parent skips the DetailCard). The
   // cards stack at natural height and the parent section owns the vertical
   // scroll, so no min-h-0/flex-1 fill here.
-  // Email's setup is address and domain management on the platform plus a
-  // bring-your-own provider key, not a credential wizard, so its section owns
-  // the whole surface across connected and unconfigured states. Like Slack it
+  // Email can be carried by one of several providers, so its section owns the
+  // whole surface across connected and unconfigured states. Like Slack it
   // returns bare (the parent skips the DetailCard) because its cards carry
   // their own chrome; the trust floor, the one generic control it shares with
   // the other channels, gets its own card and shows only once an address can
@@ -140,7 +139,12 @@ export function ChannelPanel({
   if (channel.key === "email") {
     return (
       <div className="flex flex-col gap-4">
-        <EmailChannelSection />
+        <EmailChannelSection
+          assistantId={assistantId}
+          health={channel.health}
+          disconnectPending={pending}
+          onDisconnect={onDisconnect}
+        />
         {connected && onPolicyChange ? (
           <DetailCard>
             <ChannelTrustFloorSection

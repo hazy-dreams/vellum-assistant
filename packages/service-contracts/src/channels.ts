@@ -56,6 +56,11 @@ export const IMessageConfigSchema = z.union([
 export const AgentMailConfigSchema = z.object({
   inboxId: z.string().min(1),
   address: z.email(),
+  /**
+   * The conversation new mail wakes. Without it, each email thread is a
+   * conversation of its own.
+   */
+  conversationId: z.string().min(1).optional(),
 });
 export const EmailConfigSchema = z.object({
   /** Address of an inbox reached through a webhook provider. */
