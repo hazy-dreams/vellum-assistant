@@ -18014,6 +18014,174 @@ paths:
                   - hasBotToken
                   - connected
                 additionalProperties: false
+  /v1/integrations/imessage/config:
+    delete:
+      operationId: integrations_imessage_config_delete
+      summary: Disconnect iMessage
+      description: Clear the stored Linq token and the pinned chat. The owner's address stays on their contact.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasToken:
+                    type: boolean
+                  connected:
+                    type: boolean
+                  line:
+                    type: string
+                  guardianHandle:
+                    type: string
+                required:
+                  - hasToken
+                  - connected
+                additionalProperties: false
+    get:
+      operationId: integrations_imessage_config_get
+      summary: Get iMessage config
+      description:
+        Whether a Linq token is stored and a chat is pinned, with the line and the owner's address. Never returns
+        the token.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasToken:
+                    type: boolean
+                  connected:
+                    type: boolean
+                  line:
+                    type: string
+                  guardianHandle:
+                    type: string
+                required:
+                  - hasToken
+                  - connected
+                additionalProperties: false
+    post:
+      operationId: integrations_imessage_config_post
+      summary: Save Linq token
+      description:
+        Check a Linq API token and store it if the account has a phone line. The channel stays off until a chat is
+        connected.
+      tags:
+        - integrations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                apiToken:
+                  type: string
+                  minLength: 1
+                  description: Linq API token
+              required:
+                - apiToken
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - saved
+                      - token_refused
+                      - no_lines
+                required:
+                  - status
+                additionalProperties: false
+  /v1/integrations/imessage/connect:
+    post:
+      operationId: integrations_imessage_connect_post
+      summary: Connect the owner's iMessage chat
+      description:
+        Find the one-to-one iMessage chat between the line and the owner's address, register that address as
+        theirs, and turn the channel on. Repeat it while the status is waiting_for_text.
+      tags:
+        - integrations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                line:
+                  type: string
+                  minLength: 1
+                  description: The Linq phone line, in E.164
+                guardianHandle:
+                  type: string
+                  minLength: 1
+                  description: The phone number or email the owner uses for iMessage
+              required:
+                - line
+                - guardianHandle
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - connected
+                      - waiting_for_text
+                      - not_imessage
+                      - invalid_address
+                      - address_in_use
+                      - token_refused
+                required:
+                  - status
+                additionalProperties: false
+  /v1/integrations/imessage/lines:
+    get:
+      operationId: integrations_imessage_lines_get
+      summary: List Linq phone lines
+      description: The phone lines on the stored Linq token's account.
+      tags:
+        - integrations
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                      - token_refused
+                  lines:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - status
+                  - lines
+                additionalProperties: false
   /v1/integrations/ingress/config:
     get:
       operationId: integrations_ingress_config_get

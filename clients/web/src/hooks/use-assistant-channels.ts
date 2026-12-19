@@ -20,12 +20,15 @@ import {
   channelsReadinessGetOptions,
   channelsReadinessGetQueryKey,
   integrationsDiscordConfigGetOptions,
+  integrationsImessageConfigGetOptions,
+  integrationsImessageConfigGetQueryKey,
   integrationsSlackChannelConfigGetOptions,
   integrationsSlackChannelConfigGetQueryKey,
   integrationsSlackChannelConfigPatchMutation,
 } from "@/generated/daemon/@tanstack/react-query.gen";
 import {
   integrationsDiscordConfigDelete,
+  integrationsImessageConfigDelete,
   integrationsSlackChannelConfigDelete,
   integrationsTelegramConfigDelete,
   integrationsTwilioCredentialsDelete,
@@ -55,6 +58,7 @@ export const DISCONNECT_ROUTES: Record<
   slack: integrationsSlackChannelConfigDelete,
   telegram: integrationsTelegramConfigDelete,
   discord: integrationsDiscordConfigDelete,
+  imessage: integrationsImessageConfigDelete,
   email: undefined,
   phone: integrationsTwilioCredentialsDelete,
 };
@@ -63,6 +67,7 @@ const ASSISTANT_SETUP_PROMPT_KEYS = {
   slack: "useAssistantChannels.setupPrompt.slack",
   telegram: "useAssistantChannels.setupPrompt.telegram",
   discord: "useAssistantChannels.setupPrompt.discord",
+  imessage: "useAssistantChannels.setupPrompt.imessage",
   email: "useAssistantChannels.setupPrompt.email",
   phone: "useAssistantChannels.setupPrompt.phone",
 } as const satisfies Record<SetupChannelId, string>;
@@ -76,6 +81,7 @@ const ASSISTANT_FINISH_PROMPT_KEYS = {
   slack: "useAssistantChannels.finishPrompt.slack",
   telegram: "useAssistantChannels.finishPrompt.telegram",
   discord: "useAssistantChannels.finishPrompt.discord",
+  imessage: "useAssistantChannels.finishPrompt.imessage",
   email: "useAssistantChannels.finishPrompt.email",
   phone: "useAssistantChannels.finishPrompt.phone",
 } as const satisfies Record<SetupChannelId, string>;
@@ -101,7 +107,7 @@ export type AssistantChannelsController = Omit<
 
 /**
  * Queries, mutations, and handlers for the assistant's own channel
- * connections (Slack / Telegram / Discord / Phone): readiness polling,
+ * connections (Slack / Telegram / Discord / iMessage / Phone): readiness polling,
  * credential saves, disconnects, Slack thread mode, and per-channel trust
  * floors.
  */
@@ -123,9 +129,17 @@ export function useAssistantChannels({
 
   const supportsDiscord = useSupportsDiscordChannel();
   const supportsDiscordConfig = useSupportsDiscordConfig();
+  // Asked rather than version-gated: an assistant without these routes can
+  // report the same version as one with them.
+  const imessageConfigQuery = useQuery({
+    ...integrationsImessageConfigGetOptions(pathOpts),
+    enabled: Boolean(assistantId),
+    retry: false,
+  });
+  const supportsIMessage = imessageConfigQuery.data !== undefined;
   const setupChannels = useMemo(
-    () => setupChannelsFor(supportsDiscord),
-    [supportsDiscord],
+    () => setupChannelsFor(supportsDiscord, supportsIMessage),
+    [supportsDiscord, supportsIMessage],
   );
 
   const readinessQuery = useQuery({
@@ -187,6 +201,11 @@ export function useAssistantChannels({
       invalidateReadiness();
       if (channelKey === "slack") {
         removeSlackWorkspaceQueries(queryClient, assistantId);
+      }
+      if (channelKey === "imessage") {
+        void queryClient.invalidateQueries({
+          queryKey: integrationsImessageConfigGetQueryKey(pathOpts),
+        });
       }
     },
   });
@@ -323,12 +342,18 @@ export function useAssistantChannels({
  * Channels this assistant version can answer for. A daemon below the Discord
  * gate has no probe for it, so its readiness service reports the channel
  * unsupported rather than not-configured, and a row would read as permanently
- * broken instead of ready to set up.
+ * broken instead of ready to set up. An assistant without the iMessage setup
+ * routes would have nowhere for its wizard to save.
  */
-function setupChannelsFor(supportsDiscord: boolean): readonly SetupChannelId[] {
-  return supportsDiscord
-    ? SETUP_CHANNEL_IDS
-    : SETUP_CHANNEL_IDS.filter((key) => key !== "discord");
+function setupChannelsFor(
+  supportsDiscord: boolean,
+  supportsIMessage: boolean,
+): readonly SetupChannelId[] {
+  return SETUP_CHANNEL_IDS.filter(
+    (key) =>
+      (key !== "discord" || supportsDiscord) &&
+      (key !== "imessage" || supportsIMessage),
+  );
 }
 
 function deriveChannelStates(

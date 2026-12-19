@@ -12,7 +12,7 @@
  * decides how hard to lean on it.
  */
 
-import { z } from "zod";
+import { LinqChatSchema } from "@vellumai/service-contracts/linq";
 
 import { fetchImpl, type FetchInit } from "../../fetch.js";
 
@@ -50,18 +50,6 @@ export interface LinqPhoneNumber {
   readonly phone_number: string;
   readonly line_status?: string | null;
 }
-
-const chatDetailsSchema = z.object({
-  id: z.string(),
-  is_group: z.boolean(),
-  handles: z.array(
-    z.object({
-      handle: z.string(),
-      is_me: z.boolean().nullish(),
-      status: z.string().nullish(),
-    }),
-  ),
-});
 
 export interface LinqPage<T> {
   readonly items: readonly T[];
@@ -108,7 +96,7 @@ export class LinqClient {
       `/v3/chats/${encodeURIComponent(chatId)}`,
       "getChat",
     );
-    return chatDetailsSchema.safeParse(body);
+    return LinqChatSchema.safeParse(body);
   }
 
   /**

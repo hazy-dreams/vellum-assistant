@@ -16,6 +16,10 @@
  * whatever Linq asks for.
  */
 
+import {
+  canonicalHandle,
+  isDirectLinqChat,
+} from "@vellumai/service-contracts/linq";
 import type { Logger } from "pino";
 
 import type { GatewayConfig } from "../config.js";
@@ -24,7 +28,7 @@ import type { ChannelConnectionHealth } from "../channels/types.js";
 import { computeRetryDelayMs } from "../util/retryable-fetch.js";
 import { LinqApiError, LinqClient } from "./linq/client.js";
 import { createLinqIngress } from "./linq/ingress.js";
-import { canonicalHandle, fromWebhookEnvelope } from "./linq/normalize.js";
+import { fromWebhookEnvelope } from "./linq/normalize.js";
 import { LinqPoller } from "./linq/poller.js";
 import { LinqRelayListener } from "./linq/relay.js";
 import { LinqStateFile } from "./linq/state.js";
@@ -86,10 +90,7 @@ export class IMessageChannel {
     try {
       line = await this.resolveLine();
       if (!line || this.isStopped()) return;
-      if (
-        line === guardianHandle ||
-        !(await this.verifyChat(line, guardianHandle))
-      ) {
+      if (!(await this.verifyChat(line, guardianHandle))) {
         if (!this.isStopped()) {
           log.warn(
             "iMessage pinned chat is not a verified one-to-one chat; staying off",
@@ -230,16 +231,7 @@ export class IMessageChannel {
       !this.isStopped() &&
       chat.success &&
       chat.data.id === chatId &&
-      !chat.data.is_group &&
-      chat.data.handles.length === 2 &&
-      [line, guardianHandle].every((handle) =>
-        chat.data.handles.some(
-          (entry) =>
-            canonicalHandle(entry.handle) === handle &&
-            entry.is_me === (handle === line) &&
-            (entry.status == null || entry.status === "active"),
-        ),
-      )
+      isDirectLinqChat(chat.data, line, guardianHandle)
     );
   }
 

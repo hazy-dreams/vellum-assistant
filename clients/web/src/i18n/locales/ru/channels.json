@@ -136,6 +136,10 @@
       "disconnectedPitch": "Подключите бота Discord, чтобы {assistant} мог читать и отвечать на вашем сервере.",
       "disconnectMessage": "Это удалит сохранённый токен бота Discord, и бот перестанет получать сообщения. На сервере бот останется, пока вы не удалите его там."
     },
+    "imessage": {
+      "label": "iMessage",
+      "disconnectMessage": "Это удалит сохранённый токен Linq для этого ассистента, и сообщения перестанут до него доходить. Линия Linq останется за вами."
+    },
     "email": {
       "label": "Почта"
     },
@@ -144,6 +148,12 @@
       "disconnectMessage": "Это удалит сохранённые учётные данные Twilio для этого ассистента. Потом можно подключить снова.",
       "disconnectedPitch": "Подключение аккаунта Twilio, чтобы {assistant} мог звонить и отвечать на звонки."
     }
+  },
+  "imessageConnectionDetails": {
+    "line": "Линия ассистента",
+    "address": "Ваш адрес",
+    "token": "Токен Linq",
+    "tokenSaved": "Сохранён"
   },
   "emailChannelSection": {
     "apiKeyConfigured": "API-ключ {providerName} настроен. Повторная настройка: запуск навыка <code>{setupSkill}</code>.",

@@ -11,6 +11,7 @@ import { Button, Input, Typography } from "@vellumai/design-library";
 
 import { SlackSetupWizard } from "@/components/slack-setup-wizard";
 import { DiscordSetupWizard } from "@/components/discord-setup-wizard";
+import { IMessageSetupWizard } from "@/components/imessage-setup-wizard";
 import { TelegramSetupWizard } from "@/components/telegram-setup-wizard";
 import { DetailShell } from "@/components/detail-shell";
 import { channelsReadinessGetOptions } from "@/generated/daemon/@tanstack/react-query.gen";
@@ -38,11 +39,13 @@ const CONNECTED_MESSAGE_KEY: Record<
   | "channelSetupPanel.slackConnected"
   | "channelSetupPanel.telegramConnected"
   | "channelSetupPanel.discordConnected"
+  | "channelSetupPanel.imessageConnected"
   | "channelSetupPanel.phoneConnected"
 > = {
   slack: "channelSetupPanel.slackConnected",
   telegram: "channelSetupPanel.telegramConnected",
   discord: "channelSetupPanel.discordConnected",
+  imessage: "channelSetupPanel.imessageConnected",
   phone: "channelSetupPanel.phoneConnected",
 };
 
@@ -50,6 +53,7 @@ const CHANNEL_BRAND_LABEL: Record<ChannelSetupType, string | null> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  imessage: "iMessage",
   phone: null,
 };
 
@@ -193,6 +197,11 @@ export function ChannelSetupPanel({
           {...(canSignalConversation
             ? { onVerifyRequest: handleVerifyRequest }
             : {})}
+        />
+      ) : payload.channel === "imessage" ? (
+        <IMessageSetupWizard
+          assistantId={payload.assistantId}
+          onConnected={onClose}
         />
       ) : payload.channel === "phone" ? (
         <TwilioCredentialForm

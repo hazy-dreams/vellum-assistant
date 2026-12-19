@@ -11,6 +11,7 @@ export const SETUP_CHANNEL_IDS = [
   "slack",
   "telegram",
   "discord",
+  "imessage",
   "email",
   "phone",
 ] as const satisfies readonly ChannelReadinessSnapshot["channel"][];
@@ -36,13 +37,16 @@ export function isChannelConfigured(
 /**
  * Channels set up by creating a bot in a third-party developer portal and
  * bringing its credential back, which is what gives them a step wizard, an
- * icon to upload, and a completion notice. Email and phone are provisioned
- * rather than created, so they share none of that.
+ * icon to upload, and a completion notice. iMessage, email and phone are
+ * provisioned rather than created, so they share none of that.
  *
  * Derived from {@link SetupChannelId} so a channel cannot be added to one
  * list and forgotten in the other.
  */
-export type BotSetupChannel = Exclude<SetupChannelId, "email" | "phone">;
+export type BotSetupChannel = Exclude<
+  SetupChannelId,
+  "imessage" | "email" | "phone"
+>;
 
 // ---------------------------------------------------------------------------
 // Channel setup state (UI-only; shared by the Channels tab and the Contacts

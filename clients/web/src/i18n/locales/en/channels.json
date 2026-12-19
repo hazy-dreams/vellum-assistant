@@ -136,6 +136,10 @@
       "disconnectedPitch": "Connect a Discord bot so {assistant} can read and reply in your server.",
       "disconnectMessage": "This clears the stored Discord bot token for this assistant, and the bot stops receiving messages. Your server keeps the bot until you remove it there."
     },
+    "imessage": {
+      "label": "iMessage",
+      "disconnectMessage": "This clears the stored Linq token for this assistant, and texts stop reaching it. Your Linq line stays yours."
+    },
     "email": {
       "label": "Email"
     },
@@ -144,6 +148,12 @@
       "disconnectMessage": "This clears the stored Twilio credentials for this assistant. You can reconnect later.",
       "disconnectedPitch": "Connect your Twilio account so {assistant} can make and answer phone calls."
     }
+  },
+  "imessageConnectionDetails": {
+    "line": "Assistant's line",
+    "address": "Your address",
+    "token": "Linq token",
+    "tokenSaved": "Saved"
   },
   "emailChannelSection": {
     "apiKeyConfigured": "{providerName} API key configured. To reconfigure, run the <code>{setupSkill}</code> skill.",

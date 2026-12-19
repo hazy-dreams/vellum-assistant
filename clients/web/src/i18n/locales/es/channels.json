@@ -136,6 +136,10 @@
       "disconnectedPitch": "Conecta un bot de Discord para que {assistant} pueda leer y responder en tu servidor.",
       "disconnectMessage": "Esto borra el token del bot de Discord de este asistente y el bot deja de recibir mensajes. El bot sigue en tu servidor hasta que lo elimines alli."
     },
+    "imessage": {
+      "label": "iMessage",
+      "disconnectMessage": "Esto borra el token de Linq guardado para este asistente y los mensajes dejan de llegarle. Tu línea de Linq sigue siendo tuya."
+    },
     "email": {
       "label": "Correo"
     },
@@ -144,6 +148,12 @@
       "disconnectMessage": "Esto borra las credenciales de Twilio guardadas para este asistente. Puedes volver a conectarlo más tarde.",
       "disconnectedPitch": "Conecta tu cuenta de Twilio para que {assistant} pueda hacer y contestar llamadas."
     }
+  },
+  "imessageConnectionDetails": {
+    "line": "Línea del asistente",
+    "address": "Tu dirección",
+    "token": "Token de Linq",
+    "tokenSaved": "Guardado"
   },
   "emailChannelSection": {
     "apiKeyConfigured": "Clave API de {providerName} configurada. Para reconfigurar, ejecuta la habilidad <code>{setupSkill}</code>.",

@@ -407,6 +407,46 @@
     "stepFinish": "完成",
     "copyError": "无法复制名称。请改为在 Discord 中输入。"
   },
+  "imessageSetup": {
+    "lineLabel": "电话线路",
+    "linqUnavailable": "Linq 没有响应。请稍后重试。",
+    "tokenRefused": "Linq 未接受此令牌。请生成新令牌并粘贴到此处。",
+    "noLines": "此 Linq 账户还没有电话线路。请先在 Linq 中添加，然后重试。",
+    "tryAgain": "重试",
+    "changeToken": "使用其他令牌"
+  },
+  "imessageSetupWizard": {
+    "stepToken": "Linq 令牌",
+    "stepAddress": "您的地址",
+    "stepText": "第一条消息"
+  },
+  "imessageSetupTokenStep": {
+    "instructions": "Linq 为您的助手提供用于 iMessage 的电话线路。在 Linq 控制台中打开 API，再打开 Overview，然后生成令牌。",
+    "openLinq": "打开 Linq",
+    "tokenLabel": "Linq API 令牌",
+    "save": "继续",
+    "saving": "正在检查…"
+  },
+  "imessageSetupAddressStep": {
+    "loadingLine": "正在查找您的线路…",
+    "lineFound": "您助手的线路是 {line}。",
+    "addressLabel": "您的 iMessage 号码或邮箱",
+    "addressHelper": "您的 iPhone 发送 iMessage 所用的地址。您的助手只回复此地址。",
+    "addressInvalid": "请输入邮箱，或带国家代码的号码，例如 +15555550123。",
+    "continue": "继续"
+  },
+  "imessageSetupTextStep": {
+    "instructions": "使用 <strong>{address}</strong> 向 <strong>{line}</strong> 发送任意 iMessage。收到消息后会自动连接。",
+    "copyLine": "复制号码",
+    "copied": "已复制",
+    "copyError": "无法复制号码。",
+    "waiting": "正在等待您的消息…",
+    "notImessage": "您的消息以短信形式送达。请在手机上开启 iMessage，然后重新发送。",
+    "addressInUse": "此地址属于另一位联系人。请先从该联系人中移除，然后重试。",
+    "failed": "无法连接。请稍后重试。",
+    "connectedTitle": "iMessage 已连接",
+    "connectedBody": "随时向 {line} 发送消息。"
+  },
   "diskPressureBanner": {
     "acknowledge": "确认",
     "acknowledging": "正在确认...",
@@ -847,6 +887,7 @@
       "slack": "我想在 Slack 上联系你。我们来设置一下。",
       "telegram": "我想在 Telegram 上联系你。我们来设置一下。",
       "discord": "我想在 Discord 上联系你。我们来设置一下。",
+      "imessage": "我想在 iMessage 上联系你。我们来设置一下。",
       "email": "我想给你发邮件。我们来设置你的电子邮件地址。",
       "phone": "我想能够给你打电话。我们来设置你的电话号码。"
     },
@@ -854,6 +895,7 @@
       "slack": "Slack 已设置但无法工作。你能完成它吗？",
       "telegram": "Telegram 已设置但无法工作。你能完成它吗？",
       "discord": "Discord 已设置但无法工作。你能完成它吗？",
+      "imessage": "iMessage 已设置但无法工作。你能完成它吗？",
       "email": "我的电子邮件地址已设置但无法工作。你能完成它吗？",
       "phone": "我的电话号码已设置但无法工作。你能完成它吗？"
     }

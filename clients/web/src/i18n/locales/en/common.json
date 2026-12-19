@@ -407,6 +407,46 @@
     "stepFinish": "Finish",
     "copyError": "Could not copy the name. Type it into Discord instead."
   },
+  "imessageSetup": {
+    "lineLabel": "Phone line",
+    "linqUnavailable": "Linq didn't answer. Try again in a moment.",
+    "tokenRefused": "Linq didn't accept this token. Generate a new one and paste it here.",
+    "noLines": "This Linq account has no phone line yet. Add one in Linq, then try again.",
+    "tryAgain": "Try again",
+    "changeToken": "Use another token"
+  },
+  "imessageSetupWizard": {
+    "stepToken": "Linq token",
+    "stepAddress": "Your address",
+    "stepText": "First text"
+  },
+  "imessageSetupTokenStep": {
+    "instructions": "Linq gives your assistant a phone line for iMessage. In the Linq dashboard, open API, then Overview, and generate a token.",
+    "openLinq": "Open Linq",
+    "tokenLabel": "Linq API token",
+    "save": "Continue",
+    "saving": "Checking…"
+  },
+  "imessageSetupAddressStep": {
+    "loadingLine": "Looking up your line…",
+    "lineFound": "Your assistant's line is {line}.",
+    "addressLabel": "Your iMessage number or email",
+    "addressHelper": "The one your iPhone sends iMessages from. Your assistant answers only this address.",
+    "addressInvalid": "Enter an email, or a number with its country code, like +15555550123.",
+    "continue": "Continue"
+  },
+  "imessageSetupTextStep": {
+    "instructions": "From <strong>{address}</strong>, send any iMessage to <strong>{line}</strong>. It connects by itself when your text arrives.",
+    "copyLine": "Copy number",
+    "copied": "Copied",
+    "copyError": "Couldn't copy the number.",
+    "waiting": "Waiting for your text…",
+    "notImessage": "Your text arrived as SMS. Turn on iMessage on your phone, then text the line again.",
+    "addressInUse": "This address belongs to another contact. Remove it there first, then try again.",
+    "failed": "Couldn't connect. Try again in a moment.",
+    "connectedTitle": "iMessage is connected",
+    "connectedBody": "Text {line} any time."
+  },
   "diskPressureBanner": {
     "acknowledge": "Acknowledge",
     "acknowledging": "Acknowledging...",
@@ -847,6 +887,7 @@
       "slack": "I want to reach you on Slack. Let's set it up.",
       "telegram": "I want to reach you on Telegram. Let's set it up.",
       "discord": "I want to reach you on Discord. Let's set it up.",
+      "imessage": "I want to reach you on iMessage. Let's set it up.",
       "email": "I want to email you. Let's set up your email address.",
       "phone": "I want to be able to call you. Let's set you up with a phone number."
     },
@@ -854,6 +895,7 @@
       "slack": "Slack is set up but not working. Can you finish it off?",
       "telegram": "Telegram is set up but not working. Can you finish it off?",
       "discord": "Discord is set up but not working. Can you finish it off?",
+      "imessage": "iMessage is set up but not working. Can you finish it off?",
       "email": "My email address is set up but not working. Can you finish it off?",
       "phone": "My phone number is set up but not working. Can you finish it off?"
     }

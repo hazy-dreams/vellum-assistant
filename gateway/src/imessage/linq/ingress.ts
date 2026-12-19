@@ -10,6 +10,7 @@
  * enter the shared admission pipeline.
  */
 
+import { canonicalHandle } from "@vellumai/service-contracts/linq";
 import type { Logger } from "pino";
 
 import type { GatewayConfig } from "../../config.js";
@@ -25,11 +26,7 @@ import {
 } from "../../handlers/handle-inbound.js";
 import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
 import type { InboundOutcome } from "./poller.js";
-import {
-  canonicalHandle,
-  normalizeLinqInbound,
-  type LinqInbound,
-} from "./normalize.js";
+import { normalizeLinqInbound, type LinqInbound } from "./normalize.js";
 
 export interface LinqIngressOptions {
   readonly config: GatewayConfig;

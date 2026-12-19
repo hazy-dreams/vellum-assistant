@@ -19,6 +19,7 @@ import {
   resetGatewayDb,
 } from "../db/connection.js";
 import { contacts, contactChannels } from "../db/schema.js";
+import { applyVerifiedChannelGatewayWrites } from "../verification/contact-helpers.js";
 import { IMessageChannel } from "./channel.js";
 import { LinqClient } from "./linq/client.js";
 import { LinqRelayListener } from "./linq/relay.js";
@@ -211,6 +212,30 @@ test("links the provider-verified direct chat to the existing owner before liste
     verifiedVia: "manual",
     status: "active",
   });
+  expect(startRelay).toHaveBeenCalledTimes(1);
+});
+
+test("starts on a new chat once setup binds it to the owner", async () => {
+  const db = getGatewayDb();
+  db.update(contactChannels)
+    .set({ externalChatId: "previous-chat", status: "revoked" })
+    .where(eq(contactChannels.id, channelId))
+    .run();
+
+  expect(
+    applyVerifiedChannelGatewayWrites({
+      sourceChannel: "imessage",
+      externalUserId: GUARDIAN,
+      externalChatId: CHAT,
+      contactId,
+      verifiedVia: "manual",
+      allowRevokedReactivation: true,
+      existingMirrorChannel: { channelId, contactId },
+    }).verified,
+  ).toBe(true);
+
+  fixture();
+  await channel!.start();
   expect(startRelay).toHaveBeenCalledTimes(1);
 });
 

@@ -53,6 +53,7 @@ const RENDERED_CHANNELS = [
   "slack",
   "telegram",
   "discord",
+  "imessage",
   "whatsapp",
   "phone",
   "email",
@@ -77,6 +78,7 @@ const CHANNEL_LABELS: Record<RenderedChannel, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  imessage: "iMessage",
   whatsapp: "WhatsApp",
   phone: "Phone",
   email: "Email",
@@ -91,6 +93,7 @@ const CHANNEL_ICONS: Record<RenderedChannel, LucideIcon> = {
   // stand-in here. The brand mark is used where a surface has room for one.
   discord: Hash,
   telegram: Send,
+  imessage: MessageCircle,
   whatsapp: MessageCircle,
   phone: Phone,
   email: Mail,
