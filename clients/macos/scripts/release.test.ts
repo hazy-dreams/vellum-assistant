@@ -3,10 +3,25 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { nextVersion, publishRelease, repoFromRemote } from "./release";
 
 const ZIP = "Vellum-1.0.5-arm64-mac.zip";
 const MANIFEST = "production-mac.yml";
+const REQUESTS: Record<string, z.ZodType> = {
+  POST: z.strictObject({
+    tag_name: z.literal("v1.0.5"),
+    target_commitish: z.literal("abc123"),
+    name: z.literal("Vellum 1.0.5"),
+    generate_release_notes: z.literal(true),
+    draft: z.literal(true),
+  }),
+  PATCH: z.strictObject({
+    draft: z.literal(false),
+    make_latest: z.literal("true"),
+  }),
+};
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) {
@@ -45,12 +60,14 @@ function fakeGitHub(options: {
           options.servedManifest ?? uploads.get(url.pathname.slice(6)),
         );
       }
-      const body = request.method === "DELETE" ? "" : await request.text();
-      const draft = body && JSON.parse(body).draft ? " draft" : "";
-      calls.push(`${request.method} ${url.pathname}${draft}`);
-      return request.method === "DELETE"
-        ? new Response(null, { status: 204 })
-        : Response.json(release);
+      calls.push(`${request.method} ${url.pathname}`);
+      if (request.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      const body = REQUESTS[request.method]?.safeParse(await request.json());
+      return body?.success
+        ? Response.json(release)
+        : new Response(body?.error.message, { status: 422 });
     },
   });
   const dir = mkdtempSync(path.join(tmpdir(), "release-test-"));
@@ -97,7 +114,7 @@ describe("release", () => {
   test("publishes only after both files are attached", async () => {
     const github = fakeGitHub({});
     expect(await github.publish()).toBe("https://example.com/v1.0.5");
-    expect(github.calls[0]).toBe("POST /releases draft");
+    expect(github.calls[0]).toBe("POST /releases");
     expect(github.calls.slice(1, 3).sort()).toEqual([
       `upload ${ZIP}`,
       `upload ${MANIFEST}`,
