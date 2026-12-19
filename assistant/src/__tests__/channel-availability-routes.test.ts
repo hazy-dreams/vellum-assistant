@@ -115,7 +115,7 @@ describe("channels/available", () => {
     expect(result.channels.every((c) => c.source === "default")).toBe(true);
   });
 
-  test("email metadata: not verification-capable, mail icon", async () => {
+  test("email metadata: verification-capable, mail icon", async () => {
     mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
     const result = (await handler({})) as HandlerResult;
@@ -124,7 +124,7 @@ describe("channels/available", () => {
     expect(email).toBeDefined();
     expect(email!.icon).toBe("mail");
     expect(email!.label).toBe("Email");
-    expect(email!.supportsVerification).toBe(false);
+    expect(email!.supportsVerification).toBe(true);
   });
 
   test("slack/telegram/phone are all verification-capable", async () => {

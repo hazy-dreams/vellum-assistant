@@ -182,6 +182,7 @@ describe("Invariant 2: no generic plaintext secret read API", () => {
       "runtime/routes/inference-models-routes.ts", // model discovery tells an unreachable credential store from a missing sign-in (checks `unreachable` only; the value is never used or returned)
       "daemon/handlers/config-slack-channel.ts", // Slack channel config credential management
       "daemon/handlers/config-discord-channel.ts", // Discord channel bot token management
+      "daemon/handlers/config-agentmail-channel.ts", // AgentMail API key management and inbox lookup
       "daemon/handlers/config-imessage-channel.ts", // Linq API token management and setup lookups
       "providers/platform-proxy/context.ts", // managed proxy API key lookup for provider initialization
       "platform/client.ts", // platform client credential store fallback for standalone CLI auth

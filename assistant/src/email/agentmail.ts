@@ -5,7 +5,10 @@
  * is everything the assistant does with the inbox afterwards.
  */
 
-import { EmailConfigSchema } from "@vellumai/service-contracts/channels";
+import {
+  type AgentMailConfigSchema,
+  EmailConfigSchema,
+} from "@vellumai/service-contracts/channels";
 import { z } from "zod";
 
 import { loadRawConfig } from "../config/loader.js";
@@ -34,10 +37,10 @@ export class AgentMailError extends Error {
   }
 }
 
+export type AgentMailConfig = z.infer<typeof AgentMailConfigSchema>;
+
 /** The connected inbox, or undefined when email is not set up on AgentMail. */
-export function getAgentMailInbox():
-  | { inboxId: string; address: string }
-  | undefined {
+export function getAgentMailInbox(): AgentMailConfig | undefined {
   return EmailConfigSchema.safeParse(loadRawConfig().email).data?.agentmail;
 }
 
@@ -66,6 +69,11 @@ const MessageSchema = z.object({
   attachments: z.array(AttachmentSchema).nullish(),
 });
 export type AgentMailMessage = z.infer<typeof MessageSchema>;
+
+const InboxPageSchema = z.object({
+  inboxes: z.array(z.object({ inbox_id: z.string(), email: z.email() })),
+  next_page_token: optionalText,
+});
 
 const SentSchema = z.object({ message_id: z.string(), thread_id: z.string() });
 export type SentEmail = z.infer<typeof SentSchema>;
@@ -214,4 +222,29 @@ export async function downloadAttachment(
     filename: file.filename || attachmentId,
     contentType: file.content_type || "application/octet-stream",
   };
+}
+
+/** Every inbox the key can use. Takes the key so setup can check a new one. */
+export async function listInboxes(
+  apiKey: string,
+): Promise<{ inboxId: string; address: string }[]> {
+  const inboxes: { inboxId: string; address: string }[] = [];
+  let pageToken: string | null | undefined;
+  do {
+    const query = new URLSearchParams({ limit: "100" });
+    if (pageToken) {
+      query.set("page_token", pageToken);
+    }
+    const page = InboxPageSchema.parse(
+      await request(apiKey, `/inboxes?${query}`),
+    );
+    inboxes.push(
+      ...page.inboxes.map(({ inbox_id, email }) => ({
+        inboxId: inbox_id,
+        address: email,
+      })),
+    );
+    pageToken = page.next_page_token;
+  } while (pageToken);
+  return inboxes;
 }

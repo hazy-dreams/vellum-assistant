@@ -21,6 +21,7 @@ import {
   channelsReadinessGetQueryKey,
   integrationsDiscordConfigGetOptions,
   integrationsImessageConfigGetOptions,
+  integrationsAgentmailConfigGetQueryKey,
   integrationsImessageConfigGetQueryKey,
   integrationsSlackChannelConfigGetOptions,
   integrationsSlackChannelConfigGetQueryKey,
@@ -28,6 +29,7 @@ import {
 } from "@/generated/daemon/@tanstack/react-query.gen";
 import {
   integrationsDiscordConfigDelete,
+  integrationsAgentmailConfigDelete,
   integrationsImessageConfigDelete,
   integrationsSlackChannelConfigDelete,
   integrationsTelegramConfigDelete,
@@ -59,7 +61,7 @@ export const DISCONNECT_ROUTES: Record<
   telegram: integrationsTelegramConfigDelete,
   discord: integrationsDiscordConfigDelete,
   imessage: integrationsImessageConfigDelete,
-  email: undefined,
+  email: integrationsAgentmailConfigDelete,
   phone: integrationsTwilioCredentialsDelete,
 };
 
@@ -201,6 +203,11 @@ export function useAssistantChannels({
       invalidateReadiness();
       if (channelKey === "slack") {
         removeSlackWorkspaceQueries(queryClient, assistantId);
+      }
+      if (channelKey === "email") {
+        void queryClient.invalidateQueries({
+          queryKey: integrationsAgentmailConfigGetQueryKey(pathOpts),
+        });
       }
       if (channelKey === "imessage") {
         void queryClient.invalidateQueries({

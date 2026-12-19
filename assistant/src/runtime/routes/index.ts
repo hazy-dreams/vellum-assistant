@@ -97,6 +97,7 @@ import { ROUTES as INFERENCE_PROVIDER_CONNECTION_ROUTES } from "./inference-prov
 import { ROUTES as INFERENCE_SEND_ROUTES } from "./inference-send-routes.js";
 import { ROUTES as INGRESS_STATUS_ROUTES } from "./ingress-status-routes.js";
 import { ROUTES as A2A_ROUTES } from "./integrations/a2a.js";
+import { ROUTES as AGENTMAIL_CONFIG_ROUTES } from "./integrations/agentmail.js";
 import { ROUTES as DISCORD_CONFIG_ROUTES } from "./integrations/discord.js";
 import { ROUTES as IMESSAGE_CONFIG_ROUTES } from "./integrations/imessage.js";
 import { ROUTES as SLACK_CHANNEL_CONFIG_ROUTES } from "./integrations/slack/channel.js";
@@ -304,6 +305,7 @@ export const ROUTES: RouteDefinition[] = [
   ...SKILL_ROUTES,
   ...A2A_ROUTES,
   ...DISCORD_CONFIG_ROUTES,
+  ...AGENTMAIL_CONFIG_ROUTES,
   ...IMESSAGE_CONFIG_ROUTES,
   ...SLACK_CHANNEL_CONFIG_ROUTES,
   ...SLACK_CHANNEL_RESOLVE_ROUTES,

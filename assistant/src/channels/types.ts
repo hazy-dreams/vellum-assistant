@@ -158,7 +158,7 @@ export const CHANNEL_METADATA: Partial<Record<ChannelId, ChannelInfo>> = {
     label: "Email",
     subtitle: "Reach your assistant by email",
     icon: "mail",
-    supportsVerification: false,
+    supportsVerification: true,
     setupMessages: {
       guardian:
         "I'd like to set up email as a way for me to reach you. Can you walk me through it?",

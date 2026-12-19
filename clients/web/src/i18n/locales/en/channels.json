@@ -141,7 +141,8 @@
       "disconnectMessage": "This clears the stored Linq token for this assistant, and texts stop reaching it. Your Linq line stays yours."
     },
     "email": {
-      "label": "Email"
+      "label": "Email",
+      "disconnectMessage": "This clears the stored AgentMail API key for this assistant, and email stops reaching it. Your inbox and its mail stay in AgentMail."
     },
     "phone": {
       "label": "Phone Calling",
@@ -157,14 +158,40 @@
   },
   "emailChannelSection": {
     "apiKeyConfigured": "{providerName} API key configured. To reconfigure, run the <code>{setupSkill}</code> skill.",
-    "connecting": "Connecting to the Vellum platform…",
     "openProvider": "Open {providerName}",
-    "platformLoginNotice": "Log in to the Vellum platform to manage email settings.",
     "providerLabel": "Provider",
     "saveSuccessToast": "Email settings saved.",
     "setupInstructions": "Configure {providerName} via the assistant CLI: ask the assistant to run the <code>{setupSkill}</code> skill. It walks you through storing the API key, detecting the domain, and (optionally) wiring up an inbound webhook.",
     "subtitle": "Configure how your assistant sends and receives email",
     "title": "Email"
+  },
+  "agentMailSection": {
+    "ownAddress": "Your assistant only recognizes your emails once your own address is verified. Add it on your contact in <contacts>Contacts</contacts>.",
+    "conversationLabel": "Email wakes",
+    "conversationHelper": "When someone you allow sends an email, your assistant reads it here.",
+    "conversationPerThread": "A new conversation for each email thread",
+    "conversationMissing": "That conversation isn't in your list anymore",
+    "conversationSaveFailed": "Couldn't save which conversation email wakes.",
+    "untitledConversation": "Untitled conversation"
+  },
+  "agentMailSetupWizard": {
+    "stepKey": "API key",
+    "stepInbox": "Inbox",
+    "unavailable": "AgentMail didn't answer. Try again in a moment.",
+    "keyRefused": "AgentMail didn't accept this API key. Create a new one and paste it here.",
+    "noInboxes": "This API key has no inbox yet. Add one in AgentMail, then try again.",
+    "inboxNotFound": "This inbox is gone. Pick another one.",
+    "keyInstructions": "AgentMail gives your assistant its own email address. In the AgentMail console, open API Keys and create a key.",
+    "keyLabel": "AgentMail API key",
+    "checking": "Checking…",
+    "continue": "Continue",
+    "loadingInboxes": "Looking up your inboxes…",
+    "inboxLabel": "Inbox",
+    "inboxHelper": "This becomes your assistant's email address.",
+    "connect": "Connect",
+    "connecting": "Connecting…",
+    "tryAgain": "Try again",
+    "changeKey": "Use another API key"
   },
   "emailManagedContent": {
     "addressLabel": "Address",
