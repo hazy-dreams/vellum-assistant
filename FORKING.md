@@ -123,34 +123,29 @@ The app is an Electron window around the web UI. The build command is in the "Bu
 
 A plain build never checks for updates. To ship updates to your own Macs, you need a feed (any https folder; a GitHub release works) and a signing identity that stays the same from release to release. The identity can be self-signed: macOS's update engine only checks that each new version is signed by the same certificate as the running one.
 
-1. **Create the identity once** on the Mac that builds releases. It prints the two values to export:
+1. **Create the identity once** on the Mac that builds releases:
 
    ```sh
    bash clients/macos/scripts/create-signing-identity.sh "My Vellum Code Signing"
    ```
 
-   Keep that Mac's keychain safe. Anyone with the key can publish updates your app will accept; if you lose it, each Mac needs one manual reinstall. The signing keychain locks again after a restart; the script prints the command that unlocks it.
+   Keep that Mac's keychain safe. Anyone with the key can publish updates your app will accept; if you lose it, each Mac needs one manual reinstall.
 
-   **To let GitHub publish for you**, export the identity and save it as two repository secrets (**Settings → Secrets and variables → Actions**): `MAC_SIGNING_P12`, the output of `base64 -i signing.p12`, and `MAC_SIGNING_P12_PASSWORD`, the password you exported it with:
-
-   ```sh
-   security export -k <signing keychain> -t identities -f pkcs12 -P <password> -o signing.p12
-   ```
-
-   From then on `.github/workflows/fork-release.yaml` checks every hour and, when `main` has changed since the latest release, does steps 2 and 3 itself: it builds and signs the next patch version and publishes it as latest, together with the source `vellum upgrade` builds from. If nothing changed it does nothing. Delete `signing.p12` afterwards. GitHub pauses scheduled workflows in public repositories after 60 days without commits; re-enable it on the Actions tab.
-
-2. **Build a release** with a version higher than the installed one and your feed baked in. For a GitHub fork, the feed is the latest release's download folder:
+2. **Build a release** from a clean checkout whose `origin` is your fork:
 
    ```sh
-   export VELLUM_UPDATE_FEED_URL=https://github.com/<you>/vellum-assistant/releases/latest/download/
-   export VELLUM_APP_VERSION=<new version>
-   export VELLUM_PRIVATE_CLI_ENTRY=bundled
-   (cd clients/macos && bun run pack && bun scripts/release-artifacts.ts)
+   bun clients/macos/scripts/release.ts
    ```
 
-   `release-artifacts.ts` checks the app was packed with the same feed, adds the updater's settings file, re-signs the app with your identity (keeping each part's entitlements), checks the result, and writes a zip plus `production-mac.yml` to `clients/macos/dist-release/`.
+   It picks the next patch version after your latest release, checks out your commit in a temporary folder (so your home folder's path doesn't end up in the app), installs the locked dependencies, builds the app with your fork's latest release as its update feed, signs it with your identity, checks the result, and writes a zip plus `production-mac.yml` to `clients/macos/dist-release/`. It publishes nothing.
 
-3. **Publish** both files as assets of a new GitHub release and mark it latest. The release is public if your fork is, so check that the app contains nothing private first.
+3. **Publish** from the current default branch, with a GitHub token that can write to your fork in `GH_TOKEN`:
+
+   ```sh
+   bun clients/macos/scripts/release.ts --publish
+   ```
+
+   This builds the same way, then publishes both files as your latest GitHub release, which is also the source `vellum upgrade` builds from. The release is public if your fork is, so check that the app from step 2 contains nothing private first.
 
 4. **Install the first update-capable version by hand** (unzip it into `/Applications`). From then on the app checks the feed at launch and periodically, downloads new versions in the background and installs them when you quit or pick restart in the update notice.
 
