@@ -5,9 +5,34 @@ import { useTranslation } from "@/i18n";
 
 import type { SubscriptionModelDiscovery } from "./use-subscription-models";
 
+const COPY_KEYS = {
+  claudeModelDiscovery: {
+    updateRequired: "claudeModelDiscovery.updateRequired",
+    loading: "claudeModelDiscovery.loading",
+    stale: "claudeModelDiscovery.stale",
+    empty: "claudeModelDiscovery.empty",
+    ready: "claudeModelDiscovery.ready",
+    updatedAt: "claudeModelDiscovery.updatedAt",
+    selectionUnavailable: "claudeModelDiscovery.selectionUnavailable",
+    refresh: "claudeModelDiscovery.refresh",
+    retry: "claudeModelDiscovery.retry",
+  },
+  chatgptModelDiscovery: {
+    updateRequired: "chatgptModelDiscovery.updateRequired",
+    loading: "chatgptModelDiscovery.loading",
+    stale: "chatgptModelDiscovery.stale",
+    empty: "chatgptModelDiscovery.empty",
+    ready: "chatgptModelDiscovery.ready",
+    updatedAt: "chatgptModelDiscovery.updatedAt",
+    selectionUnavailable: "chatgptModelDiscovery.selectionUnavailable",
+    refresh: "chatgptModelDiscovery.refresh",
+    retry: "chatgptModelDiscovery.retry",
+  },
+} as const;
+
 interface SubscriptionModelDiscoveryStatusProps<Model extends { id: string }> {
   discovery: SubscriptionModelDiscovery<Model>;
-  copy: "claudeModelDiscovery" | "chatgptModelDiscovery";
+  copy: keyof typeof COPY_KEYS;
   selectedModel?: string;
   /** Whether a saved model ID is among the discovered models. */
   isListed?: (models: readonly Model[], id: string) => boolean;
@@ -20,6 +45,7 @@ export function SubscriptionModelDiscoveryStatus<Model extends { id: string }>({
   isListed = (models, id) => models.some((model) => model.id === id),
 }: SubscriptionModelDiscoveryStatusProps<Model>) {
   const { t, i18n } = useTranslation("settings");
+  const keys = COPY_KEYS[copy];
   if (discovery.status === "disabled") {
     return null;
   }
@@ -31,14 +57,14 @@ export function SubscriptionModelDiscoveryStatus<Model extends { id: string }>({
   const message =
     discovery.error ??
     (discovery.status === "unsupported"
-      ? t(`${copy}.updateRequired`)
+      ? t(keys.updateRequired)
       : discovery.status === "loading"
-        ? t(`${copy}.loading`)
+        ? t(keys.loading)
         : discovery.isStale
-          ? t(`${copy}.stale`)
+          ? t(keys.stale)
           : discovery.models.length === 0
-            ? t(`${copy}.empty`)
-            : t(`${copy}.ready`));
+            ? t(keys.empty)
+            : t(keys.ready));
   return (
     <div className="space-y-1">
       <Typography variant="body-small-default" as="p" role="status">
@@ -46,7 +72,7 @@ export function SubscriptionModelDiscoveryStatus<Model extends { id: string }>({
       </Typography>
       {discovery.error && discovery.fetchedAt ? (
         <Typography variant="body-small-default" as="p">
-          {t(`${copy}.stale`)}
+          {t(keys.stale)}
         </Typography>
       ) : null}
       {updatedAt && Number.isFinite(updatedAt.getTime()) ? (
@@ -55,14 +81,14 @@ export function SubscriptionModelDiscoveryStatus<Model extends { id: string }>({
           as="p"
           className="text-[var(--content-tertiary)]"
         >
-          {t(`${copy}.updatedAt`, {
+          {t(keys.updatedAt, {
             time: updatedAt.toLocaleString(i18n.language),
           })}
         </Typography>
       ) : null}
       {missingSelection ? (
         <Typography variant="body-small-default" as="p">
-          {t(`${copy}.selectionUnavailable`, { model: selectedModel })}
+          {t(keys.selectionUnavailable, { model: selectedModel })}
         </Typography>
       ) : null}
       <Button
@@ -71,7 +97,7 @@ export function SubscriptionModelDiscoveryStatus<Model extends { id: string }>({
         loading={discovery.isRefreshing}
         onClick={() => void discovery.refresh()}
       >
-        {t(discovery.status === "error" ? `${copy}.retry` : `${copy}.refresh`)}
+        {t(discovery.status === "error" ? keys.retry : keys.refresh)}
       </Button>
     </div>
   );

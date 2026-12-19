@@ -3,11 +3,6 @@ import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  DocumentBlockParam,
-  ImageBlockParam,
-  TextBlockParam,
-} from "@anthropic-ai/sdk/resources/messages";
 import { z } from "zod";
 
 import { parseDirectives } from "../../daemon/assistant-attachments.js";
@@ -40,7 +35,10 @@ const SessionSchema = z
   .strict();
 
 type SessionState = z.infer<typeof SessionSchema>;
-type PromptBlock = TextBlockParam | ImageBlockParam | DocumentBlockParam;
+type PromptBlock = Extract<
+  Exclude<SDKUserMessage["message"]["content"], string>[number],
+  { type: "text" | "image" | "document" }
+>;
 
 export interface ClaudeSdkTurn {
   sessionId: string;

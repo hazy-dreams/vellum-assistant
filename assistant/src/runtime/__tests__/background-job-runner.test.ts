@@ -14,6 +14,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setOverridesForTesting } from "../../__tests__/feature-flag-test-helpers.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
 
 // ── Module mocks ─────────────────────────────────────────────────────
@@ -121,6 +122,23 @@ mock.module("../web-presence.js", () => ({
 const { runBackgroundJob } = await import("../background-job-runner.js");
 
 // ── Shared fixtures ──────────────────────────────────────────────────
+
+setConfig("llm", {
+  activeProfile: "profile-a",
+  fastHelperProfile: "profile-b",
+  profiles: {
+    "profile-a": {
+      source: "user",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    },
+    "profile-b": {
+      source: "user",
+      provider: "openai",
+      model: "gpt-5.4",
+    },
+  },
+});
 
 const TRUST_CONTEXT: TrustContext = {
   sourceChannel: "vellum",
@@ -314,10 +332,10 @@ describe("runBackgroundJob", () => {
     ).toBe("model_provider");
     // A provider-scoped failure code keys the notification on the cause and
     // the resolved provider scope, not the job. `heartbeatAgent` resolves the
-    // cost-optimized default profile, so every job failing on this code
-    // through that route collapses into one notification per UTC day.
+    // fast helper profile, so every job failing on this code through that
+    // route collapses into one notification per UTC day.
     expect(emitCalls[0].dedupeKey as string).toMatch(
-      /^activity-failed:cause:PROVIDER_BILLING:cost-optimized:\d{4}-\d{2}-\d{2}$/,
+      /^activity-failed:cause:PROVIDER_BILLING:profile-b:\d{4}-\d{2}-\d{2}$/,
     );
   });
 
@@ -327,11 +345,11 @@ describe("runBackgroundJob", () => {
       turnFailure: { failureCode: "PROVIDER_BILLING" },
     });
 
-    await runBackgroundJob(baseOpts({ overrideProfile: "balanced" }));
+    await runBackgroundJob(baseOpts({ overrideProfile: "profile-a" }));
 
     expect(emitCalls).toHaveLength(1);
     expect(emitCalls[0].dedupeKey as string).toMatch(
-      /^activity-failed:cause:PROVIDER_BILLING:balanced:\d{4}-\d{2}-\d{2}$/,
+      /^activity-failed:cause:PROVIDER_BILLING:profile-a:\d{4}-\d{2}-\d{2}$/,
     );
   });
 
@@ -343,7 +361,7 @@ describe("runBackgroundJob", () => {
         userMessage: "You're out of credits.",
         errorCategory: "credits_exhausted",
         connectionName: "conn-a",
-        profileName: "balanced",
+        profileName: "profile-a",
       },
     });
 
@@ -392,7 +410,7 @@ describe("runBackgroundJob", () => {
     expect(result.errorKind).toBe("model_provider");
     expect(emitCalls).toHaveLength(1);
     expect(emitCalls[0].dedupeKey as string).toMatch(
-      /^activity-failed:cause:model_provider:cost-optimized:\d{4}-\d{2}-\d{2}$/,
+      /^activity-failed:cause:model_provider:profile-b:\d{4}-\d{2}-\d{2}$/,
     );
   });
 

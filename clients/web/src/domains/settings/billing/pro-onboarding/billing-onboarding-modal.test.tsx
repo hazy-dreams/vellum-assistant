@@ -689,8 +689,11 @@ describe("BillingOnboardingModal", () => {
 
     const overlay = document.body.querySelector('[data-slot="modal-overlay"]');
     expect(overlay).not.toBeNull();
-    pressBackdrop(overlay as Element);
-    expect(onClose).toHaveBeenCalled();
+    // The dialog starts listening for outside presses a tick after it opens.
+    await waitFor(() => {
+      pressBackdrop(overlay as Element);
+      expect(onClose).toHaveBeenCalled();
+    });
   }, 20_000);
 
   test("an active provisioning takeover stays locked against backdrop dismissal", async () => {

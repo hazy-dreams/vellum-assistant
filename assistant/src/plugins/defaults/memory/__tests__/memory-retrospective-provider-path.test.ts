@@ -249,6 +249,7 @@ mock.module("../../../../persistence/llm-request-log-store.js", () => ({
   }),
 }));
 
+import { mockProcessingClaim } from "../../../../__tests__/helpers/mock-processing-claim.js";
 import { AgentLoop } from "../../../../agent/loop.js";
 import type { Conversation } from "../../../../daemon/conversation.js";
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
@@ -342,9 +343,7 @@ function makeForkConversationDouble(): Conversation {
     // frame, so the real pass would return the array unchanged too.
     trimAgedSightFrames: (msgs: Message[]) => msgs,
     getMessages: () => messages,
-    isProcessing: () => false,
-    setProcessing: (_on: boolean) => {},
-    waitForIdle: async (_opts: { timeoutMs: number }) => true,
+    ...mockProcessingClaim(),
     drainQueue: async () => {},
     maybeCompact: async () => null,
     // The wake rebuilds the loop prompt under its per-turn stamps.

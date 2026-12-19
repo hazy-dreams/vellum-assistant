@@ -32,6 +32,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { mockProcessingClaim } from "../../../../__tests__/helpers/mock-processing-claim.js";
 import { AgentLoop } from "../../../../agent/loop.js";
 import type { Conversation } from "../../../../daemon/conversation.js";
 import {
@@ -165,7 +166,6 @@ function makeForkConversationDouble(forkId: string): Conversation {
     toolExecutor: async () => ({ content: "Saved.", isError: false }),
   });
 
-  let processing = false;
   let activeAllowedTools: Set<string> | undefined;
   let persistentTrust: unknown;
   let turnTrust: unknown;
@@ -180,11 +180,7 @@ function makeForkConversationDouble(forkId: string): Conversation {
     // frame, so the real pass would return the array unchanged too.
     trimAgedSightFrames: (msgs: Message[]) => msgs,
     getMessages: () => messages,
-    isProcessing: () => processing,
-    setProcessing: (on: boolean) => {
-      processing = on;
-    },
-    waitForIdle: async () => true,
+    ...mockProcessingClaim(),
     get subagentAllowedTools() {
       return activeAllowedTools;
     },

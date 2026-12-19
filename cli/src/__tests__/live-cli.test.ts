@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  mock.restore();
+  mock.module("../lib/assistant-config", () => realAssistantConfig);
 });
 
 function liveOn(runtimeInstallDir: string): void {

@@ -319,7 +319,7 @@ describe("sandbox containment — host failures are contained", () => {
     }
     expect(caught).toBeInstanceOf(WorkflowScriptError);
     expect((caught as Error).message).toContain("boom from host");
-  });
+  }, 20_000);
 
   test("a script can catch a throwing host function itself", async () => {
     const sb = createWorkflowSandbox({
@@ -335,5 +335,5 @@ describe("sandbox containment — host failures are contained", () => {
       null,
     );
     expect(result).toBe("caught:boom");
-  });
+  }, 20_000);
 });

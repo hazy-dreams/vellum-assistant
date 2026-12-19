@@ -66,6 +66,7 @@ const COMPOSITION_ROOTS = new Set([
  */
 const BASELINE: Record<string, readonly string[]> = {
   compaction: [
+    "src/agent/harness-compaction.ts",
     "src/agent/loop.ts",
     "src/daemon/conversation-agent-loop-handlers.ts",
     "src/daemon/conversation-history.ts",
@@ -112,7 +113,6 @@ const BASELINE: Record<string, readonly string[]> = {
     "src/runtime/routes/global-search-routes.ts",
     "src/runtime/routes/index.ts",
     "src/runtime/routes/retrospective-routes.ts",
-    "src/runtime/routes/secret-routes.ts",
     "src/schedule/scheduler.ts",
     "src/skills/managed-store.ts",
     "src/skills/uninstall.ts",

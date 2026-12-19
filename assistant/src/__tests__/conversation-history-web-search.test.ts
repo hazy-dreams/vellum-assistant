@@ -685,6 +685,16 @@ describe("web_search_tool_result structural guard", () => {
     // reasoning as caption-blocks.ts above.
     "providers/media-resolve.ts",
 
+    // Walks a tool_result's rich `contentBlocks` to detect nested media before
+    // building a Claude Agent SDK prompt. web_search_tool_result blocks carry
+    // no contentBlocks. Same reasoning as media-resolve.ts above.
+    "providers/claude-agent-sdk/client.ts",
+
+    // Groups the results of tools Vellum executed for the Claude Agent SDK
+    // into one user message. Server-side web search results never pass
+    // through the local tool executor. Same reasoning as agent/loop.ts above.
+    "agent/claude-sdk/runtime.ts",
+
     // Walks a tool_result's rich `contentBlocks` to materialize nested base64
     // media into workspace references at persist time. web_search_tool_result
     // blocks carry no contentBlocks, so only tool_result is relevant. Same

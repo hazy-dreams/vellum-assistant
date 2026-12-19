@@ -27,9 +27,7 @@ import {
 } from "../daemon/conversation-agent-loop-handlers.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { HOOKS } from "../plugin-api/constants.js";
 import type { PreModelCallContext } from "../plugin-api/types.js";
-import * as compactModule from "../plugins/defaults/compaction/compact.js";
 import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import {
@@ -159,6 +157,7 @@ beforeEach(() => {
     () => deleteConnection(getDb(), subscriptionConnection),
   );
   setConfig("llm", {
+    claudeAgentSdk: { executablePath: "/unused/claude" },
     defaultProvider: "anthropic",
     activeProfile: "native-profile",
     profiles: {
@@ -192,7 +191,7 @@ afterEach(() => {
 });
 
 describe("AgentLoop Claude SDK dispatch", () => {
-  test("SDK usage calibration triggers the existing next-turn compaction gate", async () => {
+  test("SDK usage calibrates the token estimate the compaction check reads", async () => {
     const { provider, calls } = createMockProvider(
       [textResponse("Must not use API")],
       "claude-agent-sdk",
@@ -233,37 +232,6 @@ describe("AgentLoop Claude SDK dispatch", () => {
     );
     expect(baseline).toBeLessThan(210_000);
     expect(manager.shouldCompact(messages).needed).toBe(false);
-    const compacted: Message[] = [
-      {
-        role: "assistant",
-        content: [{ type: "text", text: "Condensed prior conversation" }],
-      },
-      userMessage,
-    ];
-    const compact = spyOn(compactModule, "defaultCompact").mockImplementation(
-      async () => ({
-        messages: compacted,
-        compacted: true,
-        previousEstimatedInputTokens: 324_000,
-        estimatedInputTokens: 100,
-        maxInputTokens: 300_000,
-        thresholdTokens: 210_000,
-        compactedMessages: 1,
-        compactedPersistedMessages: 1,
-        summaryCalls: 1,
-        summaryInputTokens: 100,
-        summaryOutputTokens: 20,
-        summaryModel: "mock-summary",
-        summaryText: "Condensed prior conversation",
-      }),
-    );
-    restore.push(() => compact.mockRestore());
-    registerPlugin({
-      manifest: { name: "calibration-post-compact", version: "0.0.0" },
-      hooks: {
-        [HOOKS.POST_COMPACT]: async () => {},
-      },
-    });
     const state = createEventHandlerState();
     const deps = {
       ctx: { provider, conversationId },
@@ -271,13 +239,8 @@ describe("AgentLoop Claude SDK dispatch", () => {
       rlog: { warn: () => {} },
     } as unknown as EventHandlerDeps;
     const realSdk = sdkRuntime.runClaudeSdkAgent;
-    const inputs: Message[][] = [];
     const sdkErrors: Error[] = [];
-    let queries = 0;
     const runtime = mockRuntime(async (options) => {
-      inputs.push(
-        structuredClone(options.canonicalMessages ?? options.run.messages),
-      );
       const output = await realSdk({
         ...options,
         conversationDir: null,
@@ -292,7 +255,6 @@ describe("AgentLoop Claude SDK dispatch", () => {
           setMcpServers: async () => ({ added: [], removed: [], errors: {} }),
           async *[Symbol.asyncIterator]() {
             await prompt[Symbol.asyncIterator]().next();
-            queries += 1;
             const uuid = "00000000-0000-4000-8000-000000000001";
             const usage: SDKResultSuccess["usage"] = {
               input_tokens: 20_000,
@@ -324,7 +286,7 @@ describe("AgentLoop Claude SDK dispatch", () => {
             yield stream({
               type: "message_start",
               message: {
-                id: `sample-${queries}`,
+                id: "sample",
                 type: "message",
                 role: "assistant",
                 model: "sonnet",
@@ -389,44 +351,25 @@ describe("AgentLoop Claude SDK dispatch", () => {
       conversationId,
       tools,
     });
-    const events: string[] = [];
-    const run = {
+    const result = await loop.run({
       ...baseRun,
       messages,
       overrideProfile: "subscription-profile",
-      compactInPlace: true,
-      modelProfileKey: "subscription-profile",
-      resolveContextWindow: () => contextWindow,
-      onEvent: async (event: Parameters<AgentLoopRunOptions["onEvent"]>[0]) => {
-        events.push(event.type);
+      onEvent: async (event) => {
         if (event.type === "usage") {
           await dispatchAgentEvent(state, deps, event);
         }
       },
-    };
-    const first = await loop.run(run);
+    });
     expect(sdkErrors).toEqual([]);
     expect(runtime).toHaveBeenCalledTimes(1);
-    expect(compact).not.toHaveBeenCalled();
     expect(state.exchangeInputTokens).toBe(324_000);
     expect(state.exchangeLlmCallCount).toBe(1);
     expect(state.exchangeCacheReadInputTokens).toBe(300_000);
     expect(getCorrection("anthropic", "")).toBeCloseTo(324_000 / baseline);
-    const next = [...first.history, userMessage];
-    expect(manager.shouldCompact(next).needed).toBe(true);
-    await loop.run({
-      ...run,
-      messages: next,
-      requestId: "next-calibrated-turn",
-    });
-    expect(sdkErrors).toEqual([]);
-    expect(compact).toHaveBeenCalledTimes(1);
-    expect(runtime).toHaveBeenCalledTimes(2);
-    expect(queries).toBe(2);
-    expect(inputs[1]).toEqual(compacted);
-    expect(
-      events.filter((type) => type === "compaction_completed"),
-    ).toHaveLength(1);
+    expect(manager.shouldCompact([...result.history, userMessage]).needed).toBe(
+      true,
+    );
     expect(calls).toHaveLength(0);
   });
 

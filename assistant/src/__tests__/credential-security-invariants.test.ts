@@ -179,6 +179,7 @@ describe("Invariant 2: no generic plaintext secret read API", () => {
       "credential-health/credential-health-service.ts", // proactive credential health monitoring
       "providers/inference/credential-slot-repair.ts", // boot repair: copies the shared openai-compatible slot value into per-connection slots (get/set of provider API keys only; values never logged or returned)
       "runtime/routes/inference-provider-connection-routes.ts", // connection delete removes its dedicated per-connection key slot (deleteSecureKeyAsync only; no reads)
+      "runtime/routes/inference-models-routes.ts", // model discovery tells an unreachable credential store from a missing sign-in (checks `unreachable` only; the value is never used or returned)
       "daemon/handlers/config-slack-channel.ts", // Slack channel config credential management
       "daemon/handlers/config-discord-channel.ts", // Discord channel bot token management
       "providers/platform-proxy/context.ts", // managed proxy API key lookup for provider initialization
