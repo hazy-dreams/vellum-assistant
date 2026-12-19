@@ -348,3 +348,29 @@ test("without a running assistant the command fails cleanly", async () => {
   expect((await email("status")).error).toBeTruthy();
   expect(process.exitCode).toBe(10);
 });
+
+test.each([
+  { args: ["send", OWNER, "-s", "Plan", "-b", "See you at noon"] },
+  { args: ["reply", SAFE_ID, "-b", "See you at noon"] },
+])("repeating a failed $args.0 cannot deliver it twice", async ({ args }) => {
+  const accept = respond;
+  respond = (call) => {
+    if (call.body) {
+      throw new Error("timed out");
+    }
+    return accept(call);
+  };
+  expect((await email(...args)).error).toContain("Could not reach AgentMail");
+
+  respond = accept;
+  await email(...args);
+  await email(...args);
+
+  const [failed, repeated, sentAgain] = calls
+    .filter((call) => call.body)
+    .map((call) => call.headers.get("idempotency-key"));
+  expect(failed).toBeTruthy();
+  expect(repeated).toBe(failed!);
+  expect(sentAgain).toBeTruthy();
+  expect(sentAgain).not.toBe(failed!);
+});

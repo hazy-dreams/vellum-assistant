@@ -5,6 +5,8 @@
  * is everything the assistant does with the inbox afterwards.
  */
 
+import { createHash, randomUUID } from "node:crypto";
+
 import { EmailConfigSchema } from "@vellumai/service-contracts/channels";
 import { z } from "zod";
 
@@ -83,7 +85,7 @@ export interface OutgoingEmail {
 async function request(
   apiKey: string,
   path: string,
-  init: { body?: unknown; timeoutMs?: number } = {},
+  init: { body?: unknown; timeoutMs?: number; idempotencyKey?: string } = {},
 ): Promise<unknown> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: init.body === undefined ? "GET" : "POST",
@@ -93,6 +95,9 @@ async function request(
       ...(init.body === undefined
         ? {}
         : { "Content-Type": "application/json" }),
+      ...(init.idempotencyKey
+        ? { "Idempotency-Key": init.idempotencyKey }
+        : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     signal: AbortSignal.timeout(init.timeoutMs ?? READ_TIMEOUT_MS),
@@ -163,13 +168,36 @@ export async function getEmail(messageId: string): Promise<AgentMailMessage> {
   );
 }
 
-export async function sendEmail(email: OutgoingEmail): Promise<SentEmail> {
-  return SentSchema.parse(
-    await inboxRequest("/send", {
+/**
+ * Keys of the sends not known to have gone out, by what was sent. Repeating a
+ * send that failed or timed out reuses its key, and AgentMail then delivers
+ * one email however many of the attempts reached it. After a success the same
+ * words are a new email.
+ */
+const unconfirmedSends = new Map<string, string>();
+
+async function deliver(
+  path: string,
+  email: Partial<OutgoingEmail>,
+): Promise<SentEmail> {
+  const content = createHash("sha256")
+    .update(JSON.stringify([path, email]))
+    .digest("hex");
+  const idempotencyKey = unconfirmedSends.get(content) ?? randomUUID();
+  unconfirmedSends.set(content, idempotencyKey);
+  const sent = SentSchema.parse(
+    await inboxRequest(path, {
       body: email,
       timeoutMs: TRANSFER_TIMEOUT_MS,
+      idempotencyKey,
     }),
   );
+  unconfirmedSends.delete(content);
+  return sent;
+}
+
+export async function sendEmail(email: OutgoingEmail): Promise<SentEmail> {
+  return deliver("/send", email);
 }
 
 /**
@@ -181,12 +209,7 @@ export async function replyToEmail(
   messageId: string,
   { subject: _threadDecides, ...email }: OutgoingEmail,
 ): Promise<SentEmail> {
-  return SentSchema.parse(
-    await inboxRequest(`/${encodeURIComponent(messageId)}/reply`, {
-      body: email,
-      timeoutMs: TRANSFER_TIMEOUT_MS,
-    }),
-  );
+  return deliver(`/${encodeURIComponent(messageId)}/reply`, email);
 }
 
 export async function downloadAttachment(
