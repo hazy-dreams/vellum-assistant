@@ -1,8 +1,16 @@
 import * as realChildProcess from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import * as realOs from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+
+const { tmpdir } = realOs;
+
+// One test unsets VELLUM_WORKSPACE_DIR, which makes config resolve under the
+// home directory, so give this file a temp one.
+const homeDir = mkdtempSync(join(tmpdir(), "host-shell-home-"));
+
+mock.module("node:os", () => ({ ...realOs, homedir: () => homeDir }));
 
 // Capture the real spawn before mock.module replaces it
 const originalSpawn = realChildProcess.spawn;
@@ -47,8 +55,10 @@ mock.module("../daemon/host-bash-proxy.js", () => ({
 
 import { buildShellInvocation } from "@vellumai/environments/shell";
 
-import { hostShellTool } from "../tools/host-terminal/host-shell.js";
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
+
+// Loaded after the mocks: util/platform.ts reads the home directory on import.
+const { hostShellTool } = await import("../tools/host-terminal/host-shell.js");
 
 const testDirs: string[] = [];
 
@@ -66,6 +76,10 @@ afterEach(() => {
   }
   mockProxyAvailable = false;
   mockProxyRequestFn = () => Promise.resolve({ content: "", isError: false });
+});
+
+afterAll(() => {
+  rmSync(homeDir, { recursive: true, force: true });
 });
 
 describe("host_bash tool", () => {
@@ -862,11 +876,6 @@ describe("host_bash — proxy delegation", () => {
     for (const key of ROUTING_ENV_KEYS) {
       delete process.env[key];
     }
-    // With VELLUM_WORKSPACE_DIR unset, loadConfig resolves the real ~/.vellum
-    // fallback (read-only here), so bypass the live-workspace guard for it.
-    const originalAllowRealWorkspace =
-      process.env.VELLUM_ALLOW_REAL_WORKSPACE_IN_TESTS;
-    process.env.VELLUM_ALLOW_REAL_WORKSPACE_IN_TESTS = "1";
 
     try {
       const proxyResult: ToolExecutionResult = {
@@ -887,12 +896,6 @@ describe("host_bash — proxy delegation", () => {
         __REVEAL_NONCE: expect.any(String),
       });
     } finally {
-      if (originalAllowRealWorkspace === undefined) {
-        delete process.env.VELLUM_ALLOW_REAL_WORKSPACE_IN_TESTS;
-      } else {
-        process.env.VELLUM_ALLOW_REAL_WORKSPACE_IN_TESTS =
-          originalAllowRealWorkspace;
-      }
       restoreEnv(envSnapshot);
     }
   });

@@ -86,4 +86,11 @@ describe("assertTestPathIsEphemeral", () => {
       /Refusing to use/,
     );
   });
+
+  test("offers no bypass when the caller names no allow env var", () => {
+    const dir = join(homedir(), "test-path-guard-no-bypass");
+    expect(() =>
+      assertTestPathIsEphemeral(dir, { runHint: "package root" }),
+    ).toThrow(/package root$/);
+  });
 });

@@ -7,9 +7,21 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import * as realOs from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+const homeDir = mkdtempSync(join(realOs.tmpdir(), "vellum-device-id-home-"));
+
+mock.module("node:os", () => ({ ...realOs, homedir: () => homeDir }));
 
 import {
   getDeviceId,
@@ -25,7 +37,7 @@ const originalVellumDeviceId = process.env.VELLUM_DEVICE_ID;
 let tempDir: string;
 
 beforeEach(() => {
-  tempDir = mkdtempSync(join(tmpdir(), "vellum-device-id-test-"));
+  tempDir = mkdtempSync(join(realOs.tmpdir(), "vellum-device-id-test-"));
   delete process.env.VELLUM_DEVICE_ID;
   resetDeviceIdCache();
 });
@@ -55,10 +67,15 @@ afterEach(() => {
   }
 
   try {
+    rmSync(join(homeDir, ".vellum"), { recursive: true, force: true });
     rmSync(tempDir, { recursive: true, force: true });
   } catch {
     /* best-effort */
   }
+});
+
+afterAll(() => {
+  rmSync(homeDir, { recursive: true, force: true });
 });
 
 describe("getDeviceId env-awareness", () => {
@@ -93,8 +110,6 @@ describe("getDeviceId env-awareness", () => {
 
   test("unknown environment does NOT write under $XDG_CONFIG_HOME/vellum-<unknown>", () => {
     // Unknown env names fall back to the legacy production behavior.
-    // We can't assert the exact legacy path without mocking homedir(),
-    // but we can assert that the XDG env-scoped dir is NOT created.
     delete process.env.IS_CONTAINERIZED;
     process.env.VELLUM_ENVIRONMENT = "no-such-env";
     process.env.XDG_CONFIG_HOME = tempDir;
@@ -104,9 +119,9 @@ describe("getDeviceId env-awareness", () => {
     // No `vellum-no-such-env` directory created under our XDG tempdir.
     const envScopedPath = join(tempDir, "vellum-no-such-env", "device.json");
     expect(existsSync(envScopedPath)).toBe(false);
-    // Legacy fallback would write under `${homedir()}/.vellum` — not touched.
     const productionXdgPath = join(tempDir, "vellum", "device.json");
     expect(existsSync(productionXdgPath)).toBe(false);
+    expect(existsSync(join(homeDir, ".vellum", "device.json"))).toBe(true);
   });
 
   test("production does NOT write under $XDG_CONFIG_HOME/vellum", () => {
@@ -119,6 +134,7 @@ describe("getDeviceId env-awareness", () => {
 
     const xdgPath = join(tempDir, "vellum", "device.json");
     expect(existsSync(xdgPath)).toBe(false);
+    expect(existsSync(join(homeDir, ".vellum", "device.json"))).toBe(true);
   });
 });
 

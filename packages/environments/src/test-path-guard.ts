@@ -1,7 +1,7 @@
 /**
  * Live-path guard for test processes, shared by every service that resolves
- * install-layout paths (the assistant daemon's workspace/root, the gateway's
- * workspace and security dirs).
+ * install-layout paths (the assistant daemon's workspace/root and credential
+ * service socket dir, the gateway's workspace and security dirs).
  *
  * A test process must never resolve one of those paths to a real, non-temp
  * directory: production code exercised by a test would then read and
@@ -72,8 +72,9 @@ export interface EphemeralTestPathOptions {
    * DB-open guard already honors. Deliberately not forwarded into
    * agent-spawned shells (assistant/src/tools/terminal/safe-env.ts), so a
    * daemon-level opt-out cannot disarm the guard for tests run from there.
+   * Omit it for paths no test may ever reach.
    */
-  allowEnvVar: string;
+  allowEnvVar?: string;
   /** Package-specific line telling the reader where to run tests from. */
   runHint: string;
 }
@@ -91,7 +92,7 @@ export function assertTestPathIsEphemeral(
   if (!isBunTestProcess()) {
     return;
   }
-  if (process.env[options.allowEnvVar] === "1") {
+  if (options.allowEnvVar && process.env[options.allowEnvVar] === "1") {
     return;
   }
   const tmpRoot = canonicalizePathThroughExistingParent(tmpdir());
@@ -106,7 +107,9 @@ export function assertTestPathIsEphemeral(
         "`bun test` ran from a cwd without the package's bunfig.toml, so the",
         "test preload that redirects paths to a tmpdir never loaded.",
         options.runHint,
-        `Set ${options.allowEnvVar}=1 to bypass deliberately.`,
+        ...(options.allowEnvVar
+          ? [`Set ${options.allowEnvVar}=1 to bypass deliberately.`]
+          : []),
       ].join("\n"),
     );
   }
