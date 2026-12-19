@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { Database } from "bun:sqlite";
 import {
   afterEach,
   beforeAll,
@@ -69,6 +70,7 @@ mock.module("../config/env.js", () => ({
   setIngressPublicBaseUrl: () => {},
 }));
 
+import { resetDb } from "../persistence/db-connection.js";
 import {
   buildTestManifest,
   defaultV1Options,
@@ -91,10 +93,15 @@ import { callHandler } from "./helpers/call-route-handler.js";
 // Test fixture data
 // ---------------------------------------------------------------------------
 
-const EXISTING_DB_DATA = new Uint8Array([
-  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74,
-  0x20, 0x33, 0x00,
-]);
+function buildDatabaseBytes(): Uint8Array {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE notes (body TEXT)");
+  const bytes = new Uint8Array(db.serialize());
+  db.close();
+  return bytes;
+}
+
+const EXISTING_DB_DATA = buildDatabaseBytes();
 const EXISTING_CONFIG = { provider: "anthropic", model: "test-model" };
 
 beforeAll(() => {
@@ -105,6 +112,9 @@ beforeAll(() => {
 
 // Restore test files before each test
 beforeEach(() => {
+  // An import leaves the database open; replacing the file under that
+  // connection would leave the next export waiting on its lock.
+  resetDb();
   mkdirSync(testDbDir, { recursive: true });
   writeFileSync(testDbPath, EXISTING_DB_DATA);
   writeFileSync(testConfigPath, JSON.stringify(EXISTING_CONFIG, null, 2));
@@ -617,6 +627,8 @@ describe("missing or malformed version fields", () => {
 
 describe("round-trip: export -> validate -> preflight -> import", () => {
   test("full round-trip produces consistent results via HTTP handlers", async () => {
+    writeFileSync(join(testDir, "notes.txt"), "same on both sides");
+
     // Step 1: Export
     const exportReq = new Request("http://localhost/v1/migrations/export", {
       method: "POST",
@@ -663,13 +675,12 @@ describe("round-trip: export -> validate -> preflight -> import", () => {
     expect(preflightBody.files).toBeDefined();
     expect(preflightBody.manifest).toBeDefined();
 
-    // The files should show "unchanged" since we exported from the same disk.
-    // New format uses workspace/ prefix for archive paths.
-    const dbFile = preflightBody.files!.find(
-      (f) => f.path === "workspace/data/db/assistant.db",
-    );
-    expect(dbFile).toBeDefined();
-    expect(dbFile!.action).toBe("unchanged");
+    // A plain file shows "unchanged" since we exported from the same disk.
+    // The database is exported as a fresh copy, so its bytes can differ.
+    const actionFor = (path: string) =>
+      preflightBody.files!.find((f) => f.path === path)?.action;
+    expect(actionFor("workspace/notes.txt")).toBe("unchanged");
+    expect(actionFor("workspace/data/db/assistant.db")).toBeDefined();
 
     // Step 4: Import (commit)
     const importReq = new Request("http://localhost/v1/migrations/import", {

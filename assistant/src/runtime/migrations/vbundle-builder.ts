@@ -11,6 +11,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  createReadStream,
   createWriteStream,
   existsSync,
   lstatSync,
@@ -20,7 +21,15 @@ import {
   readSync,
   realpathSync,
 } from "node:fs";
-import { type FileHandle, open, stat, unlink } from "node:fs/promises";
+import {
+  type FileHandle,
+  mkdtemp,
+  open,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -111,7 +120,6 @@ export interface BuildVBundleResult {
 interface FileMetadata {
   archivePath: string;
   diskPath: string;
-  size: number;
 }
 
 /** In-memory entry for data not backed by a file on disk (e.g. credentials). */
@@ -639,9 +647,7 @@ export function walkDirectory(
           continue;
         }
 
-        // Skip SQLite auxiliary files — these are ephemeral and race-prone
-        // with the live DB connection. The WAL is checkpointed before the
-        // walk, so the main .db file has all committed rows.
+        // Skip SQLite auxiliary files: they only make sense beside a live DB.
         if (
           entry.name.endsWith(".db-wal") ||
           entry.name.endsWith(".db-shm") ||
@@ -703,21 +709,6 @@ export interface BuildExportVBundleOptions {
    * Binary files (SQLite DB, attachments) are included.
    */
   workspaceDir?: string;
-  /**
-   * Optional callback to checkpoint the WAL before reading the database file.
-   * In WAL mode, committed rows may live in the -wal file and not yet be
-   * flushed to the main .db file. Callers should pass a function that runs
-   * PRAGMA wal_checkpoint(FULL) on the live database connection — FULL
-   * flushes committed frames to the .db file without the extra WAL restart
-   * and truncation that TRUNCATE performs.
-   * Called before the workspace walk so the DB file is up to date.
-   *
-   * May return a Promise — `streamExportVBundle` awaits the result so an
-   * async-dispatched checkpoint (e.g. via `runAsyncSqlite`) does not race
-   * with the file walk. The synchronous `buildExportVBundle` path does
-   * not await; pass a sync callback there.
-   */
-  checkpoint?: () => void | Promise<void>;
   /** Optional credential entries to include in the archive under credentials/ prefix. */
   credentials?: Array<{ account: string; value: string }>;
   /**
@@ -734,9 +725,6 @@ export interface BuildExportVBundleOptions {
  * all files in the archive, skipping only large/regenerable directories
  * (embedding-models/, data/qdrant/). Binary files (SQLite DB, attachments)
  * are included.
- *
- * The WAL is checkpointed before the walk so the exported DB file contains
- * all committed rows.
  */
 export function buildExportVBundle(
   options: BuildExportVBundleOptions,
@@ -747,18 +735,10 @@ export function buildExportVBundle(
     compatibility,
     exportOptions,
     secretsRedacted,
-    checkpoint,
     workspaceDir,
     credentials,
     extraFiles,
   } = options;
-
-  // Flush WAL to the main database file before reading so the export
-  // captures all committed rows (SQLite WAL mode keeps recent writes
-  // in a separate -wal file until checkpoint).
-  if (checkpoint) {
-    checkpoint();
-  }
 
   const files: VBundleFileEntry[] = [];
   for (const extra of extraFiles ?? []) {
@@ -817,14 +797,18 @@ export function buildExportVBundle(
 }
 
 // ---------------------------------------------------------------------------
-// Streaming export builder — two-pass approach for bounded memory usage
+// Streaming export builder: bounded memory, safe against a live workspace
 // ---------------------------------------------------------------------------
 
+function isNotFoundError(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException)?.code === "ENOENT";
+}
+
 /**
- * Walk a directory tree and collect file metadata (paths + sizes) without
- * reading file contents into memory. Mirrors `walkDirectory`'s filtering
- * logic (SQLite auxiliary skip, binary detection, skipDirs) and symlink
- * classification — bundleable symlinks are emitted as `SymlinkMetadata`
+ * Walk a directory tree and collect file paths without reading file contents
+ * into memory. Entries that vanish during the walk are left out. Mirrors
+ * `walkDirectory`'s filtering logic (SQLite auxiliary skip, binary detection,
+ * skipDirs) and symlink classification — bundleable symlinks are emitted as `SymlinkMetadata`
  * entries; non-bundleable symlinks are reported via `droppedSymlinks`.
  */
 export function walkDirectoryForMetadata(
@@ -842,11 +826,22 @@ export function walkDirectoryForMetadata(
   const droppedSymlinks: string[] = [];
 
   function walk(currentDir: string): void {
-    const dirEntries = readdirSync(currentDir, { withFileTypes: true });
+    let dirEntries;
+    try {
+      dirEntries = readdirSync(currentDir, { withFileTypes: true });
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        return;
+      }
+      throw err;
+    }
     for (const entry of dirEntries) {
       const fullPath = join(currentDir, entry.name);
 
-      const fileStat = lstatSync(fullPath);
+      const fileStat = lstatSync(fullPath, { throwIfNoEntry: false });
+      if (!fileStat) {
+        continue;
+      }
       if (fileStat.isSymbolicLink()) {
         const classification = classifySymlink({
           fullPath,
@@ -878,7 +873,7 @@ export function walkDirectoryForMetadata(
           continue;
         }
 
-        // Skip SQLite auxiliary files — these are ephemeral and race-prone
+        // Skip SQLite auxiliary files: they only make sense beside a live DB.
         if (
           entry.name.endsWith(".db-wal") ||
           entry.name.endsWith(".db-shm") ||
@@ -916,7 +911,6 @@ export function walkDirectoryForMetadata(
         entries.push({
           archivePath: `${archivePrefix}/${relativePath}`,
           diskPath: fullPath,
-          size: fileStat.size,
         });
       }
     }
@@ -924,50 +918,6 @@ export function walkDirectoryForMetadata(
 
   walk(dir);
   return { files: entries, symlinks, droppedSymlinks };
-}
-
-/**
- * Compute SHA-256 hex digest of a file by reading it in bounded chunks —
- * never buffers the entire file in memory. When `size` is provided, only
- * hashes the first `size` bytes to match what will be archived in the tar
- * entry.
- */
-async function computeFileSha256(
-  filePath: string,
-  size?: number,
-): Promise<string> {
-  const hash = createHash("sha256");
-  if (size === 0) {
-    return hash.digest("hex");
-  }
-
-  // Read through an explicitly-managed FileHandle so the descriptor is
-  // always released in `finally`. This pass opens every file in the
-  // workspace, so any per-file descriptor leak here would exhaust the
-  // daemon's file-descriptor limit (EMFILE). A bounded read loop keeps peak
-  // memory flat regardless of file size.
-  const readChunkBytes = 64 * 1024;
-  const handle = await open(filePath, "r");
-  try {
-    const chunk = Buffer.allocUnsafe(readChunkBytes);
-    let position = 0;
-    for (;;) {
-      const remaining = size !== undefined ? size - position : Infinity;
-      if (remaining <= 0) {
-        break;
-      }
-      const toRead = Math.min(chunk.length, remaining);
-      const { bytesRead } = await handle.read(chunk, 0, toRead, position);
-      if (bytesRead === 0) {
-        break;
-      }
-      hash.update(chunk.subarray(0, bytesRead));
-      position += bytesRead;
-    }
-  } finally {
-    await handle.close();
-  }
-  return hash.digest("hex");
 }
 
 /**
@@ -1083,91 +1033,88 @@ function tarPaddingBytes(dataSize: number): Uint8Array {
 }
 
 /**
- * Async generator that yields raw tar bytes in order:
- * manifest entry, then each file entry, then end-of-archive marker.
- * Each file is streamed from disk — never fully buffered in memory.
+ * Yield one file's tar entry, hashing the same bytes it emits, and return its
+ * manifest entry. Returns null without emitting anything when the file is gone.
+ *
+ * The file is opened and read once, so the manifest always describes exactly
+ * what is in the archive even while the file is being appended to, rewritten
+ * or deleted.
  */
-async function* generateTarStream(
-  manifestJson: Uint8Array,
-  files: TarStreamEntry[],
+async function* streamDiskFile(
+  file: FileMetadata,
+): AsyncGenerator<Uint8Array, ManifestFileEntryType | null> {
+  let handle: FileHandle;
+  try {
+    handle = await open(file.diskPath, "r");
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      return null;
+    }
+    throw err;
+  }
+  try {
+    const { size } = await handle.stat();
+    yield createPaxAndHeaderBlocks(file.archivePath, size);
+
+    const hash = createHash("sha256");
+    let position = 0;
+    while (position < size) {
+      // A fresh buffer per read: the consumer may still hold the last chunk.
+      const buf = Buffer.allocUnsafe(Math.min(64 * 1024, size - position));
+      const { bytesRead } = await handle.read(buf, 0, buf.length, position);
+      // The header already declared `size`, so a file truncated mid-read is
+      // zero-filled to that length.
+      const chunk = bytesRead === 0 ? buf.fill(0) : buf.subarray(0, bytesRead);
+      hash.update(chunk);
+      position += chunk.length;
+      yield chunk;
+    }
+
+    yield tarPaddingBytes(size);
+    return {
+      path: file.archivePath,
+      sha256: hash.digest("hex"),
+      size_bytes: size,
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Yield the tar bytes for every entry after the manifest, ending with the
+ * end-of-archive marker, and append each entry's manifest record to `contents`.
+ */
+async function* generateTarBody(
+  entries: TarStreamEntry[],
+  contents: ManifestFileEntryType[],
 ): AsyncGenerator<Uint8Array> {
-  // Manifest entry
-  yield createPaxAndHeaderBlocks("manifest.json", manifestJson.length);
-  yield manifestJson;
-  yield tarPaddingBytes(manifestJson.length);
-
-  // File entries
-  for (const file of files) {
-    if (isSymlinkEntry(file)) {
-      // Symlink entry: typeflag-2 header carries the linkname; no body, no
-      // padding. Skip the entrySize/body/padding logic entirely so the
-      // surrounding stream stays block-aligned.
-      yield createPaxAndHeaderBlocks(file.archivePath, 0, file.linkTarget);
-      continue;
-    }
-
-    const entrySize = file.size;
-    yield createPaxAndHeaderBlocks(file.archivePath, entrySize);
-
-    if (isInMemoryEntry(file)) {
-      // In-memory entry — yield data directly
-      if (file.size > 0) {
-        yield file.data;
-      }
+  for (const entry of entries) {
+    if (isSymlinkEntry(entry)) {
+      // Header-only record. The sha256 covers the link target string so the
+      // importer can check it against the tar header's linkname.
+      yield createPaxAndHeaderBlocks(entry.archivePath, 0, entry.linkTarget);
+      contents.push({
+        path: entry.archivePath,
+        sha256: sha256Hex(entry.linkTarget),
+        size_bytes: 0,
+        link_target: entry.linkTarget,
+      });
+    } else if (isInMemoryEntry(entry)) {
+      yield createPaxAndHeaderBlocks(entry.archivePath, entry.size);
+      yield entry.data;
+      yield tarPaddingBytes(entry.size);
+      contents.push({
+        path: entry.archivePath,
+        sha256: sha256Hex(entry.data),
+        size_bytes: entry.size,
+      });
     } else {
-      // Disk-backed entry — stream from disk
-      // Stream exactly file.size bytes from disk. Capping the read at the
-      // declared size keeps the tar structure valid even if the file grows
-      // between passes (common for log files on active assistants). If the
-      // file shrinks below the declared size, zero-pad to maintain block
-      // alignment. The WAL checkpoint before export is the primary
-      // consistency mechanism for the database.
-      let bytesWritten = 0;
-      if (entrySize > 0) {
-        // Read through an explicitly-managed FileHandle so the descriptor is
-        // released in `finally` even when the consumer abandons the generator
-        // mid-file. Each read uses a fresh buffer so a yielded chunk is never
-        // overwritten by the next read before the consumer drains it.
-        let handle: FileHandle | undefined;
-        try {
-          handle = await open(file.diskPath, "r");
-          const readChunkBytes = 64 * 1024;
-          while (bytesWritten < entrySize) {
-            const toRead = Math.min(readChunkBytes, entrySize - bytesWritten);
-            const buf = Buffer.allocUnsafe(toRead);
-            const { bytesRead } = await handle.read(
-              buf,
-              0,
-              toRead,
-              bytesWritten,
-            );
-            if (bytesRead === 0) {
-              break;
-            }
-            bytesWritten += bytesRead;
-            yield bytesRead === buf.length ? buf : buf.subarray(0, bytesRead);
-          }
-        } catch {
-          // File was deleted or rotated between passes — emit zeros for
-          // the full declared size so the tar structure stays valid
-        } finally {
-          if (handle) {
-            await handle.close();
-          }
-        }
-      }
-
-      // If the file shrank, pad with zeros in bounded chunks to reach
-      // the declared size without a large single allocation
-      let remaining = file.size - bytesWritten;
-      while (remaining > 0) {
-        const chunkSize = Math.min(remaining, 65536);
-        yield new Uint8Array(chunkSize);
-        remaining -= chunkSize;
+      const written = yield* streamDiskFile(entry);
+      if (written) {
+        contents.push(written);
       }
     }
-
-    yield tarPaddingBytes(entrySize);
   }
 
   // End-of-archive: two zero blocks
@@ -1185,27 +1132,43 @@ export interface StreamExportVBundleResult {
   cleanup: () => Promise<void>;
 }
 
+export interface StreamExportVBundleOptions extends BuildExportVBundleOptions {
+  /**
+   * Copies each live database into `dir` and returns its path mapped to the
+   * copy's path. The archive takes the copies: reading a database file directly
+   * while SQLite writes to it can capture a half-applied checkpoint.
+   */
+  snapshotDatabases?: (dir: string) => Promise<ReadonlyMap<string, string>>;
+}
+
 /**
- * Build a .vbundle archive using a streaming two-pass approach that keeps
- * peak memory usage bounded to ~1 MB regardless of workspace size.
+ * Build a .vbundle archive from a workspace that may be changing, with file
+ * contents streamed in small chunks.
  *
- * Pass 1: Walk directory metadata and compute SHA-256 checksums without
- *         loading file contents into memory (builds manifest).
- * Pass 2: Stream tar entries through gzip into a temp file on disk.
+ * Every file is read once, hashed and compressed in the same read. The manifest
+ * has to come first in the archive but is only known afterwards, so the entries
+ * go to a working file and the result is the compressed manifest followed by
+ * that file. Concatenated gzip members decompress as one stream.
  *
  * Returns a result with the temp file path, size, manifest, and a cleanup
  * function to remove the temp file when done.
  */
 export async function streamExportVBundle(
-  options: BuildExportVBundleOptions,
+  options: StreamExportVBundleOptions,
 ): Promise<StreamExportVBundleResult> {
-  return trackDaemonActivity({ kind: "vbundle_export" }, () =>
-    streamExport(options),
-  );
+  return trackDaemonActivity({ kind: "vbundle_export" }, async () => {
+    const workDir = await mkdtemp(join(tmpdir(), "vbundle-export-"));
+    try {
+      return await streamExport(options, workDir);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
 }
 
 async function streamExport(
-  options: BuildExportVBundleOptions,
+  options: StreamExportVBundleOptions,
+  workDir: string,
 ): Promise<StreamExportVBundleResult> {
   const {
     assistant,
@@ -1213,18 +1176,13 @@ async function streamExport(
     compatibility,
     exportOptions,
     secretsRedacted,
-    checkpoint,
+    snapshotDatabases,
     workspaceDir,
     credentials,
     extraFiles,
   } = options;
 
-  // Flush WAL to the main database file before reading. Awaiting allows
-  // the callback to dispatch the checkpoint via `runAsyncSqlite` so the
-  // daemon event loop stays responsive while SQLite flushes the WAL.
-  if (checkpoint) {
-    await checkpoint();
-  }
+  const snapshots = await snapshotDatabases?.(workDir);
 
   const allFileMetadata: FileMetadata[] = [];
   const symlinkEntries: SymlinkMetadata[] = [];
@@ -1244,7 +1202,12 @@ async function streamExport(
       skipDirs: ["embedding-models", "data/qdrant", "signals", "deprecated"],
       skipFiles: [".backup.key"],
     });
-    allFileMetadata.push(...walkedFiles);
+    for (const file of walkedFiles) {
+      allFileMetadata.push({
+        ...file,
+        diskPath: snapshots?.get(file.diskPath) ?? file.diskPath,
+      });
+    }
     symlinkEntries.push(...walkedSymlinks);
     if (droppedSymlinks.length > 0) {
       getLogger("vbundle-builder").warn(
@@ -1297,45 +1260,26 @@ async function streamExport(
     }
   }
 
-  // ------------------------------------------------------------------
-  // Pass 1: Compute SHA-256 checksums to build the manifest
-  // ------------------------------------------------------------------
-
-  const fileEntries: ManifestFileEntryType[] = [];
-  for (const file of allFileMetadata) {
-    const sha256 = await computeFileSha256(file.diskPath, file.size);
-    fileEntries.push({
-      path: file.archivePath,
-      sha256,
-      size_bytes: file.size,
-    });
-  }
-
-  // Add in-memory entries (sanitized config, credentials) to the manifest
-  for (const entry of [...sanitizedConfigEntries, ...inMemoryEntries]) {
-    const sha256 = sha256Hex(entry.data);
-    fileEntries.push({
-      path: entry.archivePath,
-      sha256,
-      size_bytes: entry.size,
-    });
-  }
-
-  // Add symlink entries to the manifest. The sha256 is computed over the
-  // link target string (UTF-8 encoded) so the streaming validator can
-  // verify the manifest declared the same target the tar header carries.
-  // size_bytes is always 0 for symlink entries.
-  for (const entry of symlinkEntries) {
-    fileEntries.push({
-      path: entry.archivePath,
-      sha256: sha256Hex(entry.linkTarget),
-      size_bytes: 0,
-      link_target: entry.linkTarget,
-    });
-  }
+  const contents: ManifestFileEntryType[] = [];
+  const bodyPath = join(workDir, "body.tar.gz");
+  await pipeline(
+    Readable.from(
+      generateTarBody(
+        [
+          ...allFileMetadata,
+          ...sanitizedConfigEntries,
+          ...inMemoryEntries,
+          ...symlinkEntries,
+        ],
+        contents,
+      ),
+    ),
+    createGzip(),
+    createWriteStream(bodyPath, { mode: 0o600 }),
+  );
 
   const { manifest, manifestData } = buildManifestObject({
-    contents: fileEntries,
+    contents,
     assistant,
     origin,
     compatibility,
@@ -1344,25 +1288,23 @@ async function streamExport(
     now: new Date(),
   });
 
-  // ------------------------------------------------------------------
-  // Pass 2: Stream tar through gzip into a temp file
-  // ------------------------------------------------------------------
-
   const tempPath = join(tmpdir(), `vbundle-export-${randomUUID()}.tmp`);
-
-  const allEntries: TarStreamEntry[] = [
-    ...allFileMetadata,
-    ...sanitizedConfigEntries,
-    ...inMemoryEntries,
-    ...symlinkEntries,
-  ];
-  const tarGenerator = generateTarStream(manifestData, allEntries);
-  const tarReadable = Readable.from(tarGenerator);
-  const gzipStream = createGzip();
-  const writeStream = createWriteStream(tempPath, { mode: 0o600 });
-
   try {
-    await pipeline(tarReadable, gzipStream, writeStream);
+    await writeFile(
+      tempPath,
+      gzipSync(
+        Buffer.concat([
+          createPaxAndHeaderBlocks("manifest.json", manifestData.length),
+          manifestData,
+          tarPaddingBytes(manifestData.length),
+        ]),
+      ),
+      { mode: 0o600 },
+    );
+    await pipeline(
+      createReadStream(bodyPath),
+      createWriteStream(tempPath, { flags: "a" }),
+    );
   } catch (error) {
     await unlink(tempPath).catch(() => {});
     throw error;

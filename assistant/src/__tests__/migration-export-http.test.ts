@@ -12,9 +12,10 @@
  * - Integration: existing routes are unaffected by the new endpoint
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, mock, test } from "bun:test";
 
 const testDir = process.env.VELLUM_WORKSPACE_DIR!;
@@ -46,17 +47,14 @@ import {
   handleMigrationValidate,
 } from "../runtime/routes/migration-routes.js";
 import { callHandler } from "./helpers/call-route-handler.js";
-// Test fixture data: a minimal SQLite header to simulate a real database file
-const SQLITE_HEADER = new Uint8Array([
-  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74,
-  0x20, 0x33, 0x00,
-]);
 const TEST_CONFIG = { provider: "anthropic", model: "test-model" };
 
 beforeAll(() => {
   // Write test fixture files so the export reads real data
   mkdirSync(testDbDir, { recursive: true });
-  writeFileSync(testDbPath, SQLITE_HEADER);
+  const db = new Database(testDbPath, { create: true });
+  db.exec("PRAGMA journal_mode=WAL; CREATE TABLE notes (body TEXT)");
+  db.close();
   writeFileSync(testConfigPath, JSON.stringify(TEST_CONFIG, null, 2) + "\n");
 });
 
@@ -253,22 +251,42 @@ describe("handleMigrationExport", () => {
 // ---------------------------------------------------------------------------
 
 describe("export data population", () => {
-  test("archive contains actual database file content from disk", async () => {
-    const req = new Request("http://localhost/v1/migrations/export", {
-      method: "POST",
-    });
+  test("archive holds a complete database while it is being written", async () => {
+    const live = new Database(testDbPath);
+    live.exec("PRAGMA wal_autocheckpoint=1; INSERT INTO notes VALUES ('kept')");
+    const filler = join(testDir, "filler.bin");
+    writeFileSync(filler, Buffer.alloc(16 * 1024 * 1024, "x"));
+    const writer = setInterval(() => {
+      live.exec(
+        "INSERT INTO notes SELECT hex(randomblob(2000)) FROM json_each('[1,2,3,4,5,6,7,8]')",
+      );
+    }, 20);
 
-    const res = await callHandler(handleMigrationExport, req);
-    const archiveData = new Uint8Array(await res.arrayBuffer());
-    const entries = parseTarEntries(archiveData);
+    let archiveData: Uint8Array;
+    try {
+      const res = await callHandler(
+        handleMigrationExport,
+        new Request("http://localhost/v1/migrations/export", {
+          method: "POST",
+        }),
+      );
+      archiveData = new Uint8Array(await res.arrayBuffer());
+    } finally {
+      clearInterval(writer);
+      live.close();
+      rmSync(filler);
+    }
 
-    const dbEntry = entries.find(
+    expect(validateVBundle(archiveData).errors).toEqual([]);
+    const dbEntry = parseTarEntries(archiveData).find(
       (e) => e.name === "workspace/data/db/assistant.db",
     );
-    expect(dbEntry).toBeDefined();
-    expect(dbEntry!.data.length).toBe(SQLITE_HEADER.length);
-    // Verify the exported data matches the test fixture exactly
-    expect(sha256Hex(dbEntry!.data)).toBe(sha256Hex(SQLITE_HEADER));
+    const restored = Database.deserialize(dbEntry!.data);
+    expect(restored.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+    expect(
+      restored.query("SELECT 1 FROM notes WHERE body = 'kept'").values(),
+    ).toHaveLength(1);
+    restored.close();
   });
 
   test("archive contains actual config file content from disk", async () => {
@@ -299,12 +317,6 @@ describe("export data population", () => {
 
     const validationResult = validateVBundle(archiveData);
     const manifest = validationResult.manifest!;
-
-    const dbFile = manifest.contents.find(
-      (f) => f.path === "workspace/data/db/assistant.db",
-    );
-    expect(dbFile).toBeDefined();
-    expect(dbFile!.size_bytes).toBe(SQLITE_HEADER.length);
 
     const configFile = manifest.contents.find(
       (f) => f.path === "workspace/config.json",
