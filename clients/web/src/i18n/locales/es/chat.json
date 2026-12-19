@@ -1918,6 +1918,7 @@
     "stopWorkflow": "Detener flujo de trabajo"
   },
   "transcriptRow": {
+    "compacting": "Compactando contexto",
     "thinking": "Pensando",
     "working": "Trabajando"
   },

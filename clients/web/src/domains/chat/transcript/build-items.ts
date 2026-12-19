@@ -48,7 +48,7 @@ export interface BuildTranscriptItemsInput {
   turnActive?: boolean;
   /** Daemon-provided activity label for the thinking indicator. */
   thinkingLabel?: string | null;
-  /** Whether `thinkingLabel` names a compaction in progress. */
+  /** Whether a compaction is in progress. */
   thinkingCompacting?: boolean;
   /** Ephemeral local meta-command results (e.g. /clean, /status), rendered at
    *  the transcript tail. Not persisted; cleared on the next send/switch. */

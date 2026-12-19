@@ -1967,6 +1967,7 @@
     "stopWorkflow": "Stop workflow"
   },
   "transcriptRow": {
+    "compacting": "Compacting context",
     "thinking": "Thinking",
     "working": "Working"
   },

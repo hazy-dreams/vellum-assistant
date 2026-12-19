@@ -37,7 +37,7 @@ export interface UseTranscriptDataParams {
   turnActive: boolean;
   /** Status label for the thinking indicator (from `useChatUIState`). */
   thinkingLabel: string | null;
-  /** Whether `thinkingLabel` names a compaction in progress. */
+  /** Whether a compaction is in progress. */
   thinkingCompacting: boolean;
   /** Whether the onboarding choice card should appear in the transcript. */
   showOnboardingChoice: boolean;

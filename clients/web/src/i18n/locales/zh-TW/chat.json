@@ -1950,6 +1950,7 @@
     "stopWorkflow": "停止工作流程"
   },
   "transcriptRow": {
+    "compacting": "正在壓縮上下文",
     "thinking": "思考中",
     "working": "處理中"
   },
