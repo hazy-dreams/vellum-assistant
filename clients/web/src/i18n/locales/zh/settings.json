@@ -1402,9 +1402,6 @@
     "defaultTitle": "配置文件",
     "delete": "删除",
     "deleting": "正在删除…",
-    "managedTag": "由 Vellum 管理",
-    "save": "保存",
-    "saveAsNew": "另存为新配置文件",
     "saveChanges": "保存更改",
     "saving": "正在保存…"
   },
@@ -1417,7 +1414,6 @@
     "subscriptionSteeringHint": "您的 ChatGPT 订阅可作为 ChatGPT 提供商使用。"
   },
   "profileEditorFields": {
-    "activeLabel": "启用",
     "addApiKey": "添加 API 密钥",
     "advanced": "高级",
     "createNewProvider": "+ 创建新提供商",
@@ -1433,13 +1429,9 @@
   },
   "profileEditorModal": {
     "cancel": "取消",
-    "close": "关闭",
     "createTitle": "新建模型",
     "editProfileTitle": "编辑配置文件",
-    "platformTag": "平台",
-    "profileFallbackTitle": "配置文件",
     "save": "保存",
-    "saveAsNew": "另存为新配置文件",
     "saving": "正在保存…"
   },
   "profileEditorProviderSection": {
@@ -1478,7 +1470,6 @@
     "title": "模态"
   },
   "profileRow": {
-    "autoRouting": "通过 TypeSafe 的决策模型 Jev，将每条消息路由到 Balanced、Quality、Budget 或 Fast",
     "actionsAriaLabel": "{displayName} 的操作",
     "defaultTag": "默认",
     "delete": "删除",
@@ -1487,14 +1478,12 @@
     "edit": "编辑",
     "enable": "启用",
     "makeDefault": "设为默认",
-    "managedByVellum": "由 Vellum 管理",
     "openProfileAriaLabel": "打开配置文件 {displayName}",
     "configIssueModelUnknown": "此配置文件的模型无法从其提供商处获取。",
     "configIssueNoInputRoom": "此配置文件的最大输出 Token 数在模型的上下文窗口中没有为输入留下空间。",
     "configIssueOverOutputCap": "此配置文件的最大输出 Token 数超出了其模型支持的范围。",
     "providerUnavailableDefault": "此配置文件的提供商不可用。",
-    "providerUnavailableFixable": "{message} 点击修复。",
-    "view": "查看"
+    "providerUnavailableFixable": "{message} 点击修复。"
   },
   "profilesSection": {
     "createProfile": "创建个人资料",
@@ -1592,8 +1581,6 @@
     "edit": "编辑",
     "localTag": "本地",
     "localTagTitle": "在此机器上运行模型。",
-    "managedTag": "托管",
-    "managedTagTitle": "在 Vellum 的托管凭据上运行。",
     "openProviderAriaLabel": "打开提供商 {displayName}",
     "setAsDefault": "设为默认"
   },
@@ -2378,7 +2365,6 @@
     "modelPlaceholder": "搜索模型…",
     "modelResultsAnnouncement": "{count, plural, one {# 个可用模型} other {# 个可用模型}}。使用上下方向键浏览，按回车键选择。",
     "providerLabel": "提供商",
-    "recommendedMeta": "推荐",
     "seeLess": "收起",
     "seeMore": "查看更多",
     "setUpTag": "设置",

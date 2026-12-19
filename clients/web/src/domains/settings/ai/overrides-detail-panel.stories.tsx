@@ -47,30 +47,28 @@ const CATALOG: ConfigLlmCallsitesGetResponse = {
   ],
 };
 
-// The three managed defaults a stock install ships with, hence
-// `provider: "vellum"` on each.
 const CONFIG: ConfigGetResponse = {
   llm: {
     profiles: {
       "quality-optimized": {
         label: "Quality",
-        provider: "vellum",
+        provider: "openai",
         model: "gpt-5.6-sol",
-        source: "managed",
+        source: "user",
         status: "active",
       },
       balanced: {
         label: "Balanced",
-        provider: "vellum",
-        model: "glm-5.2",
-        source: "managed",
+        provider: "anthropic",
+        model: "claude-opus-5",
+        source: "user",
         status: "active",
       },
       "speed-tier": {
         label: "Speed",
-        provider: "vellum",
-        model: "deepseek-v4-flash",
-        source: "managed",
+        provider: "anthropic",
+        model: "claude-haiku-4-5",
+        source: "user",
         status: "active",
       },
     },
@@ -153,16 +151,16 @@ const MIXED_HEALTH_CONFIG: ConfigGetResponse = {
     profiles: {
       balanced: {
         label: "Balanced",
-        provider: "vellum",
-        model: "glm-5.2",
-        source: "managed",
+        provider: "anthropic",
+        model: "claude-opus-5",
+        source: "user",
         status: "active",
       },
       "quality-optimized": {
         label: "Quality",
-        provider: "vellum",
+        provider: "openai",
         model: "gpt-5.6-sol",
-        source: "managed",
+        source: "user",
         status: "active",
       },
       // Names a provider but no model, so the resolver reports the rung as
@@ -170,8 +168,8 @@ const MIXED_HEALTH_CONFIG: ConfigGetResponse = {
       "half-made": { label: "Half Made", provider: "anthropic" },
       retired: {
         label: "Retired",
-        provider: "vellum",
-        model: "glm-5.2",
+        provider: "anthropic",
+        model: "claude-opus-5",
         status: "disabled",
       },
       // Every arm dispatches, so the mix is offered.

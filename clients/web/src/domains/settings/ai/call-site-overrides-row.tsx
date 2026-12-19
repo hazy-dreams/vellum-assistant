@@ -31,10 +31,7 @@ import {
   codexServableModels,
   restrictsToSubscriptionModels,
 } from "@/domains/settings/ai/codex-subscription-models";
-import {
-  connectionServesProvider,
-  useSelectableInferenceProviders,
-} from "@/domains/settings/ai/provider-availability";
+import { useSelectableInferenceProviders } from "@/domains/settings/ai/provider-availability";
 import { useProviderPickerAvailability } from "@/domains/settings/ai/provider-picker-availability";
 
 // ---------------------------------------------------------------------------
@@ -47,7 +44,8 @@ interface ProfileOption {
 }
 
 type PickableProvider =
-  (typeof INFERENCE_PROVIDERS)[number] | typeof CHATGPT_CONNECTION_PROVIDER;
+  | (typeof INFERENCE_PROVIDERS)[number]
+  | typeof CHATGPT_CONNECTION_PROVIDER;
 
 export interface CallSiteOverrideRowProps {
   id: string;
@@ -145,8 +143,8 @@ export function CallSiteOverrideRow({
   // subscription (stored as provider "chatgpt" once daemon migration 366 has
   // run), only Codex models can resolve; offering the rest would save a pin
   // that fails on every request.
-  const connectionsForProvider = (connections ?? []).filter((c) =>
-    connectionServesProvider(c.provider, currentProvider),
+  const connectionsForProvider = (connections ?? []).filter(
+    (c) => c.provider === currentProvider,
   );
   const availableModels = restrictsToSubscriptionModels(
     currentProvider,

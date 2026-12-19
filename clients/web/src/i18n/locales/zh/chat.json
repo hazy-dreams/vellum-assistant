@@ -2271,9 +2271,6 @@
     "back": "返回",
     "allModes": "所有模型 · {count}",
     "newMode": "新建",
-    "builtIn": "内置",
-    "yours": "自定义",
-    "beta": "测试版",
     "noModes": "没有可用模型。",
     "autonomyTitle": "自主程度",
     "modeTitle": "模型",
@@ -2304,27 +2301,6 @@
       "high": {
         "label": "免确认",
         "hint": "在访问权限范围内自动批准。"
-      }
-    },
-    "modes": {
-      "auto": {
-        "hint": "为每项任务选择模型。"
-      },
-      "balanced": {
-        "hint": "兼顾速度、深度和费用。"
-      },
-      "quality": {
-        "hint": "更深入，速度更慢、费用更高。"
-      },
-      "fast": {
-        "hint": "更快、更便宜，深度较低。"
-      },
-      "budget": {
-        "hint": "费用最低，可能遗漏细节。"
-      },
-      "experimental": {
-        "label": "开放测试",
-        "hint": "开源测试版，结果可能不稳定。"
       }
     },
     "allModelsLink": "所有模型（{count}）",

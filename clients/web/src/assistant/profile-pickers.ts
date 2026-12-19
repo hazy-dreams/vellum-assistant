@@ -10,14 +10,7 @@
  */
 
 import { catalogModelSupportsText } from "@/assistant/llm-model-catalog";
-import { resolveModelDisplayName } from "@/assistant/model-display";
-import type {
-  ProfileEntry,
-  ProviderConnection,
-} from "@/generated/daemon/types.gen";
-
-/** The managed profile the assistant routes per message (`AUTO_PROFILE_KEY`). */
-export const AUTO_PROFILE_NAME = "auto";
+import type { ProfileEntry } from "@/generated/daemon/types.gen";
 
 /**
  * The subset of a profile a picker needs. Fields are typed from the generated
@@ -216,33 +209,4 @@ export function undispatchableProfileReason(p: ProfilePickerEntry): string {
     return `"${base}" uses a model that returns structured answers rather than chat text, so it cannot be the conversation model.`;
   }
   return `"${base}" has no provider and model, so it cannot be used and the action falls back to another profile.`;
-}
-
-/**
- * The model a Vellum-managed profile currently runs on, as a display name.
- *
- * Managed profiles are named for the tier they serve ("Balanced", "Speed"),
- * and the model behind a tier moves whenever Vellum repoints the pin, so the
- * profile name alone never says what is about to run. A user profile is named
- * by the person who made it, usually after the model it pins, so naming the
- * model there would only repeat the label beside it.
- *
- * Returns null when there is nothing definite to name: a user profile, a
- * profile carrying no model, a mix, whose arm is picked per conversation at
- * dispatch time, or the Auto profile, whose model is picked per message, so
- * neither is knowable when a picker is drawn.
- */
-export function managedProfileModelName(
-  p: ProfilePickerEntry,
-  connections?: ProviderConnection[],
-): string | null {
-  if (
-    p.source !== "managed" ||
-    p.mix != null ||
-    !p.model ||
-    p.name === AUTO_PROFILE_NAME
-  ) {
-    return null;
-  }
-  return resolveModelDisplayName(p.provider ?? undefined, p.model, connections);
 }

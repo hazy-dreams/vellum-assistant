@@ -1,5 +1,4 @@
 import { Plus } from "lucide-react";
-import { useMemo } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -9,7 +8,6 @@ import { Typography } from "@vellumai/design-library/components/typography";
 
 import { LanguageModelSection } from "@/domains/settings/ai/language-model-section";
 import { ProviderRow } from "@/domains/settings/ai/provider-row";
-import { VELLUM_CONNECTION_PROVIDER } from "@/domains/settings/ai/constants";
 import { useProviderActions } from "@/domains/settings/ai/use-provider-actions";
 import {
   configLlmDefaultproviderGetOptions,
@@ -33,8 +31,7 @@ interface ProvidersSectionProps {
 
 /**
  * The inline Providers list of the Language Model card (Figma
- * 7412:133535): the managed Vellum row first, then BYOK/custom
- * connections. Rows open the sidepanel editor; the kebab carries Set as
+ * 7412:133535). Rows open the sidepanel editor; the kebab carries Set as
  * default / Edit / Delete per row eligibility.
  */
 export function ProvidersSection({
@@ -45,11 +42,7 @@ export function ProvidersSection({
   onConnectionDeleted,
 }: ProvidersSectionProps) {
   const { t } = useTranslation("settings");
-  const {
-    data,
-    isLoading,
-    isError,
-  } = useQuery(
+  const { data, isLoading, isError } = useQuery(
     inferenceProviderconnectionsGetOptions({
       path: { assistant_id: assistantId },
     }),
@@ -72,24 +65,13 @@ export function ProvidersSection({
     onDeleted: onConnectionDeleted,
   });
 
-  // Managed Vellum row pinned first, matching the Figma order.
-  const connections = useMemo(() => {
-    const fetched = data?.connections ?? [];
-    return [
-      ...fetched.filter((c) => c.provider === VELLUM_CONNECTION_PROVIDER),
-      ...fetched.filter((c) => c.provider !== VELLUM_CONNECTION_PROVIDER),
-    ];
-  }, [data]);
+  const connections = data?.connections ?? [];
 
   return (
     <LanguageModelSection
       title={t("providersSection.title")}
       action={
-        <Button
-          variant="outlined"
-          onClick={onAddProvider}
-          leftIcon={<Plus />}
-        >
+        <Button variant="outlined" onClick={onAddProvider} leftIcon={<Plus />}>
           {t("providersSection.addProvider")}
         </Button>
       }
@@ -125,11 +107,7 @@ export function ProvidersSection({
             supportsDefaultProvider={supportsDefaultProvider}
             selected={conn.name === selectedConnectionName}
             isSettingDefault={actions.isSettingDefault(conn.name)}
-            onOpen={
-              (conn.isManaged ?? false)
-                ? undefined
-                : () => onOpenConnection(conn.name)
-            }
+            onOpen={() => onOpenConnection(conn.name)}
             onSetDefault={() => actions.setDefault(conn)}
             onDelete={() => void actions.deleteConnection(conn.name)}
           />

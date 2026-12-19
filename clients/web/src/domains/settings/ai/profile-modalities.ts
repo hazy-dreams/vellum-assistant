@@ -1,7 +1,4 @@
-import {
-  getModelsForProvider,
-  parseVellumRoutedModel,
-} from "@/assistant/llm-model-catalog";
+import { getModelsForProvider } from "@/assistant/llm-model-catalog";
 
 /**
  * Modalities the editor can declare. Image and audio have send-path
@@ -34,11 +31,7 @@ export function profileUsesFreeTextModel(
   if (catalog.length === 0) {
     return true;
   }
-  const catalogId =
-    provider === "vellum"
-      ? (parseVellumRoutedModel(model)?.model ?? model)
-      : model;
-  return !catalog.some((entry) => entry.id === catalogId);
+  return !catalog.some((entry) => entry.id === model);
 }
 
 export function catalogSupportedForFreeText(modality: InputModality): boolean {
@@ -111,9 +104,7 @@ export function serializeInputModalities(
     if (!enabled && supported === catalog) {
       continue;
     }
-    out[modality] = enabled
-      ? { enabled: true, supported }
-      : { enabled: false };
+    out[modality] = enabled ? { enabled: true, supported } : { enabled: false };
     any = true;
   }
   return any ? out : null;

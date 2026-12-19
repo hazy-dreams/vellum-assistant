@@ -5,9 +5,7 @@ import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
   INFERENCE_PROVIDERS,
-  MANAGED_ROUTABLE_PROVIDERS,
   OPENAI_COMPATIBLE_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import { CONNECTION_PROVIDERS } from "@/domains/settings/ai/provider-editor-constants";
 
@@ -31,29 +29,6 @@ const LOCAL_ONLY_PROVIDERS = new Set<string>([
 export const CATALOG_PROVIDERS = Object.keys(MODELS_BY_PROVIDER) as Array<
   keyof typeof MODELS_BY_PROVIDER
 >;
-
-/**
- * Whether a connection (identified by its stored `provider`) can serve
- * requests for `selectedProvider`. One routing sentinel serves providers
- * other than its own column value: the provider-agnostic `vellum`
- * connection serves every managed-routable provider. The `chatgpt`
- * subscription connection serves only its own identity: dispatch matches
- * connections by exact provider, so an "openai" fragment cannot route
- * through the subscription (migration 144 converts stranded ones to the
- * chatgpt identity instead).
- */
-export function connectionServesProvider(
-  connectionProvider: string,
-  selectedProvider: string,
-): boolean {
-  if (connectionProvider === selectedProvider) {
-    return true;
-  }
-  return (
-    connectionProvider === VELLUM_CONNECTION_PROVIDER &&
-    MANAGED_ROUTABLE_PROVIDERS.has(selectedProvider)
-  );
-}
 
 export function isLocalRuntimeProvider(provider: string): boolean {
   return LOCAL_ONLY_PROVIDERS.has(provider);
@@ -103,12 +78,7 @@ export function useSelectableConnectionProviders(): ConnectionProvider[] {
 
 /**
  * Profile providers a set of connections can dispatch through, in
- * canonical picker order. A connection backs its own `provider`; the
- * Vellum-managed connection surfaces as a single "Vellum" entry (listed
- * first) rather than expanding into the upstreams it routes to — which
- * provider actually serves a Vellum model is an implementation detail users
- * never see. A BYOK provider (e.g. Anthropic) still surfaces for a user who
- * entered that key.
+ * canonical picker order. A connection backs its own `provider`.
  */
 export function providersServedByConnections(
   connections: ProviderConnection[],
@@ -118,13 +88,10 @@ export function providersServedByConnections(
       connections.map((connection) => connection.provider),
     ),
   ];
-  // Vellum first, then canonical picker order; a provider absent from the
-  // catalog order (a connection for a provider this app version doesn't
-  // list) is appended so version drift never hides a served provider.
+  // Canonical picker order; a provider absent from the catalog order (a
+  // connection for a provider this app version doesn't list) is appended so
+  // version drift never hides a served provider.
   const ordered: ConnectionProvider[] = [];
-  if (served.includes(VELLUM_CONNECTION_PROVIDER)) {
-    ordered.push(VELLUM_CONNECTION_PROVIDER);
-  }
   // The subscription identity sits with the other first-class routes rather
   // than in the version-drift bucket at the end.
   if (served.includes(CHATGPT_CONNECTION_PROVIDER)) {
@@ -134,7 +101,6 @@ export function providersServedByConnections(
     ...CONNECTION_PROVIDERS.filter((provider) => served.includes(provider)),
     ...served.filter(
       (provider) =>
-        provider !== VELLUM_CONNECTION_PROVIDER &&
         provider !== CHATGPT_CONNECTION_PROVIDER &&
         !CONNECTION_PROVIDERS.includes(provider),
     ),
@@ -202,14 +168,13 @@ export function parseEntryPickerValue(
 
 const ROUTING_IDENTITY_KINDS = new Set<string>([
   CLAUDE_AGENT_SDK_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
   CHATGPT_CONNECTION_PROVIDER,
 ]);
 
 /**
  * Catalog kinds with two or more connections of that same kind. These expand
  * into per-entry picker rows so a profile can name WHICH key it uses. The
- * identity rows (vellum/chatgpt) never expand, being canonical singletons,
+ * identity rows (claude-agent-sdk/chatgpt) never expand, being canonical singletons,
  * and openai-compatible always expands regardless of count.
  */
 export function multiEntryProviderKinds(
@@ -249,14 +214,6 @@ export function expandEndpointEntries(
   const multiEntryKinds = multiEntryProviderKinds(connections);
   const entries: { value: string; label: string; meta?: string }[] = [];
   for (const provider of providers) {
-    if (provider === VELLUM_CONNECTION_PROVIDER) {
-      entries.push({
-        value: provider,
-        label: labelFor(provider),
-        meta: "Managed",
-      });
-      continue;
-    }
     if (provider === OPENAI_COMPATIBLE_PROVIDER) {
       for (const c of connections) {
         if (c.provider !== OPENAI_COMPATIBLE_PROVIDER) {

@@ -1,5 +1,3 @@
-import { VELLUM_SERVED_PROVIDERS } from "@/assistant/llm-model-catalog";
-
 export const CLAUDE_AGENT_SDK_PROVIDER = "claude-agent-sdk";
 
 export const OPENAI_COMPATIBLE_PROVIDER = "openai-compatible";
@@ -33,8 +31,8 @@ export const INFERENCE_PROVIDERS = [
 
 /**
  * Narrows a stored provider to the picker's domain. `LlmProvider` is wider:
- * it also carries routing sentinels (`openai-compatible`, `vellum`,
- * `chatgpt`) that deliberately never appear in the provider picker.
+ * it also carries routing sentinels (`openai-compatible`, `chatgpt`) that
+ * deliberately never appear in the provider picker.
  */
 export function isInferenceProvider(
   provider: string | null | undefined,
@@ -46,30 +44,12 @@ export function isInferenceProvider(
 }
 
 /**
- * `provider` value stored on the single Vellum-managed connection. It is a
- * routing sentinel, not a real LLM provider, so it never appears in the profile
- * provider picker.
- */
-export const VELLUM_CONNECTION_PROVIDER = "vellum";
-
-/**
  * `provider` value stored on the canonical ChatGPT-subscription connection
- * (daemon migration 366 stamps the row identity). Like `vellum`, a routing
- * sentinel rather than a real LLM provider: the row dispatches OpenAI Codex
+ * (daemon migration 366 stamps the row identity). A routing sentinel rather
+ * than a real LLM provider: the row dispatches OpenAI Codex
  * models through the subscription endpoint.
  */
 export const CHATGPT_CONNECTION_PROVIDER = "chatgpt";
-
-/**
- * Providers the single Vellum-managed (`vellum`) connection can serve. Mirrors
- * the daemon's managed-routable set. A managed profile keeps its real provider
- * (e.g. `fireworks`) while binding to the provider-agnostic `vellum`
- * connection, so the editor must treat that connection as available for these
- * providers even though its own `provider` is `vellum`.
- */
-export const MANAGED_ROUTABLE_PROVIDERS = new Set<string>(
-  VELLUM_SERVED_PROVIDERS,
-);
 
 export const TOKEN_SLIDER_MIN_TOKENS = 1_000;
 export const TOKEN_SLIDER_STEP_TOKENS = 1_000;

@@ -2,7 +2,7 @@
  * All state, derivation, and persistence logic of the profile editor,
  * shared by its hosts - the modal (composer quick-add) and the settings
  * sidepanel. Hosts render `ProfileEditorFields` with the returned object
- * and their own chrome/footers around `handleSave` / `switchToSaveAsNew`.
+ * and their own chrome/footers around `handleSave`.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -13,19 +13,15 @@ import { validateInferenceProfileConfig } from "@vellumai/assistant-api";
 import { t } from "@/i18n";
 
 import {
-  getManagedUpstreamForModel,
   getModelsForProvider,
-  parseVellumRoutedModel,
   type LlmCatalogModel,
 } from "@/assistant/llm-model-catalog";
 import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
   OPENAI_COMPATIBLE_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import { resolveModelDisplayName } from "@/assistant/model-display";
-import { connectionServesProvider } from "@/domains/settings/ai/provider-availability";
 import { CONNECTION_PROVIDERS } from "@/domains/settings/ai/provider-editor-constants";
 import {
   deriveProfileDefaults,
@@ -54,14 +50,13 @@ import {
 import type {
   ConnectionProvider,
   ProfileEntry,
-  ProfilePatchEntryWritable,
+  ProfilePatchEntry,
   ProfileStatus,
   ProviderConnection,
 } from "@/generated/daemon/types.gen";
 import { useActiveAssistantIsSelfHosted } from "@/hooks/use-platform-gate";
 import { assistantSupportsEntryProviderBinding } from "@/lib/backwards-compat/entry-provider-binding";
 import { resolveSupportsProfileInputModalities } from "@/lib/backwards-compat/profile-input-modalities";
-import { assistantSupportsVellumProviderProfiles } from "@/lib/backwards-compat/vellum-profile-provider";
 import { badRequestMessage } from "@/utils/api-errors";
 
 import {
@@ -113,7 +108,7 @@ function maxTokensBudgetError(
       });
 }
 
-export type ProfileEditorMode = "create" | "edit" | "view";
+export type ProfileEditorMode = "create" | "edit";
 export type EffortSelection = "inherit" | NonNullable<ProfileEntry["effort"]>;
 
 export interface UseProfileEditorArgs {
@@ -124,25 +119,12 @@ export interface UseProfileEditorArgs {
   // See ProfileEditorModalProps.connections for nil-vs-empty semantics.
   connections: ProviderConnection[] | undefined;
   assistantId: string;
-  /**
-   * Persist a profile entry. `options.mode` tells the host how to combine
-   * `entry` with the existing on-disk record: `"replace"` (create/edit) via
-   * delete-then-recreate so omitted fields reset, `"merge"` (view-mode
-   * managed re-enable) via a single deep-merge PATCH.
-   */
-  onSave: (
-    name: string,
-    entry: ProfilePatchEntryWritable,
-    options?: { mode?: "merge" | "replace" },
-  ) => Promise<void>;
+  /** Persist the profile as a whole: fields the entry omits are reset. */
+  onSave: (name: string, entry: ProfilePatchEntry) => Promise<void>;
 }
 
 export interface ProfileEditor {
-  effectiveMode: ProfileEditorMode;
-  isReadOnly: boolean;
-  isInvariant: boolean;
-  hasViewModeChanges: boolean;
-
+  mode: ProfileEditorMode;
   label: string;
   description: string;
   key: string;
@@ -225,8 +207,6 @@ export interface ProfileEditor {
   setInputModalities: (value: InputModalities) => void;
 
   handleSave: () => Promise<void>;
-  /** "Save As New": duplicate a read-only profile into a fresh create. */
-  switchToSaveAsNew: () => void;
 }
 
 export function useProfileEditor({
@@ -238,34 +218,11 @@ export function useProfileEditor({
   assistantId,
   onSave,
 }: UseProfileEditorArgs): ProfileEditor {
-  const [effectiveMode, setEffectiveMode] = useState<ProfileEditorMode>(mode);
-  // Managed profiles are read-only: no rename, no reshaping, no disabling -
-  // the only interactive control is the enable-only status flip when the
-  // profile is disabled. The lock keys off the server-stamped `invariant`
-  // wire flag, so it must hold even if the host opens the editor in edit
-  // mode. Customization goes through "Save As New", which switches
-  // `effectiveMode` to "create" and therefore drops the lock on the duplicate.
-  const isInvariant =
-    initialValues?.invariant === true && effectiveMode !== "create";
-  // The invariant lock forces read-only handling even in edit mode, so Save
-  // takes the partial-merge path and never the delete/recreate cycle the
-  // daemon rejects for managed profiles.
-  const isReadOnly = effectiveMode === "view" || isInvariant;
-
-  // Baseline for `hasViewModeChanges`: the enable flip is the only edit
-  // read-only mode permits.
-  const initialStatus: ProfileStatus = initialValues?.status ?? "active";
-
   const [label, setLabel] = useState(initialValues?.label ?? "");
   const [description, setDescription] = useState(
     initialValues?.description ?? "",
   );
   const [key, setKey] = useState(mode === "create" ? "" : (profileName ?? ""));
-  // "vellum" is a picker-level value: profiles bound to the Vellum-managed
-  // connection present (and edit) as provider "Vellum"; the wire-shape
-  // upstream is derived from the model at save time. The form opens on the
-  // stored upstream and only promotes to Vellum once the loaded connections
-  // prove the bound row is the managed sentinel (see the effect below).
   // A stored "chatgpt" provider (migration 144 output, the picker, or the
   // API) opens as the ChatGPT selection.
   const [provider, setProvider] = useState<ConnectionProvider | "">(
@@ -336,10 +293,6 @@ export function useProfileEditor({
     parseInputModalities(initialValues?.inputModalities),
   );
 
-  // True when read-only mode's one permitted edit - the enable flip
-  // (disabled → active) - has been made.
-  const hasViewModeChanges = isReadOnly && status !== initialStatus;
-
   // Advanced params - thinking
   const [thinkingEnabled, setThinkingEnabled] = useState<boolean>(
     initialValues?.thinking?.enabled ?? false,
@@ -355,19 +308,6 @@ export function useProfileEditor({
       ? initialValues.thinking.level
       : THINKING_LEVEL_INHERIT,
   );
-
-  // Derived: selected model from catalog. A saved Vellum model may be a
-  // routed `<provider>/<model>` string; parse it once - the native id feeds
-  // every catalog lookup and the save path, the prefix feeds upstream
-  // derivation.
-  const routedModel = useMemo(
-    () =>
-      provider === VELLUM_CONNECTION_PROVIDER
-        ? parseVellumRoutedModel(model)
-        : null,
-    [provider, model],
-  );
-  const nativeModel = routedModel?.model ?? model;
 
   // Host-supplied connections unioned with any created inline this session
   // (deduped by name, prop wins).
@@ -388,7 +328,7 @@ export function useProfileEditor({
   const claudeModels = useClaudeModels(
     assistantId,
     provider === CLAUDE_AGENT_SDK_PROVIDER ||
-      (effectiveMode === "create" &&
+      (mode === "create" &&
         modelFirstCreate &&
         activeAssistantIsSelfHosted &&
         effectiveConnections.some(
@@ -398,13 +338,13 @@ export function useProfileEditor({
   const chatgptModels = useChatgptModels(
     assistantId,
     provider === CHATGPT_CONNECTION_PROVIDER ||
-      (effectiveMode === "create" &&
+      (mode === "create" &&
         modelFirstCreate &&
         effectiveConnections.some(
           (connection) => connection.provider === CHATGPT_CONNECTION_PROVIDER,
         )),
   );
-  const selectedClaudeModel = findClaudeModel(claudeModels.models, nativeModel);
+  const selectedClaudeModel = findClaudeModel(claudeModels.models, model);
   const effortOptions: readonly EffortSelection[] | undefined =
     provider === CLAUDE_AGENT_SDK_PROVIDER
       ? ["inherit", ...claudeModelEffortLevels(selectedClaudeModel)]
@@ -414,10 +354,9 @@ export function useProfileEditor({
       provider === CLAUDE_AGENT_SDK_PROVIDER
         ? (selectedClaudeModel ?? null)
         : provider
-          ? (getModelsForProvider(provider).find((m) => m.id === nativeModel) ??
-            null)
+          ? (getModelsForProvider(provider).find((m) => m.id === model) ?? null)
           : null,
-    [provider, nativeModel, selectedClaudeModel],
+    [provider, model, selectedClaudeModel],
   );
 
   // The advanced-param defaults a profile inherits when it omits an override
@@ -432,25 +371,8 @@ export function useProfileEditor({
 
   // Derived: which advanced param fields to show
   const visibility = useMemo(
-    () =>
-      resolveProfileParamVisibility(
-        provider === VELLUM_CONNECTION_PROVIDER
-          ? (routedModel?.provider ??
-              getManagedUpstreamForModel(model) ??
-              initialValues?.provider ??
-              "")
-          : provider,
-        nativeModel,
-        selectedClaudeModel,
-      ),
-    [
-      provider,
-      model,
-      nativeModel,
-      routedModel,
-      initialValues?.provider,
-      selectedClaudeModel,
-    ],
+    () => resolveProfileParamVisibility(provider, model, selectedClaudeModel),
+    [provider, model, selectedClaudeModel],
   );
 
   const availableConnectionsForProvider = useMemo(
@@ -458,7 +380,7 @@ export function useProfileEditor({
       provider
         ? effectiveConnections.filter(
             (c) =>
-              connectionServesProvider(c.provider, provider) ||
+              c.provider === provider ||
               // Legacy pinned pairing dispatch still accepts: an openai
               // profile bound by name to the canonical subscription row,
               // whose stored provider is "chatgpt" once DB migration 366
@@ -480,7 +402,7 @@ export function useProfileEditor({
     !availableConnectionsForProvider.some((c) => c.name === providerConnection);
 
   const { handleLabelChange, resetDirty, getDirty } = useLabelKeySync(
-    effectiveMode,
+    mode,
     setLabel,
     setKey,
   );
@@ -506,24 +428,6 @@ export function useProfileEditor({
   // One-time helper note shown after an inline provider create succeeds.
   const [newProviderNote, setNewProviderNote] = useState(false);
 
-  // Promote a vellum-bound profile into Vellum picker mode once the loaded
-  // connections prove the bound row is the managed sentinel. Skipped once the
-  // user changes the provider themselves.
-  useEffect(() => {
-    if (initialValues?.provider_connection !== VELLUM_CONNECTION_PROVIDER) {
-      return;
-    }
-    if (provider !== (initialValues?.provider ?? "")) {
-      return;
-    }
-    const boundRow = connections?.find(
-      (c) => c.name === initialValues.provider_connection,
-    );
-    if (boundRow?.provider === VELLUM_CONNECTION_PROVIDER) {
-      setProvider(VELLUM_CONNECTION_PROVIDER);
-    }
-  }, [connections, provider, initialValues]);
-
   // Open a stored entry-name provider (the entries model: the binding lives
   // IN the provider value) as its row's kind plus the row as the binding,
   // so the picker and model logic stay vendor-keyed. Skipped once the user
@@ -538,17 +442,12 @@ export function useProfileEditor({
     // name must not pin or re-vendor the profile on open.
     if (
       CONNECTION_PROVIDERS.includes(stored as ConnectionProvider) ||
-      stored === VELLUM_CONNECTION_PROVIDER ||
       stored === CHATGPT_CONNECTION_PROVIDER
     ) {
       return;
     }
     const row = connections?.find((c) => c.name === stored);
-    if (
-      !row ||
-      row.provider === VELLUM_CONNECTION_PROVIDER ||
-      row.provider === CHATGPT_CONNECTION_PROVIDER
-    ) {
+    if (!row || row.provider === CHATGPT_CONNECTION_PROVIDER) {
       return;
     }
     setProvider(row.provider);
@@ -581,9 +480,7 @@ export function useProfileEditor({
     const connectionsForProvider =
       newProvider === CHATGPT_CONNECTION_PROVIDER
         ? []
-        : effectiveConnections.filter((c) =>
-            connectionServesProvider(c.provider, newProvider),
-          );
+        : effectiveConnections.filter((c) => c.provider === newProvider);
     setProviderConnection(
       connectionsForProvider.length === 1 ? connectionsForProvider[0].name : "",
     );
@@ -653,7 +550,7 @@ export function useProfileEditor({
     // empty one, or one this editor filled in for an earlier model pick, is.
     const labelIsOurs =
       label.trim() === "" || label === autoFilledLabelRef.current;
-    if (effectiveMode === "create" && newModel && labelIsOurs) {
+    if (mode === "create" && newModel && labelIsOurs) {
       const { name, key: derivedKey } = deriveProfileDefaults(
         (provider === CLAUDE_AGENT_SDK_PROVIDER
           ? findClaudeModel(claudeModels.models, newModel)?.displayName
@@ -684,7 +581,7 @@ export function useProfileEditor({
   // so renaming it cannot collide with anything.
   function handleLabelBlur() {
     const trimmed = label.trim();
-    if (effectiveMode !== "create" || isReadOnly || trimmed === "") {
+    if (mode !== "create" || trimmed === "") {
       return;
     }
     const unique = uniqueProfileName(trimmed, existingNames);
@@ -701,18 +598,12 @@ export function useProfileEditor({
   // provider + connection, collapse the sub-form, surface the helper note,
   // and invalidate the connections query so pickers pick up the row.
   function handleProviderCreated(connection: ProviderConnection) {
-    // The create form can't produce a vellum connection; bail before touching
-    // any state so the sub-form can't get stuck.
-    const newProvider = connection.provider;
-    if (newProvider === "vellum") {
-      return;
-    }
     setLocallyCreatedConnections((prev) =>
       prev.some((c) => c.name === connection.name)
         ? prev
         : [...prev, connection],
     );
-    setProvider(newProvider);
+    setProvider(connection.provider);
     setProviderConnection(connection.name);
     setModel("");
     setCreatingProvider(false);
@@ -731,7 +622,7 @@ export function useProfileEditor({
   const keyTrimmed = key.trim();
   const keyEmpty = keyTrimmed.length === 0;
   const keyNotUnique =
-    effectiveMode === "create"
+    mode === "create"
       ? existingNames.includes(keyTrimmed)
       : existingNames.filter((n) => n !== profileName).includes(keyTrimmed);
   const providerMissing = provider.length === 0;
@@ -748,15 +639,7 @@ export function useProfileEditor({
   // The Model field already explains `providerWithoutModel` itself, keyed to
   // why it is empty (no catalog entries, connection not configured, nothing
   // picked). Provider and Name are the blocking states with no copy anywhere.
-  // Read-only (managed) profiles get no field errors: every control is
-  // disabled, so naming a problem the user cannot act on here is just noise.
-  // A "Save As New" duplicate (`effectiveMode` has moved off the mode the
-  // host opened) is not a blank form either: every field arrives seeded, so a
-  // seeded value that cannot be saved has to say so rather than leave Save
-  // disarmed for a reason nothing on screen gives.
-  const showFieldErrors =
-    !isReadOnly &&
-    (effectiveMode === "edit" || effectiveMode !== mode || getDirty());
+  const showFieldErrors = mode === "edit" || getDirty();
   const providerError =
     showFieldErrors && providerMissing
       ? t("settings:profileEditor.providerRequired")
@@ -770,36 +653,9 @@ export function useProfileEditor({
         : null;
 
   async function handleSave() {
-    if (isInvalid && !isReadOnly) {
+    if (isInvalid) {
       return;
     }
-    // Read-only (managed) profiles reach Save only via the enable flip - the
-    // daemon rejects every other mutation on them - so the body is exactly
-    // `{status: "active"}` sent as a deep-merge so the seed-owned fields
-    // (provider, model, advanced params) stay intact.
-    if (isReadOnly) {
-      if (!hasViewModeChanges) {
-        return;
-      }
-      setSaving(true);
-      setSaveError(null);
-      try {
-        await onSave(keyTrimmed, { status: "active" }, { mode: "merge" });
-      } catch (error) {
-        // A 400 names why the profile can't be enabled (no connection or key
-        // for its provider); anything else is opaque, so keep the retry copy.
-        setSaveError(
-          badRequestMessage(error) ??
-            "Failed to save profile. Please try again.",
-        );
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    // `selectedModel` already resolves the routed `<provider>/<model>` form
-    // to its native catalog entry, so the judgment sees the same model the
-    // save will dispatch.
     if (visibility.maxTokens && maxTokens !== null && selectedModel) {
       const budgetError = maxTokensBudgetError(selectedModel, maxTokens);
       if (budgetError) {
@@ -810,7 +666,7 @@ export function useProfileEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      const entry: ProfilePatchEntryWritable = {};
+      const entry: ProfilePatchEntry = {};
       // Stale bindings are auto-cleared on save; when providerConnection is
       // empty and there's exactly one available connection, resolve to that
       // connection's name so profiles always persist with an explicit binding.
@@ -820,29 +676,12 @@ export function useProfileEditor({
           ? availableConnectionsForProvider[0].name
           : providerConnection;
       const effectiveBinding = connectionNotFound ? "" : resolvedBinding;
-      // The Vellum picker entry's wire shape is version-gated. Daemons at the
-      // gate's MIN_VERSION store the routing identity directly
-      // (`provider: "vellum"` + native model, no binding); older daemons get
-      // the legacy shape: the model's managed upstream as `provider`, bound
-      // to the provider-agnostic vellum connection.
       // The chatgpt identity needs no version gate: the picker offers it
       // only when the daemon returned a provider "chatgpt" row, which only
       // daemons that understand the identity payload do.
       const writesIdentityPayload =
         provider === CLAUDE_AGENT_SDK_PROVIDER ||
-        provider === CHATGPT_CONNECTION_PROVIDER ||
-        (provider === VELLUM_CONNECTION_PROVIDER &&
-          (await assistantSupportsVellumProviderProfiles(assistantId)));
-      const wireProvider =
-        provider === VELLUM_CONNECTION_PROVIDER
-          ? writesIdentityPayload
-            ? VELLUM_CONNECTION_PROVIDER
-            : (routedModel?.provider ??
-              getManagedUpstreamForModel(model) ??
-              initialValues?.provider ??
-              "")
-          : provider;
-      const wireModel = nativeModel;
+        provider === CHATGPT_CONNECTION_PROVIDER;
       // Identity payloads carry no binding; sending null on edit clears a
       // legacy-shape binding left on the stored profile.
       let wireBinding = writesIdentityPayload ? "" : effectiveBinding;
@@ -851,7 +690,7 @@ export function useProfileEditor({
       // row among siblings and always for openai-compatible endpoints, the
       // bare vendor id meaning the kind's default entry otherwise) and
       // never a provider_connection. Identity-bound rows keep their
-      // existing payloads: rewriting a vellum/chatgpt binding as an entry
+      // existing payloads: rewriting a chatgpt binding as an entry
       // name would change what the daemon bills the request to.
       const boundRow =
         effectiveBinding !== ""
@@ -864,16 +703,13 @@ export function useProfileEditor({
       // the row: all of those keep the legacy shape so the pin survives.
       const bindingInexpressibleAsEntryName =
         boundRow !== undefined &&
-        (boundRow.provider === VELLUM_CONNECTION_PROVIDER ||
-          boundRow.provider === CHATGPT_CONNECTION_PROVIDER ||
-          boundRow.name === VELLUM_CONNECTION_PROVIDER ||
+        (boundRow.provider === CHATGPT_CONNECTION_PROVIDER ||
           boundRow.name === CHATGPT_CONNECTION_PROVIDER ||
           CONNECTION_PROVIDERS.includes(boundRow.name as ConnectionProvider));
-      let entryWireProvider = wireProvider;
+      let entryWireProvider: string = provider;
       if (
         !writesIdentityPayload &&
         provider !== "" &&
-        provider !== VELLUM_CONNECTION_PROVIDER &&
         !bindingInexpressibleAsEntryName &&
         (await assistantSupportsEntryProviderBinding(assistantId))
       ) {
@@ -887,13 +723,13 @@ export function useProfileEditor({
             : provider;
         wireBinding = "";
       }
-      if (effectiveMode === "edit") {
+      if (mode === "edit") {
         // In edit mode send null for cleared fields so the server deep-merges
         // them as cleared rather than silently preserving the old value.
         entry.label = label.trim() || null;
         entry.description = description.trim() || null;
         entry.provider = entryWireProvider || null;
-        entry.model = wireModel || null;
+        entry.model = model || null;
         entry.provider_connection = wireBinding || null;
       } else {
         // In create mode omit optional fields that are still empty.
@@ -906,8 +742,8 @@ export function useProfileEditor({
         if (entryWireProvider) {
           entry.provider = entryWireProvider;
         }
-        if (wireModel) {
-          entry.model = wireModel;
+        if (model) {
+          entry.model = model;
         }
         if (wireBinding) {
           entry.provider_connection = wireBinding;
@@ -943,7 +779,7 @@ export function useProfileEditor({
       if (visibility.temperature) {
         if (temperatureEnabled) {
           entry.temperature = temperature;
-        } else if (effectiveMode === "edit") {
+        } else if (mode === "edit") {
           entry.temperature = null;
         }
         // create mode + toggle off → omit
@@ -951,7 +787,7 @@ export function useProfileEditor({
       if (visibility.topP) {
         if (topPEnabled) {
           entry.topP = topP;
-        } else if (effectiveMode === "edit") {
+        } else if (mode === "edit") {
           entry.topP = null;
         }
         // create mode + toggle off → omit
@@ -973,19 +809,19 @@ export function useProfileEditor({
         entry.thinking = { enabled: true, level: thinkingLevel };
       }
       if (await resolveSupportsProfileInputModalities(assistantId)) {
-        if (profileUsesFreeTextModel(provider, nativeModel || model)) {
+        if (profileUsesFreeTextModel(provider, model)) {
           const modalities = serializeInputModalities(inputModalities);
           if (modalities) {
             entry.inputModalities = modalities;
-          } else if (effectiveMode === "edit") {
+          } else if (mode === "edit") {
             entry.inputModalities = null;
           }
-        } else if (effectiveMode === "edit") {
+        } else if (mode === "edit") {
           entry.inputModalities = null;
         }
       }
       // Status - always include in edit mode; omit in create when active
-      if (effectiveMode === "edit") {
+      if (mode === "edit") {
         entry.status = status;
       } else if (status !== "active") {
         entry.status = status;
@@ -1001,31 +837,8 @@ export function useProfileEditor({
     }
   }
 
-  function switchToSaveAsNew() {
-    setEffectiveMode("create");
-    resetDirty();
-    // The duplicate keeps the source profile's Name, which is by definition
-    // already taken, so it opens on the lowest free "(N)" and on the key that
-    // Name slugifies to. Leaving the key empty instead would disarm Save with
-    // no error to explain it: the Key field is gone, and a Name nobody has
-    // touched reports nothing.
-    const base = label.trim() || (profileName ?? "").trim();
-    const { name, key: derivedKey } = deriveProfileDefaults(
-      base,
-      existingNames,
-    );
-    // The editor derived this Name, not the user, so a later model pick may
-    // still replace it.
-    autoFilledLabelRef.current = name;
-    setLabel(name);
-    setKey(derivedKey);
-  }
-
   return {
-    effectiveMode,
-    isReadOnly,
-    isInvariant,
-    hasViewModeChanges,
+    mode,
     label,
     description,
     key,
@@ -1091,6 +904,5 @@ export function useProfileEditor({
     inputModalities,
     setInputModalities,
     handleSave,
-    switchToSaveAsNew,
   };
 }

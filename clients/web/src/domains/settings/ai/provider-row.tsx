@@ -24,19 +24,17 @@ interface ProviderRowProps {
   /** The row's panel is currently open in the sidepanel. */
   selected: boolean;
   isSettingDefault: boolean;
-  /** Open the connection in the sidepanel editor. Absent for managed rows. */
-  onOpen?: () => void;
+  /** Open the connection in the sidepanel editor. */
+  onOpen: () => void;
   onSetDefault: () => void;
   onDelete: () => void;
 }
 
 /**
  * One row of the Providers section (Figma 7412:133539): display name, a
- * "{models}  •  {auth}" meta line, Default/Managed/Local/Custom chips, and
- * a kebab menu with the actions valid for this row. Clicking a row opens
- * the connection in the sidepanel editor; the managed Vellum row is not
- * editable (platform-owned auth), so it exposes no open affordance and its
- * kebab carries only Set as default.
+ * "{models}  •  {auth}" meta line, Default/Local/Custom chips, and a kebab
+ * menu with the actions valid for this row. Clicking a row opens the
+ * connection in the sidepanel editor.
  */
 export function ProviderRow({
   connection,
@@ -49,18 +47,14 @@ export function ProviderRow({
   onDelete,
 }: ProviderRowProps) {
   const { t } = useTranslation("settings");
-  const isManaged = connection.isManaged ?? false;
   const displayName = providerConnectionDisplayName(connection);
   const eligibleForDefault = isDefaultProviderId(connection.provider);
   const meta = providerRowMeta(connection);
 
   const showSetDefault =
     supportsDefaultProvider && !isDefault && eligibleForDefault;
-  const showEdit = !isManaged && onOpen != null;
-  // Managed (Vellum) connections are platform-owned and the default
-  // provider must always resolve somewhere, so neither is deletable.
-  const showDelete = !isManaged && !isDefault;
-  const hasMenu = showSetDefault || showEdit || showDelete;
+  // The default provider must always resolve somewhere, so it is not deletable.
+  const showDelete = !isDefault;
 
   return (
     <ListRow
@@ -69,19 +63,12 @@ export function ProviderRow({
       onClick={onOpen}
       showChevron={false}
       selected={selected}
-      contentAriaLabel={
-        onOpen
-          ? t("providerRow.openProviderAriaLabel", { displayName })
-          : undefined
-      }
+      contentAriaLabel={t("providerRow.openProviderAriaLabel", {
+        displayName,
+      })}
       trailingInteractive
       trailing={
         <>
-          {isManaged ? (
-            <Tag tone="neutral" title={t("providerRow.managedTagTitle")}>
-              {t("providerRow.managedTag")}
-            </Tag>
-          ) : null}
           {isDefault ? (
             <Tag tone="info" title={t("providerRow.defaultTagTitle")}>
               {t("providerRow.defaultTag")}
@@ -97,47 +84,34 @@ export function ProviderRow({
               {t("providerRow.customTag")}
             </Tag>
           ) : null}
-          {hasMenu ? (
-            <Menu.Root>
-              <Menu.Trigger asChild>
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  iconOnly={<EllipsisVertical />}
-                  aria-label={t("providerRow.actionsAriaLabel", {
-                    displayName,
-                  })}
-                />
-              </Menu.Trigger>
-              <Menu.Content align="end" sideOffset={4}>
-                {showEdit ? (
-                  <Menu.Item onSelect={onOpen}>
-                    {t("providerRow.edit")}
-                  </Menu.Item>
-                ) : null}
-                {showSetDefault ? (
-                  <Menu.Item
-                    disabled={isSettingDefault}
-                    onSelect={onSetDefault}
-                  >
-                    {t("providerRow.setAsDefault")}
-                  </Menu.Item>
-                ) : null}
-                {showDelete ? (
-                  <Menu.Item
-                    onSelect={onDelete}
-                    className={actionMenuDestructiveClasses.anchored}
-                  >
-                    {t("providerRow.delete")}
-                  </Menu.Item>
-                ) : null}
-              </Menu.Content>
-            </Menu.Root>
-          ) : (
-            // Keep row heights aligned when a managed row has no menu (the
-            // default Vellum row with default-provider support absent).
-            <span className="inline-block w-8" aria-hidden />
-          )}
+          <Menu.Root>
+            <Menu.Trigger asChild>
+              <Button
+                variant="ghost"
+                size="compact"
+                iconOnly={<EllipsisVertical />}
+                aria-label={t("providerRow.actionsAriaLabel", {
+                  displayName,
+                })}
+              />
+            </Menu.Trigger>
+            <Menu.Content align="end" sideOffset={4}>
+              <Menu.Item onSelect={onOpen}>{t("providerRow.edit")}</Menu.Item>
+              {showSetDefault ? (
+                <Menu.Item disabled={isSettingDefault} onSelect={onSetDefault}>
+                  {t("providerRow.setAsDefault")}
+                </Menu.Item>
+              ) : null}
+              {showDelete ? (
+                <Menu.Item
+                  onSelect={onDelete}
+                  className={actionMenuDestructiveClasses.anchored}
+                >
+                  {t("providerRow.delete")}
+                </Menu.Item>
+              ) : null}
+            </Menu.Content>
+          </Menu.Root>
         </>
       }
     />

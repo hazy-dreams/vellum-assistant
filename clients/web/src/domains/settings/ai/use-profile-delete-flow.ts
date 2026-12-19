@@ -20,7 +20,7 @@ import {
 import type {
   CallSiteOverrideDraft,
   ConfigGetResponse,
-  ConfigPatchRequestWritable,
+  ConfigPatchRequest,
 } from "@/generated/daemon/types.gen";
 import { captureError } from "@/lib/sentry/capture-error";
 import { badRequestMessage } from "@/utils/api-errors";
@@ -169,9 +169,7 @@ export function useProfileDeleteFlow(
    * with a target the server rejects.
    *
    * The current default wins: it is where a schedule carrying no pin of its
-   * own would run. When the current default is what is being deleted, the
-   * user's own profiles are preferred over managed ones, which are a poor
-   * guess at where someone who built their own profiles wants work to land.
+   * own would run.
    */
   function defaultReplacementFor(
     deleting: string,
@@ -181,8 +179,7 @@ export function useProfileDeleteFlow(
       (p) => !excludeDisabled || p.status !== "disabled",
     );
     const current = candidates.find((p) => p.name === activeProfile);
-    const own = candidates.find((p) => p.source !== "managed");
-    return (current ?? own ?? candidates[0])?.name ?? "";
+    return (current ?? candidates[0])?.name ?? "";
   }
 
   async function deleteNow(name: string) {
@@ -306,7 +303,7 @@ export function useProfileDeleteFlow(
       }
     }
 
-    const llmPatch: NonNullable<ConfigPatchRequestWritable["llm"]> = {};
+    const llmPatch: NonNullable<ConfigPatchRequest["llm"]> = {};
     if (blocked.isActive) {
       llmPatch.activeProfile = replacement;
     }

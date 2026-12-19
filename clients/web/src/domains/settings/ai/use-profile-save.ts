@@ -12,7 +12,7 @@ import { configGetOptions } from "@/generated/daemon/@tanstack/react-query.gen";
 import { inferenceProfilesByNameValidatePost } from "@/generated/daemon/sdk.gen";
 import type {
   ProfileEntry,
-  ProfilePatchEntryWritable,
+  ProfilePatchEntry,
 } from "@/generated/daemon/types.gen";
 
 /**
@@ -21,7 +21,7 @@ import type {
  * an entry read out of the config document has to be stripped before it can be
  * re-sent.
  */
-function toWritableEntry(entry: ProfileEntry): ProfilePatchEntryWritable {
+function toWritableEntry(entry: ProfileEntry): ProfilePatchEntry {
   const { fallbackProfile: _fallbackProfile, ...writable } = entry;
   return writable;
 }
@@ -69,22 +69,14 @@ export async function probeSavedProfile(
 
 export interface ProfileSave {
   /**
-   * Persist a profile entry from the settings surface. Matches the
-   * `UseProfileEditorArgs.onSave` contract:
-   * - `mode: "merge"` sends one deep-merge PATCH (the view-mode managed
-   *   re-enable) so seed-owned fields survive.
-   * - `mode: "replace"` (default) writes a clean replacement: creates
-   *   append to `profileOrder`; edits run a delete-then-recreate cycle so
-   *   omitted advanced params reset to "inherit" instead of deep-merging
-   *   into stale values, with a best-effort rollback if the recreate
-   *   fails.
+   * Persist a profile entry from the settings surface as a clean
+   * replacement: creates append to `profileOrder`; edits run a
+   * delete-then-recreate cycle so omitted advanced params reset to "inherit"
+   * instead of deep-merging into stale values, with a best-effort rollback if
+   * the recreate fails.
    * Fires the settings-surface create success toast, then `onSaved`.
    */
-  saveProfile: (
-    name: string,
-    entry: ProfilePatchEntryWritable,
-    options?: { mode?: "merge" | "replace" },
-  ) => Promise<void>;
+  saveProfile: (name: string, entry: ProfilePatchEntry) => Promise<void>;
   isPending: boolean;
 }
 
@@ -104,25 +96,11 @@ export function useProfileSave(
   );
   const profileOrder = config?.llm?.profileOrder ?? [];
 
-  async function saveProfile(
-    name: string,
-    entry: ProfilePatchEntryWritable,
-    options?: { mode?: "merge" | "replace" },
-  ) {
-    const saveMode = options?.mode ?? "replace";
+  async function saveProfile(name: string, entry: ProfilePatchEntry) {
     const isNew = !(name in profiles);
 
-    if (saveMode === "merge" && !isNew) {
-      await configMutation.mutateAsync({
-        path: { assistant_id: assistantId },
-        body: { llm: { profiles: { [name]: entry } } },
-      });
-      onSaved?.();
-      return;
-    }
-
     const llmPatch: {
-      profiles: Record<string, ProfilePatchEntryWritable>;
+      profiles: Record<string, ProfilePatchEntry>;
       profileOrder?: string[];
     } = { profiles: { [name]: entry } };
     if (isNew) {

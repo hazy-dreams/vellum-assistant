@@ -9,7 +9,6 @@ import { Tooltip } from "@vellumai/design-library/components/tooltip";
 
 import { catalogModelSupportsText } from "@/assistant/llm-model-catalog";
 import { resolveModelDisplayName } from "@/assistant/model-display";
-import { AUTO_PROFILE_NAME } from "@/assistant/profile-pickers";
 import { useTranslation } from "@/i18n";
 import type {
   InferenceProfileSummary,
@@ -30,7 +29,7 @@ interface ProfileRowProps {
    * as a dead menu item.
    */
   deletePending?: boolean;
-  /** Open the profile in the sidepanel (view for managed, edit for user). */
+  /** Open the profile in the sidepanel. */
   onOpen: () => void;
   onMakeActive: () => void;
   onSetStatus: (active: boolean) => void;
@@ -39,7 +38,7 @@ interface ProfileRowProps {
 
 /**
  * One row of the Profiles section (Figma 7412:133380): label, a
- * "{model} • Managed by Vellum" subtitle, the Default chip, and a kebab
+ * model subtitle, the Default chip, and a kebab
  * menu showing only the actions valid for this row (per the design
  * annotation on Light 738). Clicking the row opens the profile in the
  * sidepanel.
@@ -64,30 +63,16 @@ export function ProfileRow({
   onDelete,
 }: ProfileRowProps) {
   const { t } = useTranslation("settings");
-  const isManaged = profile.source === "managed";
   const isDisabled = profile.status === "disabled";
   const displayName = profile.label ?? profile.name;
 
-  const subtitleParts: string[] = [];
-  if (profile.name === AUTO_PROFILE_NAME && isManaged) {
-    // The managed Auto profile's own body is Balanced's model, which is only
-    // what a turn runs on when the router cannot judge it; naming that model
-    // here would read as the profile's identity. Describe the routing
-    // instead. A user-owned profile that shares the name is an ordinary
-    // profile and keeps its model.
-    subtitleParts.push(t("profileRow.autoRouting"));
-  } else if (profile.model) {
-    subtitleParts.push(
-      resolveModelDisplayName(
+  const subtitle = profile.model
+    ? resolveModelDisplayName(
         profile.provider ?? undefined,
         profile.model,
         connections,
-      ),
-    );
-  }
-  if (isManaged) {
-    subtitleParts.push(t("profileRow.managedByVellum"));
-  }
+      )
+    : undefined;
 
   const availability = profile.availability;
   const configIssue = profile.config_issue;
@@ -131,9 +116,7 @@ export function ProfileRow({
           {displayName}
         </span>
       }
-      subtitle={
-        subtitleParts.length > 0 ? subtitleParts.join("  •  ") : undefined
-      }
+      subtitle={subtitle}
       onClick={onOpen}
       showChevron={false}
       selected={selected}
@@ -187,9 +170,7 @@ export function ProfileRow({
               />
             </Menu.Trigger>
             <Menu.Content align="end" sideOffset={4}>
-              <Menu.Item onSelect={onOpen}>
-                {isManaged ? t("profileRow.view") : t("profileRow.edit")}
-              </Menu.Item>
+              <Menu.Item onSelect={onOpen}>{t("profileRow.edit")}</Menu.Item>
               {!isActiveProfile &&
               !isDisabled &&
               catalogModelSupportsText(profile.provider, profile.model) ? (
@@ -197,25 +178,21 @@ export function ProfileRow({
                   {t("profileRow.makeDefault")}
                 </Menu.Item>
               ) : null}
-              {/* Managed profiles are enable-only: the daemon rejects the
-                  disable direction. */}
               {isDisabled ? (
                 <Menu.Item onSelect={() => onSetStatus(true)}>
                   {t("profileRow.enable")}
                 </Menu.Item>
-              ) : !isManaged ? (
+              ) : (
                 <Menu.Item onSelect={() => onSetStatus(false)}>
                   {t("profileRow.disable")}
                 </Menu.Item>
-              ) : null}
-              {!isManaged ? (
-                <Menu.Item
-                  onSelect={onDelete}
-                  className={actionMenuDestructiveClasses.anchored}
-                >
-                  {t("profileRow.delete")}
-                </Menu.Item>
-              ) : null}
+              )}
+              <Menu.Item
+                onSelect={onDelete}
+                className={actionMenuDestructiveClasses.anchored}
+              >
+                {t("profileRow.delete")}
+              </Menu.Item>
             </Menu.Content>
           </Menu.Root>
         </>

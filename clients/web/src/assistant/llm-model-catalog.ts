@@ -1308,17 +1308,6 @@ export const MODELS_BY_PROVIDER = {
       supportsText: false,
     },
   ],
-  vellum: [
-    {
-      id: "qwen/qwen3-8b",
-      displayName: "Qwen3 8B",
-      vendor: "alibaba",
-      contextWindowTokens: 32_768,
-      defaultContextWindowTokens: 32_768,
-      maxOutputTokens: 32_768,
-      featureFlag: "vellum-hosted-inference",
-    },
-  ],
   "openai-compatible": [],
 } as const satisfies Record<string, readonly LlmCatalogModel[]>;
 
@@ -1342,7 +1331,6 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<LlmProviderId, string> = {
   ionet: "meta-llama/Llama-3.3-70B-Instruct",
   poolside: "poolside/laguna-s-2.1",
   typesafe: "jev-latest",
-  vellum: "qwen/qwen3-8b",
   "openai-compatible": "",
 };
 
@@ -1353,8 +1341,6 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<LlmProviderId, string> = {
  */
 export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   // Routing identities that cards and pickers render as providers.
-  // `vellum` is also the catalog owner of Vellum-hosted GPU models.
-  vellum: "Vellum",
   chatgpt: "ChatGPT Subscription",
   "claude-agent-sdk": "Claude subscription",
   anthropic: "Anthropic",
@@ -1403,117 +1389,6 @@ export const VENDOR_DISPLAY_NAMES: Record<string, string> = {
 export function vendorDisplayName(vendor: string): string {
   return (
     VENDOR_DISPLAY_NAMES[vendor] ?? PROVIDER_DISPLAY_NAMES[vendor] ?? vendor
-  );
-}
-
-/**
- * Whether each provider supports Vellum-managed (`platform`) auth.
- * Covers every provider in the daemon catalog so the connection
- * editor can filter the auth-type dropdown for providers like
- * Fireworks and OpenRouter that have no managed proxy route.
- * Missing entries are treated as `false`.
- */
-export const PROVIDER_SUPPORTS_PLATFORM_AUTH: Record<string, boolean> = {
-  "claude-agent-sdk": false,
-  anthropic: true,
-  openai: true,
-  gemini: true,
-  ollama: false,
-  fireworks: true,
-  together: true,
-  openrouter: false,
-  "vercel-ai-gateway": false,
-  "openai-compatible": false,
-  minimax: false,
-  atlascloud: false,
-  litellm: false,
-  opencode: false,
-  baseten: false,
-  ionet: false,
-  poolside: false,
-  typesafe: true,
-  vellum: true,
-};
-
-export const MANAGED_MODELS = MODELS_BY_PROVIDER.anthropic;
-
-/**
- * Providers the Vellum-managed entry can route to. Single source of truth for
- * the web (the settings-domain MANAGED_ROUTABLE_PROVIDERS set derives from
- * it); mirrors the daemon's managed-routable set in
- * assistant/src/providers/platform-proxy/constants.ts.
- */
-export const VELLUM_SERVED_PROVIDERS = [
-  "anthropic",
-  "openai",
-  "gemini",
-  "fireworks",
-  "together",
-  "typesafe",
-  "vellum",
-] as const;
-
-/**
- * The Vellum entry's model list: the union of the managed-routable providers'
- * catalogs, deduplicated by id in VELLUM_SERVED_PROVIDERS order. Users pick
- * "Vellum" + a model; which upstream serves it is an implementation detail.
- */
-const VELLUM_MODELS: readonly LlmCatalogModel[] = (() => {
-  const seenIds = new Set<string>();
-  const seenLabels = new Set<string>();
-  const union: LlmCatalogModel[] = [];
-  for (const provider of VELLUM_SERVED_PROVIDERS) {
-    for (const model of MODELS_BY_PROVIDER[provider]) {
-      // Dedupe by display label as well as id: two upstreams can host the
-      // same model under different ids (e.g. MiniMax M3 on Fireworks and
-      // Together), and the provider-agnostic picker renders labels only —
-      // duplicate labels would be indistinguishable options. First provider
-      // in VELLUM_SERVED_PROVIDERS order wins.
-      if (seenIds.has(model.id) || seenLabels.has(model.displayName)) {
-        continue;
-      }
-      seenIds.add(model.id);
-      seenLabels.add(model.displayName);
-      union.push(model);
-    }
-  }
-  return union;
-})();
-
-/**
- * The managed upstream that serves a model picked under the Vellum entry —
- * the first VELLUM_SERVED_PROVIDERS member whose catalog lists the id. Used
- * at profile-save time to derive the wire-shape provider for
- * provider_connection: "vellum" profiles.
- */
-/**
- * Decode a `<provider>/<model>` Vellum routing string (mirrors the daemon's
- * parseVellumModel): the prefix names the upstream, the remainder is the
- * upstream's native model id. Null for anything else.
- */
-export function parseVellumRoutedModel(modelId: string): {
-  provider: (typeof VELLUM_SERVED_PROVIDERS)[number];
-  model: string;
-} | null {
-  const slash = modelId.indexOf("/");
-  if (slash <= 0) {
-    return null;
-  }
-  const prefix = modelId.slice(0, slash);
-  const provider = VELLUM_SERVED_PROVIDERS.find((p) => p === prefix);
-  const model = modelId.slice(slash + 1);
-  return provider && model ? { provider, model } : null;
-}
-
-export function getManagedUpstreamForModel(
-  modelId: string,
-): (typeof VELLUM_SERVED_PROVIDERS)[number] | undefined {
-  const routed = parseVellumRoutedModel(modelId);
-  if (routed) {
-    return routed.provider;
-  }
-  return VELLUM_SERVED_PROVIDERS.find((provider) =>
-    MODELS_BY_PROVIDER[provider].some((m) => m.id === modelId),
   );
 }
 
@@ -1602,9 +1477,6 @@ export function providerOffersTextGeneration(provider: string): boolean {
 export function getModelsForProvider(
   provider: string,
 ): readonly LlmCatalogModel[] {
-  if (provider === "vellum") {
-    return VELLUM_MODELS;
-  }
   // The "chatgpt" routing identity has no catalog of its own: it serves the
   // OpenAI catalog restricted to what the Codex subscription endpoint
   // accepts.
@@ -1624,14 +1496,5 @@ export function getDefaultModelForProvider(
   if (provider === "chatgpt") {
     return "gpt-5.6-luna";
   }
-  // The Vellum picker serves the union of managed catalogs. The GPU
-  // catalog's defaultModel is not the Vellum connection default.
-  if (provider === "vellum") {
-    return undefined;
-  }
   return DEFAULT_MODEL_BY_PROVIDER[provider as LlmProviderId];
-}
-
-export function providerSupportsPlatformAuth(provider: string): boolean {
-  return PROVIDER_SUPPORTS_PLATFORM_AUTH[provider] === true;
 }

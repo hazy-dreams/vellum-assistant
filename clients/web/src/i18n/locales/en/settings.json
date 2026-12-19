@@ -1495,7 +1495,6 @@
     "modelPlaceholder": "Search models…",
     "modelResultsAnnouncement": "{count, plural, one {# model available} other {# models available}}. Use the up and down arrow keys to move through them, Enter to choose one.",
     "providerLabel": "Provider",
-    "recommendedMeta": "Recommended",
     "seeLess": "See less",
     "seeMore": "See more",
     "setUpTag": "Set up",
@@ -1508,9 +1507,6 @@
     "defaultTitle": "Profile",
     "delete": "Delete",
     "deleting": "Deleting…",
-    "managedTag": "Managed by Vellum",
-    "save": "Save",
-    "saveAsNew": "Save As New",
     "saveChanges": "Save Changes",
     "saving": "Saving…"
   },
@@ -1523,7 +1519,6 @@
     "subscriptionSteeringHint": "Your ChatGPT subscription is available as the ChatGPT provider."
   },
   "profileEditorFields": {
-    "activeLabel": "Active",
     "addApiKey": "Add API key",
     "advanced": "Advanced",
     "createNewProvider": "+ Create new provider",
@@ -1539,13 +1534,9 @@
   },
   "profileEditorModal": {
     "cancel": "Cancel",
-    "close": "Close",
     "createTitle": "New Model",
     "editProfileTitle": "Edit Profile",
-    "platformTag": "Platform",
-    "profileFallbackTitle": "Profile",
     "save": "Save",
-    "saveAsNew": "Save As New",
     "saving": "Saving…"
   },
   "profileEditorProviderSection": {
@@ -1584,7 +1575,6 @@
     "title": "Modalities"
   },
   "profileRow": {
-    "autoRouting": "Routes each message to Balanced, Quality, Budget, or Fast with Jev, a TypeSafe decision model",
     "actionsAriaLabel": "Actions for {displayName}",
     "defaultTag": "Default",
     "delete": "Delete",
@@ -1593,14 +1583,12 @@
     "edit": "Edit",
     "enable": "Enable",
     "makeDefault": "Make Default",
-    "managedByVellum": "Managed by Vellum",
     "openProfileAriaLabel": "Open profile {displayName}",
     "configIssueModelUnknown": "This profile's model is not available from its provider.",
     "configIssueNoInputRoom": "This profile's max output tokens leave no room for input in the model's context window.",
     "configIssueOverOutputCap": "This profile's max output tokens exceed what its model supports.",
     "providerUnavailableDefault": "This profile's provider is not available.",
-    "providerUnavailableFixable": "{message} Click to fix.",
-    "view": "View"
+    "providerUnavailableFixable": "{message} Click to fix."
   },
   "profilesSection": {
     "createProfile": "Create Profile",
@@ -1698,8 +1686,6 @@
     "edit": "Edit",
     "localTag": "Local",
     "localTagTitle": "Runs models on this machine.",
-    "managedTag": "Managed",
-    "managedTagTitle": "Runs on Vellum's managed credentials.",
     "openProviderAriaLabel": "Open provider {displayName}",
     "setAsDefault": "Set as default"
   },

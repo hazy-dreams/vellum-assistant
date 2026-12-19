@@ -31,23 +31,11 @@ function conn(overrides: Partial<ProviderConnection>): ProviderConnection {
     models: null,
     createdAt: 0,
     updatedAt: 0,
-    isManaged: false,
     ...overrides,
   };
 }
 
 const BYOK_ANTHROPIC = conn({ name: "my-anthropic" });
-const MANAGED_SENTINEL = conn({
-  name: "vellum",
-  provider: "vellum",
-  auth: { type: "platform" },
-  isManaged: true,
-});
-const PLATFORM_ANTHROPIC = conn({
-  name: "managed-anthropic",
-  auth: { type: "platform" },
-});
-
 /**
  * Evidence builder: availability defaults every named profile to "ok" so
  * tests about routing stay noise-free; proof-standard tests override it.
@@ -86,27 +74,7 @@ describe("route classification through the active profile", () => {
     ).toBe(true);
   });
 
-  test("profile bound to the managed sentinel connection burns credits", () => {
-    expect(
-      classify({
-        llm: {
-          activeProfile: "p",
-          profiles: {
-            p: {
-              provider: "anthropic",
-              model: "claude",
-              provider_connection: "vellum",
-            },
-          },
-        },
-        connections: [MANAGED_SENTINEL],
-      }),
-    ).toBe(true);
-  });
-
   test("a binding to the canonical vellum name is managed even when a user-owned row claims it", () => {
-    // The daemon ignores a user-owned row named "vellum" and routes through
-    // platform auth regardless, so the row's BYOK auth must not win here.
     expect(
       classify({
         llm: {
@@ -124,24 +92,6 @@ describe("route classification through the active profile", () => {
     ).toBe(true);
   });
 
-  test("profile bound to a platform-auth connection burns credits", () => {
-    expect(
-      classify({
-        llm: {
-          activeProfile: "p",
-          profiles: {
-            p: {
-              provider: "anthropic",
-              model: "claude",
-              provider_connection: "managed-anthropic",
-            },
-          },
-        },
-        connections: [PLATFORM_ANTHROPIC],
-      }),
-    ).toBe(true);
-  });
-
   test("profile bound to an api-key connection is BYOK", () => {
     expect(
       classify({
@@ -155,7 +105,7 @@ describe("route classification through the active profile", () => {
             },
           },
         },
-        connections: [BYOK_ANTHROPIC, MANAGED_SENTINEL],
+        connections: [BYOK_ANTHROPIC],
       }),
     ).toBe(false);
   });
@@ -178,28 +128,14 @@ describe("route classification through the active profile", () => {
     ).toBeNull();
   });
 
-  test("unbound profile burns credits when its provider has a platform-auth connection", () => {
-    expect(
-      classify({
-        llm: {
-          activeProfile: "p",
-          profiles: { p: { provider: "anthropic", model: "claude" } },
-        },
-        connections: [BYOK_ANTHROPIC, PLATFORM_ANTHROPIC],
-      }),
-    ).toBe(true);
-  });
-
   test("unbound profile is BYOK when its provider only has key connections", () => {
-    // The managed sentinel carries provider "vellum", so it never matches an
-    // unbound anthropic profile's provider-scoped fallback dispatch.
     expect(
       classify({
         llm: {
           activeProfile: "p",
           profiles: { p: { provider: "anthropic", model: "claude" } },
         },
-        connections: [BYOK_ANTHROPIC, MANAGED_SENTINEL],
+        connections: [BYOK_ANTHROPIC],
       }),
     ).toBe(false);
   });
@@ -293,7 +229,7 @@ describe("resolver-chain fallthrough", () => {
               provider_connection: "my-anthropic",
             },
           },
-          defaultProvider: { provider: "vellum" },
+          defaultProvider: { provider: "anthropic", connectionName: "gone" },
         },
         connections: [BYOK_ANTHROPIC],
       }),
@@ -311,14 +247,17 @@ describe("resolver-chain fallthrough", () => {
           profiles: {
             incomplete: {
               provider: "anthropic",
-              provider_connection: "my-anthropic",
+              provider_connection: "gone",
             },
           },
-          defaultProvider: { provider: "vellum" },
+          defaultProvider: {
+            provider: "anthropic",
+            connectionName: "my-anthropic",
+          },
         },
         connections: [BYOK_ANTHROPIC],
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test("a managed conversation override outranks a BYOK active profile", () => {
@@ -497,23 +436,7 @@ describe("mainAgent call-site tweak composition", () => {
     ).toBeNull();
   });
 
-  test("a foreign model tweak classifies by the implied provider's connections", () => {
-    // Unbound implied dispatch consults the implied provider's connections:
-    // a platform-auth openai connection makes the route managed, while an
-    // api-key one leaves a BYOK-looking route whose proof was voided.
-    expect(
-      classify({
-        llm: BYOK_WINNER_LLM({ mainAgent: { model: OPENAI_MODEL } }),
-        connections: [
-          BYOK_ANTHROPIC,
-          conn({
-            name: "managed-openai",
-            provider: "openai",
-            auth: { type: "platform" },
-          }),
-        ],
-      }),
-    ).toBe(true);
+  test("a foreign model tweak stays unproven even with a key for its provider", () => {
     expect(
       classify({
         llm: BYOK_WINNER_LLM({ mainAgent: { model: OPENAI_MODEL } }),
@@ -541,11 +464,10 @@ describe("mainAgent call-site tweak composition", () => {
             p: {
               provider: "anthropic",
               model: ANTHROPIC_MODEL,
-              provider_connection: "managed-anthropic",
+              provider_connection: "vellum",
             },
           },
         },
-        connections: [PLATFORM_ANTHROPIC],
       }),
     ).toBe(true);
   });
@@ -569,7 +491,6 @@ describe("stale managed default stubs", () => {
   // resolves the pure catalog body through `llm.defaultProvider`, so it must
   // classify as that route instead of falling through the chain.
   const STALE_BALANCED = {
-    source: "managed",
     status: "disabled",
     invariant: true,
   } as const;
@@ -588,11 +509,11 @@ describe("stale managed default stubs", () => {
               provider_connection: "my-anthropic",
             },
           },
-          defaultProvider: { provider: "vellum" },
+          defaultProvider: { provider: "anthropic", connectionName: "gone" },
         },
         connections: [BYOK_ANTHROPIC],
       }),
-    ).toBe(true);
+    ).toBeNull();
   });
 
   test("a stale invariant stub with no default provider is managed (catalog vellum column)", () => {
@@ -651,10 +572,14 @@ describe("stale managed default stubs", () => {
             mixed: { mix: [{ profile: "balanced", weight: 1 }] },
             balanced: STALE_BALANCED,
           },
-          defaultProvider: { provider: "vellum" },
+          defaultProvider: {
+            provider: "anthropic",
+            connectionName: "my-anthropic",
+          },
         },
+        connections: [BYOK_ANTHROPIC],
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -681,17 +606,14 @@ describe("anchor fallbacks", () => {
   });
 
   test("an unset connectionName binds through the resolved conventional connection", () => {
-    // The daemon stamps `resolveDefaultConnectionName` onto default bodies;
-    // without it the anchor would misread as unbound and a coexisting
-    // platform-auth row for the provider would classify the route managed.
-    expect(
+    const resolvedTo = (name: string) =>
       classify({
         llm: { defaultProvider: { provider: "anthropic" } },
-        connections: [BYOK_ANTHROPIC, PLATFORM_ANTHROPIC],
-        defaultProviderAvailability: "ok",
-        defaultProviderResolvedConnection: "my-anthropic",
-      }),
-    ).toBe(false);
+        connections: [BYOK_ANTHROPIC],
+        defaultProviderResolvedConnection: name,
+      });
+    expect(resolvedTo("my-anthropic")).toBe(false);
+    expect(resolvedTo("gone")).toBeNull();
   });
 
   test("defaultProvider proves BYOK only with an ok availability", () => {

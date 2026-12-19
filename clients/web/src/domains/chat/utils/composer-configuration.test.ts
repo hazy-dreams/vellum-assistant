@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   favoriteModes,
-  modeLabel,
   modeHint,
   serializeComposerWrite,
 } from "./composer-configuration";
@@ -66,14 +65,6 @@ test("saved recent-use ordering normalizes before replacing the last visible slo
   ).toEqual(ids);
 });
 
-test("custom beta labels are preserved", () => {
-  expect(
-    modeLabel({ name: "os-beta", source: "managed", label: "My experiment" }),
-  ).toBe("My experiment");
-  expect(
-    modeLabel({ name: "os-beta", source: "managed", label: "OS Beta" }),
-  ).toBe("Open Beta");
-});
 test("writes are ordered, independent between chats, and recover after rejection", async () => {
   const calls: string[] = [];
   let release!: () => void;

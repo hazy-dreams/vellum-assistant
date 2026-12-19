@@ -1,7 +1,6 @@
 import {
   getModelsForProvider,
   MODELS_BY_PROVIDER,
-  VELLUM_SERVED_PROVIDERS,
 } from "@/assistant/llm-model-catalog";
 import type {
   ConfigGetResponse,
@@ -59,8 +58,7 @@ interface CreditRouteEntry {
  * Whether an entry's turns spend managed Vellum credits, mirroring the
  * daemon's dispatch rules (`effectiveConnectionAuth` in
  * assistant/src/providers/inference/auth.ts): the `vellum` provider IS the
- * managed route, a bound connection bills by its own auth type, and an
- * unbound entry falls back to a connection of its provider. `null` when the
+ * managed route, and every connection bills its owner. `null` when the
  * question can't be settled from the loaded data (e.g. the bound connection
  * isn't in the list).
  */
@@ -83,14 +81,12 @@ function entryBurnsManagedCredits(
     if (!bound) {
       return null;
     }
-    return bound.provider === "vellum" || bound.auth.type === "platform";
+    return false;
   }
   if (!entry.provider) {
     return null;
   }
-  return connections.some(
-    (c) => c.provider === entry.provider && c.auth.type === "platform",
-  );
+  return false;
 }
 
 /** Tri-state any(): a burning member wins, else an unknown taints the set. */
@@ -122,7 +118,15 @@ function classifyEntry(
   return burns;
 }
 
-const MANAGED_ROUTABLE = new Set<string>(VELLUM_SERVED_PROVIDERS);
+const MANAGED_ROUTABLE = new Set([
+  "anthropic",
+  "openai",
+  "gemini",
+  "fireworks",
+  "together",
+  "typesafe",
+  "vellum",
+]);
 
 /** The provider whose catalog owns a model id, mirroring the daemon's lookup. */
 function catalogProviderForModel(model: string): string | undefined {

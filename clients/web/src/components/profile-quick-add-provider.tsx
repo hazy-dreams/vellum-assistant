@@ -39,7 +39,7 @@ import {
 } from "react";
 
 import { useResolvedAssistantsStore } from "@/stores/resolved-assistants-store";
-import type { ProfilePatchEntryWritable } from "@/generated/daemon/types.gen";
+import type { ProfilePatchEntry } from "@/generated/daemon/types.gen";
 import { ProfileEditorModal } from "@/domains/settings/ai/profile-editor-modal";
 import { probeSavedProfile } from "@/domains/settings/ai/use-profile-save";
 import { useLlmConfigPatch } from "@/domains/settings/ai/use-llm-config-patch";
@@ -135,7 +135,7 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
   // new name, dropping every existing profile's position. Reading the latest
   // config here keeps the append authoritative regardless of stale inputs.
   const handleSave = useCallback(
-    async (name: string, entry: ProfilePatchEntryWritable) => {
+    async (name: string, entry: ProfilePatchEntry) => {
       if (!assistantId) {
         return;
       }

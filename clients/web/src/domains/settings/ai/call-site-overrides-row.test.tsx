@@ -175,12 +175,6 @@ const SUBSCRIPTION_CONNECTION_366 = {
   auth: { type: "oauth_subscription", credential: "credential/chatgpt" },
 };
 
-const VELLUM_CONNECTION = {
-  name: "vellum",
-  provider: "vellum",
-  auth: { type: "platform" },
-};
-
 describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => {
   test("only Codex-servable models are offered when every openai connection is a subscription", () => {
     renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
@@ -260,17 +254,6 @@ describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => 
         l.includes("ChatGPT Subscription (unavailable)"),
       ),
     ).toBe(true);
-  });
-
-  test("a vellum-managed connection lifts the restriction (openai routes through the managed proxy)", () => {
-    renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
-      SUBSCRIPTION_CONNECTION_366,
-      VELLUM_CONNECTION,
-    ]);
-
-    fireEvent.click(modelTrigger());
-
-    expect(optionLabels().some((l) => l.includes("Nano"))).toBe(true);
   });
 
   test("an api-key connection restores the full catalog", () => {

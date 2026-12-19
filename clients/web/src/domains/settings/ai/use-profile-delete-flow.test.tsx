@@ -108,15 +108,12 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
   },
 }));
 
-const { configGetQueryKey } = await import(
-  "@/generated/daemon/@tanstack/react-query.gen"
-);
-const { ProfilesSection } = await import(
-  "@/domains/settings/ai/profiles-section"
-);
-const { useAssistantIdentityStore } = await import(
-  "@/stores/assistant-identity-store"
-);
+const { configGetQueryKey } =
+  await import("@/generated/daemon/@tanstack/react-query.gen");
+const { ProfilesSection } =
+  await import("@/domains/settings/ai/profiles-section");
+const { useAssistantIdentityStore } =
+  await import("@/stores/assistant-identity-store");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -233,9 +230,7 @@ function confirmButton(): HTMLButtonElement {
 }
 
 beforeEach(() => {
-  useAssistantIdentityStore
-    .getState()
-    .setIdentity("Test", "0.12.0", "asst-1");
+  useAssistantIdentityStore.getState().setIdentity("Test", "0.12.0", "asst-1");
   configPatchBodies = [];
   reassignBodies = [];
   reassignFails = false;
@@ -248,8 +243,7 @@ beforeEach(() => {
   profilesState = {
     balanced: {
       label: "Balanced",
-      source: "managed",
-      invariant: true,
+      source: "user",
       provider: "anthropic",
       model: "claude-opus-4-8",
     },
@@ -439,7 +433,7 @@ describe("profile delete flow - replacement preselection", () => {
     expect(confirmButton().disabled).toBe(false);
   });
 
-  test("the managed default stays offered alongside the user profiles", async () => {
+  test("the current default stays offered alongside the other profiles", async () => {
     schedulesByProfile["my-custom"] = [
       { name: "Morning digest", isDeferred: false },
     ];
@@ -453,33 +447,10 @@ describe("profile delete flow - replacement preselection", () => {
     ]);
   });
 
-  test("managed profiles that are not the default are offered too", async () => {
+  test("deleting the default preselects the first remaining profile", async () => {
     profilesState["quality"] = {
       label: "Quality",
-      source: "managed",
-      invariant: true,
-      provider: "anthropic",
-      model: "claude-opus-4-8",
-    };
-    schedulesByProfile["my-custom"] = [
-      { name: "Morning digest", isDeferred: false },
-    ];
-    renderSection();
-    await clickDelete("My Custom");
-    await waitForDialog();
-
-    expect(await replacementOptionLabels()).toEqual([
-      "Balanced",
-      "Other Custom",
-      "Quality",
-    ]);
-  });
-
-  test("deleting the default preselects the user's own profile over managed ones", async () => {
-    profilesState["quality"] = {
-      label: "Quality",
-      source: "managed",
-      invariant: true,
+      source: "user",
       provider: "anthropic",
       model: "claude-opus-4-8",
     };
@@ -493,7 +464,7 @@ describe("profile delete flow - replacement preselection", () => {
       "Other Custom",
       "Quality",
     ]);
-    expect(selectedReplacementLabel()).toBe("Other Custom");
+    expect(selectedReplacementLabel()).toBe("Balanced");
   });
 });
 
@@ -619,4 +590,3 @@ describe("profile delete flow - reassign then delete", () => {
     expect(document.body.textContent).toContain("Choose a Replacement Profile");
   });
 });
-

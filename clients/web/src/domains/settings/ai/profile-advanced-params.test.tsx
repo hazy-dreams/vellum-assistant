@@ -36,7 +36,6 @@ const MODEL = {
 
 interface FieldOverrides {
   visibility: ProfileParamVisibility;
-  isReadOnly?: boolean;
   maxTokens?: number | null;
   contextWindowMaxInputTokens?: number | null;
   onMaxTokensChange?: (v: number | null) => void;
@@ -56,7 +55,6 @@ function renderParams(overrides: FieldOverrides) {
   return render(
     <ProfileAdvancedParams
       visibility={overrides.visibility}
-      isReadOnly={overrides.isReadOnly ?? false}
       model="claude-opus-4"
       selectedModel={
         overrides.selectedModel === undefined ? MODEL : overrides.selectedModel
@@ -282,14 +280,6 @@ describe("ProfileAdvancedParams token-budget fields", () => {
     expect(onChange).toHaveBeenLastCalledWith(150_000);
   });
 
-  test("keeps the history budget locked for read-only profiles", () => {
-    renderParams({ visibility: contextOnly, isReadOnly: true });
-    const input = screen.getByRole("spinbutton", {
-      name: "Context Window (tokens)",
-    }) as HTMLInputElement;
-    expect(input.disabled).toBe(true);
-  });
-
   test("typing an explicit limit commits the parsed value", () => {
     // GIVEN the Context Window field with no override
     const onContextWindowChange = mock();
@@ -377,7 +367,6 @@ describe("ProfileAdvancedParams token-budget fields", () => {
     rerender(
       <ProfileAdvancedParams
         visibility={contextOnly}
-        isReadOnly={false}
         model="claude-opus-4"
         selectedModel={MODEL}
         maxTokens={null}
@@ -460,7 +449,6 @@ describe("ProfileAdvancedParams Top P control", () => {
     rerender(
       <ProfileAdvancedParams
         visibility={topPOnly}
-        isReadOnly={false}
         model="claude-opus-4"
         selectedModel={MODEL}
         maxTokens={null}
@@ -508,22 +496,6 @@ describe("ProfileAdvancedParams Top P control", () => {
 
     expect(onTopPChange).toHaveBeenCalled();
   });
-
-  test("locks the Top P toggle when read-only", () => {
-    // GIVEN read-only params with Top P visible
-    const onTopPEnabledChange = mock();
-    renderParams({
-      visibility: topPOnly,
-      isReadOnly: true,
-      onTopPEnabledChange,
-    });
-
-    // THEN the Top P toggle inherits the locked read-only state.
-    const toggle = screen.getByRole("switch", {
-      name: "Top P",
-    }) as HTMLButtonElement;
-    expect(toggle.disabled).toBe(true);
-  });
 });
 
 const effortAndSpeed: ProfileParamVisibility = {
@@ -532,41 +504,13 @@ const effortAndSpeed: ProfileParamVisibility = {
   speed: true,
 };
 
-describe("ProfileAdvancedParams read-only segment controls", () => {
-  test("disables every Effort and Speed segment when read-only", () => {
-    // GIVEN a locked (read-only) profile — e.g. an invariant managed
-    // profile — with Effort and Speed visible
+describe("ProfileAdvancedParams segment controls", () => {
+  test("Effort and Speed segments commit the clicked value", () => {
+    // GIVEN a profile with Effort and Speed visible
     const onEffortChange = mock();
     const onSpeedChange = mock();
     renderParams({
       visibility: effortAndSpeed,
-      isReadOnly: true,
-      onEffortChange,
-      onSpeedChange,
-    });
-
-    // THEN every segment in both controls is disabled, so the controls cannot
-    // even change local UI state
-    const segments = screen.getAllByRole("radio") as HTMLButtonElement[];
-    expect(segments.length).toBeGreaterThan(0);
-    for (const segment of segments) {
-      expect(segment.disabled).toBe(true);
-    }
-
-    // AND clicking a non-selected segment fires no change handler
-    fireEvent.click(screen.getByRole("radio", { name: "high" }));
-    expect(onEffortChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("radio", { name: "fast" }));
-    expect(onSpeedChange).not.toHaveBeenCalled();
-  });
-
-  test("keeps Effort and Speed segments interactive when editable", () => {
-    // GIVEN an editable profile with Effort and Speed visible
-    const onEffortChange = mock();
-    const onSpeedChange = mock();
-    renderParams({
-      visibility: effortAndSpeed,
-      isReadOnly: false,
       onEffortChange,
       onSpeedChange,
     });
