@@ -831,7 +831,9 @@ export async function handleChannelInbound({
 
   // ── New message path ──
   const emailWakeConversationId =
-    sourceChannel === "email" ? getEmailWakeConversationId() : undefined;
+    sourceMetadata?.emailProvider === "agentmail"
+      ? getEmailWakeConversationId()
+      : undefined;
   const result = recordInbound(
     sourceChannel,
     conversationExternalId,
@@ -1375,6 +1377,7 @@ export async function handleChannelInbound({
       actorUsername: body.actorUsername,
       trustCtx,
       replyCallbackUrl,
+      wakesForEmail: emailWakeConversationId !== undefined,
     });
 
     if (ingressResult.blocked) {

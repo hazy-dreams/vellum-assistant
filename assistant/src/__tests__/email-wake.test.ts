@@ -60,6 +60,7 @@ function choose(conversationId?: string): void {
 
 async function receive(
   trustClass: "guardian" | "trusted_contact" = "guardian",
+  emailProvider = "agentmail",
 ): Promise<void> {
   const response = await handleChannelInbound(
     new Request("http://localhost/channels/inbound", {
@@ -74,6 +75,7 @@ async function receive(
         actorExternalId: "sender@example.com",
         actorDisplayName: "Sender",
         sourceMetadata: {
+          emailProvider,
           trustVerdict: {
             trustClass,
             canonicalSenderId: "sender@example.com",
@@ -188,6 +190,27 @@ describe("mail with a chosen conversation", () => {
     expect(event().processingStatus).toBe("processed");
   });
 
+  test("a retry is still a wake after another conversation is chosen", async () => {
+    wakeResult = {
+      invoked: false,
+      producedToolCalls: false,
+      reason: "timeout",
+    };
+    await receive();
+
+    choose(createConversation("Another chat").id);
+    wakeResult = { invoked: true, producedToolCalls: false };
+    getDb()
+      .update(channelInboundEvents)
+      .set({ retryAfter: Date.now() - 1 })
+      .run();
+    await sweepFailedEvents(async () => {
+      throw new Error("the sweep must not run a turn");
+    });
+    expect(wakes.map((wake) => wake.conversationId)).toEqual([chosen, chosen]);
+    expect(event().processingStatus).toBe("processed");
+  });
+
   test("keeps a failed wake for a retry", async () => {
     wakeResult = {
       invoked: false,
@@ -206,6 +229,13 @@ describe("mail goes to its own thread's conversation", () => {
   test("when no conversation is chosen", async () => {
     choose();
     await receive();
+    expect(wakes).toEqual([]);
+    expect(turns).toEqual([event().conversationId]);
+    expect(turns).not.toContain(chosen);
+  });
+
+  test("when another provider received it", async () => {
+    await receive("guardian", "mailgun");
     expect(wakes).toEqual([]);
     expect(turns).toEqual([event().conversationId]);
     expect(turns).not.toContain(chosen);
