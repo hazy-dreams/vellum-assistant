@@ -625,95 +625,6 @@ export function buildSchema(): Record<string, unknown> {
           },
         },
       },
-      "/webhooks/email": {
-        post: {
-          summary: "Email inbound webhook",
-          description:
-            "Receives inbound email webhook events from the Vellum platform, verifies the HMAC signature, normalizes the message, and forwards it to the assistant runtime.",
-          operationId: "emailInboundWebhook",
-          security: [{ VellumSignature: [] }],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  description: "Vellum email webhook payload.",
-                },
-              },
-            },
-          },
-          responses: {
-            "200": {
-              description: "Webhook accepted",
-              content: {
-                "application/json": {
-                  schema: {
-                    type: "object",
-                    properties: { ok: { type: "boolean" } },
-                  },
-                },
-              },
-            },
-            "400": {
-              description: "Invalid JSON or unreadable body",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "403": {
-              description: "Signature verification failed",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "405": {
-              description: "Method not allowed",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "413": {
-              description: "Payload too large",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "409": {
-              description: "Webhook secret not configured",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "500": {
-              description: "Internal error",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "503": {
-              description: "Service temporarily unavailable",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-          },
-        },
-      },
       "/webhooks/resend": {
         post: {
           summary: "Resend inbound webhook",
@@ -4346,7 +4257,7 @@ export function buildSchema(): Record<string, unknown> {
         post: {
           summary: "Auto-verify guardian email",
           description:
-            "Called by the platform to auto-verify the guardian's email channel. For BYO providers (resend, mailgun), validates the provider API key. For platform-managed email (vellum), the route's auth is sufficient. Creates a guardian email channel binding.",
+            "Called by the platform to auto-verify the guardian's email channel. For BYO providers (resend, mailgun), validates the provider API key. Creates a guardian email channel binding.",
           operationId: "inboundRegister",
           security: [{ BearerAuth: [] }],
           requestBody: {
@@ -5003,13 +4914,6 @@ export function buildSchema(): Record<string, unknown> {
           name: "X-Twilio-Signature",
           description:
             "HMAC-SHA1 signature computed by Twilio over the request URL and form parameters.",
-        },
-        VellumSignature: {
-          type: "apiKey",
-          in: "header",
-          name: "Vellum-Signature",
-          description:
-            "HMAC-SHA256 signature computed by the Vellum platform over the raw request body using the webhook secret. Format: sha256=<hex-digest>.",
         },
         WhatsAppHubSignature: {
           type: "apiKey",

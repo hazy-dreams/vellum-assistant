@@ -67,9 +67,6 @@
   "assistantConnect": {
     "failed": "连接助手失败。"
   },
-  "assistantEmailIntroModal": {
-    "setUp": "设置邮箱"
-  },
   "assistantFeatureFlagStore": {
     "updateFailed": "无法更新“{label}”。您的更改已恢复。"
   },
@@ -475,9 +472,6 @@
     "discard": "放弃",
     "save": "保存",
     "saving": "正在保存…"
-  },
-  "featureIntroModal": {
-    "close": "关闭"
   },
   "fileViewMode": {
     "formatted": "格式化",
@@ -972,19 +966,6 @@
     "file": "文件",
     "help": "帮助",
     "view": "视图"
-  },
-  "domainVerificationChip": {
-    "checkingDomain": "正在检查域名…",
-    "domainVerified": "域名已验证",
-    "failedTitle": "域名验证失败。DNS 记录可能未正确传播。您可以尝试释放并重新注册该域名。",
-    "unknownStatus": "未知状态",
-    "unknownStatusTitle": "无法检索域名验证状态。",
-    "verificationFailed": "验证失败",
-    "verifiedTitle": "DNS 记录已验证。您的域名已准备好发送和接收电子邮件。",
-    "verifyingDomain": "正在验证域名…",
-    "verifyingTitle": "DNS 记录已配置。正在等待电子邮件提供商验证它们 - 这通常需要几分钟。",
-    "setupRequired": "需要设置域名",
-    "setupRequiredTitle": "此域名尚未在电子邮件提供商处完成配置。在完成设置前，它无法发送或接收电子邮件。"
   },
   "managedServicesBanner": {
     "body": "托管服务按量计费，并从您的 Vellum 账户余额中扣除。<link>查看定价</link>"

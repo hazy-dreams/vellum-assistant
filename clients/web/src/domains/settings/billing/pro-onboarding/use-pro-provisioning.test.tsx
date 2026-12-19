@@ -1289,7 +1289,7 @@ describe("useProProvisioning", () => {
   test("a failed on-open refetch with only stale cached targets sets targetsError", async () => {
     const client = makeClient();
     // Onboarding cached from an earlier wizard session — never fetched during
-    // this open, so routing (which gates on freshness) can't trust it.
+    // this open, so the wizard (which gates on freshness) can't trust it.
     client.setQueryData(
       organizationsBillingSubscriptionOnboardingRetrieveQueryKey(),
       makeOnboarding(),
@@ -1299,7 +1299,7 @@ describe("useProProvisioning", () => {
     onboardingFails = true;
     renderProbe(client);
 
-    // Routing can never settle on the stale payload, so the failure has to
+    // The wizard can never settle on the stale payload, so the failure has to
     // surface — otherwise the takeover stalls showing nothing.
     await waitFor(() => expect(latest!.targetsError).toBe(true), {
       timeout: 5000,
@@ -1834,7 +1834,8 @@ describe("useProProvisioning presentation signals", () => {
     operationalStatusGate = gate;
     onLayoutCommit = () => {
       const assistant = client.getQueryData(ASSISTANT_QUERY_KEY) as
-        Assistant | undefined;
+        | Assistant
+        | undefined;
       // Only the commit that first carries the target sizes: that is the
       // render whose passive effect takes the latch.
       if (assistant?.machine_size !== "large") {

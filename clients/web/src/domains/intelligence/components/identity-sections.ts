@@ -16,8 +16,6 @@ export interface IdentitySection {
   /** One playful line under the label — written in the assistant's voice. */
   description: string;
   to: string;
-  /** The section is on a plan the org is not on; the card says so with a lock. */
-  locked?: boolean;
 }
 
 type IdentitySectionKey =
@@ -27,7 +25,6 @@ type IdentitySectionKey =
   | "library"
   | "workspace"
   | "contacts"
-  | "email"
   | "channels";
 
 /** Greppable label/description keys, one entry per overview section. */
@@ -62,10 +59,6 @@ const SECTION_COPY_KEY: Record<
     label: "identitySections.contacts.label",
     description: "identitySections.contacts.description",
   },
-  email: {
-    label: "identitySections.email.label",
-    description: "identitySections.email.description",
-  },
   channels: {
     label: "identitySections.channels.label",
     description: "identitySections.channels.description",
@@ -73,7 +66,7 @@ const SECTION_COPY_KEY: Record<
 };
 
 /** Registry section's path + the overview's own translated label/description. */
-function section(key: Exclude<IdentitySectionKey, "personality" | "email">) {
+function section(key: Exclude<IdentitySectionKey, "personality">) {
   const { to } = aboutAssistantSection(key);
   const copyKey = SECTION_COPY_KEY[key];
   return {
@@ -84,39 +77,12 @@ function section(key: Exclude<IdentitySectionKey, "personality" | "email">) {
   } satisfies IdentitySection;
 }
 
-export interface BuildIdentitySectionsOptions {
-  /**
-   * Draw the Email card, after Channels. Absent where there is no inbox
-   * to open (the flag is off, or the assistant is not platform-hosted):
-   * the one section that depends on the platform, since the mail lives
-   * there. `locked` marks a plan without managed email.
-   */
-  email?: { locked: boolean };
-}
-
 /**
  * Every section shows on every platform, the phone included. The overview
  * card is the way into a section, so a rough mobile surface is a reason to
- * polish it, not to hide it: an unpolished way in beats no way in. Email
- * is the exception, and only because the inbox itself does not exist off
- * the platform.
+ * polish it, not to hide it: an unpolished way in beats no way in.
  */
-export function buildIdentitySections({
-  email,
-}: BuildIdentitySectionsOptions = {}): IdentitySection[] {
-  const emailSection: IdentitySection[] = email
-    ? [
-        {
-          key: "email",
-          label: t(SECTION_COPY_KEY.email.label, { ns: "intelligence" }),
-          description: t(SECTION_COPY_KEY.email.description, {
-            ns: "intelligence",
-          }),
-          to: routes.assistantInbox,
-          locked: email.locked,
-        },
-      ]
-    : [];
+export function buildIdentitySections(): IdentitySection[] {
   return [
     // Personality renders bare (full-bleed stage chrome), so it is not a
     // registry section. The overview links it directly.
@@ -138,6 +104,5 @@ export function buildIdentitySections({
     section("workspace"),
     section("contacts"),
     section("channels"),
-    ...emailSection,
   ];
 }

@@ -74,7 +74,6 @@ describe("VELAY_ALLOWED_PATHS", () => {
       "/webhooks/twilio/status": true,
       "/webhooks/twilio/voice-verify": true,
       "/webhooks/whatsapp": true,
-      "/webhooks/email": true,
       "/webhooks/resend": true,
       "/webhooks/mailgun": true,
       "/webhooks/oauth/callback": true,

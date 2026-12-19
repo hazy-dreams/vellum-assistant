@@ -486,24 +486,6 @@
     "dismiss": "关闭",
     "removeAria": "移除 {filename}"
   },
-  "emailReferenceChip": {
-    "noSubject": "(无主题)",
-    "captionReceived": "已接收 · 来自 {name} · {date}",
-    "captionReceivedUndated": "已接收 · 来自 {name}",
-    "captionSent": "已发送 · 发给 {name} · {date}",
-    "captionSentUndated": "已发送 · 发给 {name}",
-    "tooltip": "{subject}\n{caption}",
-    "removeAria": "移除邮件 {subject}"
-  },
-  "emailReferenceCard": {
-    "noSubject": "(无主题)",
-    "captionReceived": "已接收 · 来自 {name} · {date}",
-    "captionReceivedUndated": "已接收 · 来自 {name}",
-    "captionSent": "已发送 · 发给 {name} · {date}",
-    "captionSentUndated": "已发送 · 发给 {name}",
-    "tooltip": "{subject}\n{caption}",
-    "openAria": "在收件箱中打开邮件 {subject}"
-  },
   "chatBody": {
     "dropFiles": "拖放文件以附加"
   },
@@ -2254,10 +2236,6 @@
     "loadError": "无法加载聊天设置。请重试。",
     "saveError": "无法保存聊天设置。你的修改仍保留在此处。点击确认以重试。",
     "unsupported": "请更新此助手以使用聊天设置。"
-  },
-  "emailNavItem": {
-    "label": "邮件",
-    "unpin": "取消固定邮件"
   },
   "voiceShortcutConfirmation": {
     "title": "开始语音聊天？",

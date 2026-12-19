@@ -486,24 +486,6 @@
     "dismiss": "Descartar",
     "removeAria": "Quitar {filename}"
   },
-  "emailReferenceChip": {
-    "noSubject": "(sin asunto)",
-    "captionReceived": "Recibido · De {name} · {date}",
-    "captionReceivedUndated": "Recibido · De {name}",
-    "captionSent": "Enviado · Para {name} · {date}",
-    "captionSentUndated": "Enviado · Para {name}",
-    "tooltip": "{subject}\n{caption}",
-    "removeAria": "Quitar el correo {subject}"
-  },
-  "emailReferenceCard": {
-    "noSubject": "(sin asunto)",
-    "captionReceived": "Recibido · De {name} · {date}",
-    "captionReceivedUndated": "Recibido · De {name}",
-    "captionSent": "Enviado · Para {name} · {date}",
-    "captionSentUndated": "Enviado · Para {name}",
-    "tooltip": "{subject}\n{caption}",
-    "openAria": "Abrir el correo {subject} en la bandeja"
-  },
   "chatBody": {
     "dropFiles": "Suelta archivos para adjuntarlos"
   },
@@ -2188,10 +2170,6 @@
     "loadError": "No se pudieron cargar los ajustes de chats. Vuelve a intentarlo.",
     "saveError": "No se pudieron guardar los ajustes de chats. Tus cambios se conservan aquí. Pulsa Confirmar para volver a intentarlo.",
     "unsupported": "Actualiza este asistente para usar los ajustes de chats."
-  },
-  "emailNavItem": {
-    "label": "Correo",
-    "unpin": "Quitar Correo"
   },
   "voiceShortcutConfirmation": {
     "title": "¿Iniciar un chat de voz?",

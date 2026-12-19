@@ -67,9 +67,6 @@
   "assistantConnect": {
     "failed": "No se pudo conectar con el asistente."
   },
-  "assistantEmailIntroModal": {
-    "setUp": "Configurar el correo"
-  },
   "assistantFeatureFlagStore": {
     "updateFailed": "No se pudo actualizar \"{label}\". Se revirtió el cambio."
   },
@@ -473,9 +470,6 @@
     "discard": "Descartar",
     "save": "Guardar",
     "saving": "Guardando…"
-  },
-  "featureIntroModal": {
-    "close": "Cerrar"
   },
   "fileViewMode": {
     "formatted": "Con formato",
@@ -966,19 +960,6 @@
     "file": "Archivo",
     "help": "Ayuda",
     "view": "Ver"
-  },
-  "domainVerificationChip": {
-    "checkingDomain": "Comprobando dominio…",
-    "domainVerified": "Dominio verificado",
-    "failedTitle": "La verificación del dominio falló. Es posible que los registros DNS no se hayan propagado correctamente. Puedes intentar liberar y volver a registrar el dominio.",
-    "unknownStatus": "Estado desconocido",
-    "unknownStatusTitle": "No se pudo obtener el estado de verificación del dominio.",
-    "verificationFailed": "Verificación fallida",
-    "verifiedTitle": "Los registros DNS se han verificado. Tu dominio está listo para enviar y recibir correo.",
-    "verifyingDomain": "Verificando dominio…",
-    "verifyingTitle": "Los registros DNS se han aprovisionado. Esperando a que el proveedor de correo los verifique; esto suele tardar unos minutos.",
-    "setupRequired": "Configuración del dominio requerida",
-    "setupRequiredTitle": "Este dominio no se ha aprovisionado con el proveedor de correo. No puede enviar ni recibir correo hasta completar la configuración."
   },
   "managedServicesBanner": {
     "body": "Los servicios administrados se miden y se deducen del saldo de tu cuenta de Vellum. <link>Ver precios</link>"

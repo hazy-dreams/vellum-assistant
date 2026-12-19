@@ -14,7 +14,7 @@
  * ## Reserve, then commit
  *
  * A claim is taken in two steps, for the same reason `StringDedupCache`
- * (telegram-webhook, email-webhook, whatsapp-webhook, mailgun-webhook) takes
+ * (telegram-webhook, whatsapp-webhook, mailgun-webhook) takes
  * one in two steps: a reservation and a delivery are not the same fact.
  *
  * {@link reserveInboundEvent} claims the key on a short lease, which is enough
@@ -59,7 +59,7 @@ export interface InboundEventKey {
  * How long a committed claim blocks a redelivery of the same message.
  *
  * A day, matching the window every other webhook route in the gateway holds
- * (`StringDedupCache` in telegram-webhook, email-webhook, whatsapp-webhook,
+ * (`StringDedupCache` in telegram-webhook, whatsapp-webhook,
  * mailgun-webhook) and the Slack socket dedup. Vendor retry schedules are
  * measured in hours at the outside, so this covers the retries and little
  * else.
