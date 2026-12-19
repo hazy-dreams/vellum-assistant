@@ -132,6 +132,7 @@ function fixture(sequence: (options: Options) => AsyncGenerator<SDKMessage>) {
     toolExecutor: execute,
     model: "sonnet",
     maxTokens: 8192,
+    sessionExists: async () => true,
     preflight: async ({ executablePath, env }) => ({
       ok: true,
       executablePath,

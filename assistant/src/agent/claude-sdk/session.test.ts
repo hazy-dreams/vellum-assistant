@@ -14,24 +14,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
+import { cleanAssistantContent } from "../../daemon/assistant-attachments.js";
 import { createInlineAttachment } from "../../persistence/attachments-store.js";
 import { createConversation } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { ContentBlock, Message } from "../../providers/types.js";
-import {
-  ClaudeSdkSessionStore,
-  createSdkSessionFingerprint,
-  prepareSdkPrompt,
-} from "./session.js";
+import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
 
 const SESSION_FILENAME = ".claude-sdk-session.json";
 const PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
-const fingerprint = createSdkSessionFingerprint({
-  model: "claude-test-model",
-  tools: [{ name: "example", input_schema: { type: "object" } }],
-  systemPrompt: "Example system prompt.",
-});
+const sessionExists = async (): Promise<boolean> => true;
 
 function user(text: string): Message {
   return { role: "user", content: [{ type: "text", text }] };
@@ -69,24 +62,23 @@ afterEach(async () => {
 });
 
 describe("ClaudeSdkSessionStore", () => {
-  test("writes a dirty non-secret mapping before a query can launch", async () => {
+  test("writes a non-secret mapping before a query can launch", async () => {
     const conversationDirectory = join(directory, "conversation");
     const nested = new ClaudeSdkSessionStore(conversationDirectory);
     const messages = [
       user("Do not persist this prompt in the session mapping"),
     ];
-    const turn = await nested.begin({ messages, fingerprint });
+    const turn = await nested.begin({ messages, sessionExists });
     const serialized = await readFile(
       join(conversationDirectory, SESSION_FILENAME),
       "utf8",
     );
-    const state: unknown = JSON.parse(serialized);
-    expect(state).toMatchObject({
-      version: 2,
+    expect(JSON.parse(serialized)).toMatchObject({
+      version: 3,
       sessionId: turn.sessionId,
       runId: turn.runId,
       inFlight: true,
-      fingerprint,
+      lastSeenPosition: 0,
     });
     expect(turn.sessionId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
@@ -98,14 +90,17 @@ describe("ClaudeSdkSessionStore", () => {
   });
 
   test("resumes consecutive turns with only the appended messages after restart", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
     const completed = [user("First"), assistant("First answer")];
     expect(await store.complete(first, completed)).toBe(true);
 
     const restarted = new ClaudeSdkSessionStore(directory);
     const second = await restarted.begin({
       messages: [...completed, user("Second"), user("Also this")],
-      fingerprint,
+      sessionExists,
     });
     expect(second.resume).toBe(true);
     expect(second.sessionId).toBe(first.sessionId);
@@ -120,110 +115,450 @@ describe("ClaudeSdkSessionStore", () => {
     expect(await restarted.complete(second, secondCompleted)).toBe(true);
     const third = await store.begin({
       messages: [...secondCompleted, user("Third")],
-      fingerprint,
+      sessionExists,
     });
     expect(third.resume).toBe(true);
     expect(third.sessionId).toBe(first.sessionId);
     expect(third.messages).toEqual([user("Third")]);
   });
 
-  test.each(["decoration", "standalone", "empty"])(
-    "resumes across %s UI-only history changes without resending old content",
-    async (kind) => {
-      const first = await store.begin({
-        messages: [user("First")],
-        fingerprint,
-      });
-      const completed = [user("First"), assistant("Answer")];
-      expect(await store.complete(first, completed)).toBe(true);
-      const changed = structuredClone(completed);
-      const ui: ContentBlock = {
-        type: "ui_surface",
-        surfaceId: "card",
-        surfaceType: "progress",
-        data: { state: "complete" },
-      };
-      if (kind === "decoration") {
-        changed[1]!.content.unshift(ui);
-      } else {
-        changed.splice(1, 0, {
-          role: "assistant",
-          content: kind === "empty" ? [] : [ui],
-        });
-      }
-      const next = await store.begin({
-        messages: [...changed, user("Next")],
-        fingerprint,
-      });
-      expect(next.resume).toBe(true);
-      expect(next.sessionId).toBe(first.sessionId);
-      expect(next.messages).toEqual([user("Next")]);
-    },
-  );
-
-  test("completion tolerates same-role regrouping and UI-only decoration", async () => {
-    const first = await store.begin({
-      messages: [user("First"), user("More")],
-      fingerprint,
-    });
-    expect(
-      await store.complete(first, [
-        {
-          role: "user",
-          content: [...user("First").content, ...user("More").content],
-        },
-        assistant("Answer one"),
-        assistant("Answer two"),
-      ]),
-    ).toBe(true);
-    const next = await store.begin({
-      messages: [
-        user("First"),
-        user("More"),
-        {
-          role: "assistant",
-          content: [
-            ...assistant("Answer one").content,
-            ...assistant("Answer two").content,
-            { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-          ],
-        },
-        user("Next"),
+  const call: ContentBlock = {
+    type: "tool_use",
+    id: "call",
+    name: "send",
+    input: { text: "once" },
+  };
+  const result: ContentBlock = {
+    type: "tool_result",
+    tool_use_id: "call",
+    content: "Sent",
+  };
+  const toolTurn: Message[] = [
+    user("Send it"),
+    {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "opaque", signature: "signature" },
+        call,
       ],
-      fingerprint,
+    },
+    { role: "user", content: [result] },
+    assistant("Sent it"),
+  ];
+
+  test.each<[string, (history: Message[]) => void]>([
+    [
+      "bookkeeping on a tool call",
+      (history) => {
+        Object.assign(history[1]!.content[1]!, {
+          _startedAt: 1,
+          _riskLevel: "medium",
+          _autoApproved: true,
+        });
+      },
+    ],
+    [
+      "changed tool input",
+      (history) => {
+        Object.assign(history[1]!.content[1]!, { input: { text: "edited" } });
+      },
+    ],
+    [
+      "edited earlier text",
+      (history) => {
+        history[0] = user("Send it, edited");
+      },
+    ],
+    [
+      "removed reasoning",
+      (history) => {
+        history[1]!.content.shift();
+      },
+    ],
+    [
+      "UI decoration",
+      (history) => {
+        history[3]!.content.unshift({
+          type: "ui_surface",
+          surfaceId: "card",
+          surfaceType: "card",
+        });
+        history.splice(1, 0, { role: "assistant", content: [] });
+      },
+    ],
+    [
+      "regrouped messages",
+      (history) => {
+        history.splice(
+          2,
+          2,
+          {
+            role: "user",
+            content: [result],
+          },
+          {
+            role: "assistant",
+            content: [...assistant("Sent it").content],
+          },
+        );
+      },
+    ],
+  ])("keeps resuming when Vellum's copy changes: %s", async (_name, change) => {
+    const first = await store.begin({
+      messages: [toolTurn[0]!],
+      sessionExists,
+    });
+    expect(await store.complete(first, toolTurn)).toBe(true);
+    const history = structuredClone(toolTurn);
+    change(history);
+    const next = await store.begin({
+      messages: [...history, user("Next")],
+      sessionExists,
     });
     expect(next.resume).toBe(true);
+    expect(next.sessionId).toBe(first.sessionId);
+    expect(next.messages).toEqual([user("Next")]);
+    expect(next.currentTurnStart).toBe(0);
+  });
+
+  test("sends turns another model answered as context before the new request", async () => {
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
+    const completed = [user("First"), assistant("Claude answer")];
+    await store.complete(first, completed);
+    const elsewhere = [user("Asked elsewhere"), assistant("Other answer")];
+    const next = await store.begin({
+      messages: [...completed, ...elsewhere, user("Back with Claude")],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.messages).toEqual([...elsewhere, user("Back with Claude")]);
+    expect(next.currentTurnStart).toBe(2);
+    const text = promptText(
+      await prepareSdkPrompt(
+        next.messages,
+        next.sessionId,
+        next.currentTurnStart,
+      ),
+    );
+    expect(text).toContain('{"role":"user","text":"Asked elsewhere"}');
+    expect(text).not.toContain("Claude answer");
+    expect(text.slice(text.indexOf("Current request:"))).toBe(
+      "Current request:\nBack with Claude",
+    );
+  });
+
+  describe("when the last block Claude saw is gone from history", () => {
+    const summary = assistant(
+      "<context_summary>\nFirst, answered.\n</context_summary>",
+    );
+
+    test("starts a fresh session from history another model compacted", async () => {
+      const first = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(first, [user("First"), assistant("Answer")]);
+      const history = [
+        summary,
+        user("Asked elsewhere"),
+        assistant("Other answer"),
+        user("Back with Claude"),
+      ];
+      const next = await store.begin({ messages: history, sessionExists });
+      expect(next.resume).toBe(false);
+      expect(next.sessionId).not.toBe(first.sessionId);
+      expect(next.messages).toEqual(history);
+      expect(next.currentTurnStart).toBe(3);
+      const text = promptText(
+        await prepareSdkPrompt(
+          next.messages,
+          next.sessionId,
+          next.currentTurnStart,
+        ),
+      );
+      expect(text).toContain("First, answered.");
+      expect(text).toContain('{"role":"user","text":"Asked elsewhere"}');
+      expect(text.slice(text.indexOf("Current request:"))).toBe(
+        "Current request:\nBack with Claude",
+      );
+
+      const completed = [...history, assistant("Claude again")];
+      expect(await store.complete(next, completed)).toBe(true);
+      const after = await store.begin({
+        messages: [...completed, user("Continue")],
+        sessionExists,
+      });
+      expect(after.resume).toBe(true);
+      expect(after.sessionId).toBe(next.sessionId);
+      expect(after.messages).toEqual([user("Continue")]);
+    });
+
+    test("starts a fresh session after an interrupted run", async () => {
+      const interrupted = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      const history = [summary, assistant("Partial"), user("Next")];
+      const next = await store.begin({ messages: history, sessionExists });
+      expect(next.resume).toBe(false);
+      expect(next.sessionId).not.toBe(interrupted.sessionId);
+      expect(next.messages).toEqual(history);
+      expect(next.currentTurnStart).toBe(2);
+    });
+
+    test("does not resubmit a request another model already answered", async () => {
+      const first = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(first, [user("First"), assistant("Answer")]);
+      await expect(
+        store.begin({
+          messages: [
+            summary,
+            user("Asked elsewhere"),
+            assistant("Other answer"),
+          ],
+          sessionExists,
+        }),
+      ).rejects.toThrow("cannot be replayed automatically");
+    });
+  });
+
+  test("resumes after Vellum strips an attachment tag from Claude's reply", async () => {
+    const reply = assistant(
+      'Here you go.\n\n<vellum-attachment source="sandbox" path="scratch/voice.mp3" />',
+    );
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
+    await store.complete(first, [user("First"), reply]);
+    const { cleanedContent } = cleanAssistantContent(reply.content);
+    expect(cleanedContent).toEqual([{ type: "text", text: "Here you go." }]);
+    const next = await store.begin({
+      messages: [user("First"), assistant("Here you go."), user("Next")],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.sessionId).toBe(first.sessionId);
     expect(next.messages).toEqual([user("Next")]);
   });
 
-  test.each(["clean", "dirty", "fingerprint"])(
-    "splits a same-role message crossing the old/new frontier (%s)",
+  test("resumes the session Claude compacted from the compacted history", async () => {
+    const history = [user("First"), assistant("Answer"), user("Second")];
+    const turn = await store.begin({ messages: history, sessionExists });
+    const compacted = [
+      assistant("<context_summary>\nFirst, answered.\n</context_summary>"),
+      assistant("Answer"),
+      user("Second"),
+      assistant("Second answer"),
+    ];
+    expect(await store.complete(turn, compacted)).toBe(true);
+    const next = await store.begin({
+      messages: [...compacted, user("Third")],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.sessionId).toBe(turn.sessionId);
+    expect(next.messages).toEqual([user("Third")]);
+  });
+
+  test("after an interrupted run, resumes with only the new user turn", async () => {
+    const interrupted = await store.begin({
+      messages: [user("Long task")],
+      sessionExists,
+    });
+    const next = await store.begin({
+      messages: [
+        user("Long task"),
+        { role: "assistant", content: [call] },
+        { role: "user", content: [result] },
+        assistant("Partial"),
+        user("Long task"),
+      ],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.sessionId).toBe(interrupted.sessionId);
+    expect(next.messages).toEqual([user("Long task")]);
+  });
+
+  test.each<[string, ContentBlock]>([
+    [
+      "inline image",
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: PNG_B64 },
+      },
+    ],
+    [
+      "uploaded file",
+      {
+        type: "file",
+        source: { type: "base64", media_type: "text/plain", data: "aGk=" },
+        _attachmentId: "upload",
+      },
+    ],
+  ])(
+    "does not replay an interrupted request ending in an %s",
+    async (_name, media) => {
+      const withText: Message = {
+        role: "user",
+        content: [...user("Look at this").content, media],
+      };
+      const mediaOnly: Message = { role: "user", content: [media] };
+      for (const request of [withText, mediaOnly]) {
+        const fresh = new ClaudeSdkSessionStore(
+          join(directory, _name, String(request.content.length)),
+        );
+        await fresh.begin({ messages: [request], sessionExists });
+        await expect(
+          fresh.begin({ messages: [request], sessionExists }),
+        ).rejects.toThrow("cannot be replayed automatically");
+      }
+    },
+  );
+
+  test("an upload stored as a reference is the block Claude already saw", async () => {
+    const live: Message = {
+      role: "user",
+      content: [
+        {
+          type: "image",
+          source: { type: "base64", media_type: "image/png", data: PNG_B64 },
+          _attachmentId: "upload",
+        },
+      ],
+    };
+    const stored: Message = {
+      role: "user",
+      content: [
+        {
+          type: "image",
+          source: {
+            type: "workspace_ref",
+            media_type: "image/png",
+            attachmentId: "upload",
+            sizeBytes: 68,
+          },
+        },
+      ],
+    };
+    await store.begin({ messages: [live], sessionExists });
+    await expect(
+      store.begin({ messages: [stored], sessionExists }),
+    ).rejects.toThrow("cannot be replayed automatically");
+  });
+
+  test("a repeated request after an interruption is new, not the interrupted one", async () => {
+    await store.begin({ messages: [user("yes")], sessionExists });
+    const next = await store.begin({
+      messages: [user("yes"), user("yes")],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.messages).toEqual([user("yes")]);
+  });
+
+  test("does not automatically resubmit an interrupted prompt", async () => {
+    const messages = [user("Perform a side effect")];
+    await store.begin({ messages, sessionExists });
+    const restarted = new ClaudeSdkSessionStore(directory);
+    await expect(restarted.begin({ messages, sessionExists })).rejects.toThrow(
+      "cannot be replayed automatically",
+    );
+    await expect(
+      restarted.begin({
+        messages: [
+          ...messages,
+          { role: "assistant", content: [call] },
+          { role: "user", content: [result] },
+        ],
+        sessionExists,
+      }),
+    ).rejects.toThrow("cannot be replayed automatically");
+  });
+
+  test.each(["clean", "dirty"])(
+    "blank text and UI cannot turn a historical request into a live one (%s)",
+    async (mode) => {
+      const first = await store.begin({
+        messages: [user("Do it once")],
+        sessionExists,
+      });
+      if (mode === "clean") {
+        await store.complete(first, [user("Do it once"), assistant("Done")]);
+      }
+      await expect(
+        store.begin({
+          messages: [
+            user("Do it once"),
+            ...(mode === "clean" ? [assistant("Done")] : []),
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "" },
+                { type: "text", text: "   " },
+                { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
+              ],
+            },
+          ],
+          sessionExists,
+        }),
+      ).rejects.toThrow("cannot be replayed automatically");
+    },
+  );
+
+  test("excludes an old tool-only tail merged with the new request", async () => {
+    const completed: Message[] = [
+      user("Send"),
+      { role: "assistant", content: [call] },
+      { role: "user", content: [result] },
+    ];
+    const first = await store.begin({
+      messages: [user("Send")],
+      sessionExists,
+    });
+    expect(await store.complete(first, completed)).toBe(true);
+    const next = await store.begin({
+      messages: [
+        ...completed.slice(0, 2),
+        { role: "user", content: [result, ...user("Explain").content] },
+      ],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.messages).toEqual([user("Explain")]);
+  });
+
+  test.each(["clean", "dirty", "missing"])(
+    "splits a message crossing the last-seen block (%s)",
     async (mode) => {
       const first = await store.begin({
         messages: [user("Old request")],
-        fingerprint,
+        sessionExists,
       });
-      if (mode !== "dirty") {
+      if (mode === "clean") {
         expect(await store.complete(first, [user("Old request")])).toBe(true);
       }
-      const messages: Message[] = [
-        {
-          role: "user",
-          content: [
-            ...user("Old request").content,
-            { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-            ...user("New request").content,
-          ],
-        },
-      ];
       const next = await store.begin({
-        messages,
-        fingerprint:
-          mode === "fingerprint"
-            ? createSdkSessionFingerprint({ model: "changed" })
-            : fingerprint,
+        messages: [
+          {
+            role: "user",
+            content: [
+              ...user("Old request").content,
+              { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
+              ...user("New request").content,
+            ],
+          },
+        ],
+        sessionExists: async () => mode !== "missing",
       });
-      expect(next.resume).toBe(mode === "clean");
+      expect(next.resume).toBe(mode !== "missing");
       const text = promptText(
         await prepareSdkPrompt(
           next.messages,
@@ -234,634 +569,57 @@ describe("ClaudeSdkSessionStore", () => {
       expect(text.slice(text.indexOf("Current request:"))).toBe(
         "Current request:\nNew request",
       );
-      if (mode === "clean") {
-        expect(next.messages).toEqual([user("New request")]);
-      } else {
+      if (mode === "missing") {
         expect(text).toContain('{"role":"user","text":"Old request"}');
         expect(next.sessionId).not.toBe(first.sessionId);
+      } else {
+        expect(text).not.toContain("Old request");
       }
     },
   );
 
-  test("excludes an old tool-only tail merged with the new request", async () => {
-    const call: ContentBlock = {
-      type: "tool_use",
-      id: "sent",
-      name: "send",
-      input: { text: "once" },
-    };
-    const result: ContentBlock = {
-      type: "tool_result",
-      tool_use_id: "sent",
-      content: "Already sent",
-    };
-    const completed: Message[] = [
-      user("Send"),
-      { role: "assistant", content: [call] },
-      { role: "user", content: [result] },
-    ];
-    const first = await store.begin({ messages: [user("Send")], fingerprint });
-    expect(await store.complete(first, completed)).toBe(true);
-    const next = await store.begin({
-      messages: [
-        ...completed.slice(0, 2),
-        { role: "user", content: [result, ...user("Explain").content] },
-      ],
-      fingerprint,
-    });
-    expect(next.resume).toBe(true);
-    expect(next.messages).toEqual([user("Explain")]);
-    expect(
-      JSON.stringify(await prepareSdkPrompt(next.messages, next.sessionId, 0)),
-    ).not.toContain("Already sent");
-  });
-
-  test.each(["clean", "dirty"])(
-    "does not fabricate a request from UI-only regrouping (%s)",
-    async (mode) => {
-      const first = await store.begin({
-        messages: [user("Historical request")],
-        fingerprint,
-      });
-      if (mode === "clean") {
-        await store.complete(first, [
-          user("Historical request"),
-          assistant("Answer"),
-        ]);
-      }
-      const messages: Message[] = [
-        user("Historical request"),
-        ...(mode === "clean" ? [assistant("Answer")] : []),
-        {
-          role: "user",
-          content: [
-            { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-          ],
-        },
-      ];
-      await expect(store.begin({ messages, fingerprint })).rejects.toThrow(
-        "cannot be replayed automatically",
-      );
-    },
-  );
-
-  test.each(["thinking", "redacted_thinking"] as const)(
-    "keeps opaque %s as a native-history edit guard",
-    async (kind) => {
-      const hidden: ContentBlock =
-        kind === "thinking"
-          ? { type: "thinking", thinking: "opaque", signature: "signature" }
-          : { type: "redacted_thinking", data: "opaque" };
-      const completed: Message[] = [
-        user("First"),
-        {
-          role: "assistant",
-          content: [hidden, ...assistant("Answer").content],
-        },
-      ];
-      const first = await store.begin({
-        messages: [user("First")],
-        fingerprint,
-      });
-      expect(await store.complete(first, completed)).toBe(true);
-      const changed = structuredClone(completed);
-      changed[1]!.content.shift();
-      const next = await store.begin({
-        messages: [...changed, user("Next")],
-        fingerprint,
-      });
-      expect(next.resume).toBe(false);
-    },
-  );
-
-  test.each([
-    ["text", user("Changed")],
-    ["role", assistant("Original")],
-    [
-      "empty text",
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "Original" },
-          { type: "text", text: " " },
-        ],
-      },
-    ],
-    [
-      "tool args",
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool_use",
-            id: "tool",
-            name: "send",
-            input: { text: "changed" },
-          },
-        ],
-      },
-    ],
-    [
-      "tool result",
-      {
-        role: "user",
-        content: [
-          { type: "tool_result", tool_use_id: "tool", content: "changed" },
-        ],
-      },
-    ],
-    [
-      "tool order",
-      {
-        role: "assistant",
-        content: [
-          { type: "text", text: "Answer" },
-          {
-            type: "tool_use",
-            id: "tool",
-            name: "send",
-            input: { text: "original" },
-          },
-        ],
-      },
-    ],
-    [
-      "media bytes",
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: "image/png",
-              data: "changed",
-            },
-          },
-        ],
-      },
-    ],
-    [
-      "media reference",
-      {
-        role: "user",
-        content: [
-          {
-            type: "file",
-            source: {
-              type: "workspace_ref",
-              media_type: "text/plain",
-              attachmentId: "other",
-              sizeBytes: 3,
-            },
-          },
-        ],
-      },
-    ],
-    [
-      "nested result media",
-      {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "tool",
-            content: "original",
-            contentBlocks: [
-              {
-                type: "image",
-                source: {
-                  type: "base64",
-                  media_type: "image/png",
-                  data: "changed",
-                },
-              },
-            ],
-          },
-        ],
-      },
-    ],
-    [
-      "thinking signature",
-      {
-        role: "assistant",
-        content: [
-          { type: "thinking", thinking: "opaque", signature: "changed" },
-        ],
-      },
-    ],
-  ] satisfies [string, Message][])(
-    "rebuilds after meaningful %s edits",
-    async (kind, edited) => {
-      const original: Record<string, Message> = {
-        text: user("Original"),
-        role: user("Original"),
-        "empty text": {
-          role: "user",
-          content: [...user("Original").content, { type: "text", text: "" }],
-        },
-        "tool args": {
-          role: "assistant",
-          content: [
-            {
-              type: "tool_use",
-              id: "tool",
-              name: "send",
-              input: { text: "original" },
-            },
-          ],
-        },
-        "tool result": {
-          role: "user",
-          content: [
-            { type: "tool_result", tool_use_id: "tool", content: "original" },
-          ],
-        },
-        "tool order": {
-          role: "assistant",
-          content: [
-            {
-              type: "tool_use",
-              id: "tool",
-              name: "send",
-              input: { text: "original" },
-            },
-            { type: "text", text: "Answer" },
-          ],
-        },
-        "media bytes": {
-          role: "user",
-          content: [
-            {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: "image/png",
-                data: "original",
-              },
-            },
-          ],
-        },
-        "media reference": {
-          role: "user",
-          content: [
-            {
-              type: "file",
-              source: {
-                type: "workspace_ref",
-                media_type: "text/plain",
-                attachmentId: "original",
-                sizeBytes: 3,
-              },
-            },
-          ],
-        },
-        "nested result media": {
-          role: "user",
-          content: [
-            {
-              type: "tool_result",
-              tool_use_id: "tool",
-              content: "original",
-              contentBlocks: [
-                {
-                  type: "image",
-                  source: {
-                    type: "base64",
-                    media_type: "image/png",
-                    data: "original",
-                  },
-                },
-              ],
-            },
-          ],
-        },
-        "thinking signature": {
-          role: "assistant",
-          content: [
-            { type: "thinking", thinking: "opaque", signature: "original" },
-          ],
-        },
-      };
-      const first = await store.begin({
-        messages: [user("First")],
-        fingerprint,
-      });
-      expect(
-        await store.complete(first, [user("First"), original[kind]!]),
-      ).toBe(true);
-      const next = await store.begin({
-        messages: [user("First"), edited, user("Next")],
-        fingerprint,
-      });
-      expect(next.resume).toBe(false);
-      expect(next.sessionId).not.toBe(first.sessionId);
-      expect(next.currentTurnStart).toBe(2);
-    },
-  );
-
-  test("nested UI decoration does not change a tool result identity", async () => {
-    const result: ContentBlock = {
-      type: "tool_result",
-      tool_use_id: "tool",
-      content: "Done",
-      contentBlocks: [{ type: "text", text: "Detail" }],
-    };
-    const completed: Message[] = [
-      user("First"),
-      { role: "user", content: [result] },
-    ];
-    const first = await store.begin({ messages: [user("First")], fingerprint });
-    expect(await store.complete(first, completed)).toBe(true);
-    if (result.type === "tool_result") {
-      result.contentBlocks!.push({
-        type: "ui_surface",
-        surfaceId: "card",
-        surfaceType: "card",
-      });
-    }
-    const next = await store.begin({
-      messages: [...completed, user("Next")],
-      fingerprint,
-    });
-    expect(next.resume).toBe(true);
-    expect(next.messages).toEqual([user("Next")]);
-  });
-
-  test("UI-only nested tool result content is equivalent to absent rich content", async () => {
-    const result: ContentBlock = {
-      type: "tool_result",
-      tool_use_id: "tool",
-      content: "Done",
-    };
-    const first = await store.begin({ messages: [user("First")], fingerprint });
-    expect(
-      await store.complete(first, [
-        user("First"),
-        { role: "user", content: [result] },
-      ]),
-    ).toBe(true);
-    const next = await store.begin({
-      messages: [
-        user("First"),
-        {
-          role: "user",
-          content: [
-            {
-              ...result,
-              contentBlocks: [
-                { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-              ],
-            },
-          ],
-        },
-        user("Next"),
-      ],
-      fingerprint,
-    });
-    expect(next.resume).toBe(true);
-    expect(next.messages).toEqual([user("Next")]);
-  });
-
-  test("preserves exact adjacent text blocks and does not infer a split inside text", async () => {
-    const first = await store.begin({ messages: [user("Old")], fingerprint });
-    await store.complete(first, [user("Old")]);
-    const next = await store.begin({ messages: [user("OldNew")], fingerprint });
-    expect(next.resume).toBe(false);
-    expect(next.messages).toEqual([user("OldNew")]);
-  });
-
-  test("serialized begin and completion cannot let stale normalized history clean a new run", async () => {
-    const first = await store.begin({ messages: [user("Old")], fingerprint });
-    const other = new ClaudeSdkSessionStore(directory);
-    const second = await other.begin({
-      messages: [
-        {
-          role: "user",
-          content: [...user("Old").content, ...user("New").content],
-        },
-      ],
-      fingerprint,
-    });
-    expect(await store.complete(first, [user("Old"), assistant("Late")])).toBe(
-      false,
-    );
-    const state = JSON.parse(
-      await readFile(join(directory, SESSION_FILENAME), "utf8"),
-    );
-    expect(state).toMatchObject({ runId: second.runId, inFlight: true });
-    expect(
-      await other.complete(second, [
-        user("Old"),
-        user("New"),
-        assistant("Answer"),
-      ]),
-    ).toBe(true);
-  });
-
-  test("unchanged opaque reasoning survives regrouping without entering the next prompt", async () => {
-    const thinking: ContentBlock = {
-      type: "thinking",
-      thinking: "opaque reasoning",
-      signature: "signature",
-    };
-    const first = await store.begin({ messages: [user("First")], fingerprint });
-    const completed: Message[] = [
-      user("First"),
-      { role: "assistant", content: [thinking] },
-      assistant("Answer"),
-    ];
-    expect(await store.complete(first, completed)).toBe(true);
-    const next = await store.begin({
-      messages: [
-        user("First"),
-        {
-          role: "assistant",
-          content: [thinking, ...assistant("Answer").content],
-        },
-        user("Next"),
-      ],
-      fingerprint,
-    });
-    expect(next.resume).toBe(true);
-    expect(next.messages).toEqual([user("Next")]);
-    expect(
-      JSON.stringify(await prepareSdkPrompt(next.messages, next.sessionId, 0)),
-    ).not.toContain("opaque reasoning");
-  });
-
-  test("blank appended text and UI cannot turn a historical request into a live request", async () => {
+  test("starts a fresh session with the full history when Claude no longer has it", async () => {
     const first = await store.begin({
-      messages: [user("Do it once")],
-      fingerprint,
+      messages: [user("First")],
+      sessionExists,
     });
-    await store.complete(first, [user("Do it once")]);
-    await expect(
-      store.begin({
-        messages: [
-          {
-            role: "user",
-            content: [
-              ...user("Do it once").content,
-              { type: "text", text: "" },
-              { type: "text", text: "   " },
-              { type: "ui_surface", surfaceId: "card", surfaceType: "card" },
-            ],
-          },
-        ],
-        fingerprint,
-      }),
-    ).rejects.toThrow("cannot be replayed automatically");
-  });
-
-  test("reordered complete history blocks force fresh reconstruction", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
-    await store.complete(first, [
-      user("First"),
-      assistant("One"),
-      assistant("Two"),
-    ]);
-    const next = await store.begin({
-      messages: [
-        user("First"),
-        assistant("Two"),
-        assistant("One"),
-        user("Next"),
-      ],
-      fingerprint,
-    });
-    expect(next.resume).toBe(false);
-    expect(next.currentTurnStart).toBe(3);
-  });
-
-  test("starts fresh on model, tool, or system configuration changes", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
     const completed = [user("First"), assistant("Answer")];
     await store.complete(first, completed);
-    const messages = [...completed, user("New request")];
+    const checked: string[] = [];
     const next = await store.begin({
-      messages,
-      fingerprint: createSdkSessionFingerprint({ model: "changed" }),
+      messages: [...completed, user("Next")],
+      sessionExists: async (sessionId) => {
+        checked.push(sessionId);
+        return false;
+      },
     });
+    expect(checked).toEqual([first.sessionId]);
     expect(next.resume).toBe(false);
     expect(next.sessionId).not.toBe(first.sessionId);
-    expect(next.messages).toEqual(messages);
-    expect(next.currentTurnStart).toBe(completed.length);
-  });
-
-  test("resumes the session Claude compacted from the compacted history", async () => {
-    const history = [user("First"), assistant("Answer"), user("Second")];
-    const turn = await store.begin({ messages: history, fingerprint });
-    const compacted = [
-      assistant("<context_summary>\nFirst, answered.\n</context_summary>"),
-      assistant("Answer"),
-      user("Second"),
-      assistant("Second answer"),
-    ];
-    // Without the flag the compacted history reads as a history edit.
-    expect(await store.complete(turn, compacted)).toBe(false);
-    expect(await store.complete(turn, compacted, { compacted: true })).toBe(
-      true,
-    );
-
-    const next = await store.begin({
-      messages: [...compacted, user("Third")],
-      fingerprint,
-    });
-    expect(next.resume).toBe(true);
-    expect(next.sessionId).toBe(turn.sessionId);
-    expect(next.messages).toEqual([user("Third")]);
-  });
-
-  test("starts fresh after a history edit or truncation", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
-    await store.complete(first, [user("First"), assistant("Answer")]);
-    const edited = await store.begin({
-      messages: [user("Edited"), assistant("Answer"), user("Next")],
-      fingerprint,
-    });
-    expect(edited.resume).toBe(false);
-    expect(edited.sessionId).not.toBe(first.sessionId);
-    expect(edited.currentTurnStart).toBe(2);
-    await store.complete(edited, [
-      ...edited.messages,
-      assistant("Next answer"),
-    ]);
-    const shortened = await store.begin({
-      messages: [user("Shortened history request")],
-      fingerprint,
-    });
-    expect(shortened.resume).toBe(false);
-    expect(shortened.sessionId).not.toBe(edited.sessionId);
-  });
-
-  test("does not automatically resubmit an interrupted prompt", async () => {
-    const messages = [user("Perform a side effect")];
-    await store.begin({ messages, fingerprint });
-    const restarted = new ClaudeSdkSessionStore(directory);
-    await expect(restarted.begin({ messages, fingerprint })).rejects.toThrow(
-      "cannot be replayed automatically",
-    );
-    await expect(
-      restarted.begin({
-        messages: [
-          ...messages,
-          assistant("Partial response"),
-          {
-            role: "user",
-            content: [
-              {
-                type: "tool_result",
-                tool_use_id: "old-tool",
-                content: "Side effect already happened",
-              },
-            ],
-          },
-        ],
-        fingerprint,
-      }),
-    ).rejects.toThrow("cannot be replayed automatically");
-  });
-
-  test("keeps a dirty prior prompt inert when a new user message immediately follows", async () => {
-    const first = await store.begin({
-      messages: [user("Send the message")],
-      fingerprint,
-    });
-    const next = await store.begin({
-      messages: [user("Send the message"), user("Check what already happened")],
-      fingerprint,
-    });
-    expect(next.resume).toBe(false);
-    expect(next.sessionId).not.toBe(first.sessionId);
-    expect(next.currentTurnStart).toBe(1);
-    const prompt = await prepareSdkPrompt(
-      next.messages,
-      next.sessionId,
-      next.currentTurnStart,
-    );
-    const text = promptText(prompt);
-    expect(text).toContain('{"role":"user","text":"Send the message"}');
-    expect(text).toContain("Current request:\nCheck what already happened");
-    expect(text.indexOf("Send the message")).toBeLessThan(
-      text.indexOf("End of past conversation context."),
-    );
+    expect(next.messages).toEqual([...completed, user("Next")]);
+    expect(next.currentTurnStart).toBe(2);
   });
 
   test("does not submit a completed history with no appended request", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
     const completed = [user("First"), assistant("Answer")];
     await store.complete(first, completed);
     await expect(
-      store.begin({ messages: completed, fingerprint }),
+      store.begin({ messages: completed, sessionExists }),
     ).rejects.toThrow("cannot be replayed automatically");
   });
 
   test("rejects stale completion without cleaning a newer run", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
     const second = await store.begin({
       messages: [user("First"), user("Second")],
-      fingerprint,
+      sessionExists,
     });
     expect(
       await store.complete(first, [user("First"), assistant("Late answer")]),
@@ -875,34 +633,23 @@ describe("ClaudeSdkSessionStore", () => {
     ).toBe(true);
   });
 
-  test("keeps the dirty marker if completed canonical input was changed", async () => {
-    const turn = await store.begin({
-      messages: [user("Original")],
-      fingerprint,
-    });
-    expect(
-      await store.complete(turn, [user("Changed"), assistant("Answer")]),
-    ).toBe(false);
-    const state: unknown = JSON.parse(
-      await readFile(join(directory, SESSION_FILENAME), "utf8"),
-    );
-    expect(state).toMatchObject({ inFlight: true });
-  });
-
   test("serializes concurrent starts for the same conversation", async () => {
     const other = new ClaudeSdkSessionStore(directory);
     const results = await Promise.allSettled([
-      store.begin({ messages: [user("Only once")], fingerprint }),
-      other.begin({ messages: [user("Only once")], fingerprint }),
+      store.begin({ messages: [user("Only once")], sessionExists }),
+      other.begin({ messages: [user("Only once")], sessionExists }),
     ]);
-    expect(results.map((result) => result.status)).toEqual([
+    expect(results.map((entry) => entry.status)).toEqual([
       "fulfilled",
       "rejected",
     ]);
   });
 
   test("forked or copied conversation state cannot resume the source session", async () => {
-    const first = await store.begin({ messages: [user("First")], fingerprint });
+    const first = await store.begin({
+      messages: [user("First")],
+      sessionExists,
+    });
     const completed = [user("First"), assistant("Answer")];
     await store.complete(first, completed);
     const forkDirectory = join(directory, "fork");
@@ -913,20 +660,33 @@ describe("ClaudeSdkSessionStore", () => {
     );
     const fork = await new ClaudeSdkSessionStore(forkDirectory).begin({
       messages: [...completed, user("Fork question")],
-      fingerprint,
+      sessionExists,
     });
     expect(fork.resume).toBe(false);
     expect(fork.sessionId).not.toBe(first.sessionId);
     expect(fork.messages).toEqual([...completed, user("Fork question")]);
   });
 
-  test.each(["{corrupt", "null", '{"version":999}'])(
-    "rejects corrupt or unsupported stored data: %s",
+  test.each([
+    "{corrupt",
+    "null",
+    '{"version":999}',
+    JSON.stringify({
+      version: 2,
+      conversationKey: "a".repeat(64),
+      sessionId: "00000000-0000-4000-8000-000000000000",
+      fingerprint: "b".repeat(64),
+      blockHashes: [],
+      inFlight: false,
+      runId: "00000000-0000-4000-8000-000000000001",
+    }),
+  ])(
+    "starts fresh from unreadable or older stored data: %s",
     async (stored) => {
       await writeFile(join(directory, SESSION_FILENAME), stored);
       const turn = await store.begin({
         messages: [user("Hello")],
-        fingerprint,
+        sessionExists,
       });
       expect(turn.resume).toBe(false);
       expect(turn.messages).toEqual([user("Hello")]);
@@ -935,18 +695,9 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("snapshots its input before callers can mutate their canonical history", async () => {
     const messages = [user("Original")];
-    const turn = await store.begin({ messages, fingerprint });
+    const turn = await store.begin({ messages, sessionExists });
     messages[0]!.content = [{ type: "text", text: "Mutated" }];
     expect(turn.messages).toEqual([user("Original")]);
-  });
-
-  test("configuration fingerprints are key-order stable and content-sensitive", () => {
-    expect(
-      createSdkSessionFingerprint({ model: "a", tools: { b: 2, a: 1 } }),
-    ).toBe(createSdkSessionFingerprint({ tools: { a: 1, b: 2 }, model: "a" }));
-    expect(createSdkSessionFingerprint({ model: "a" })).not.toBe(
-      createSdkSessionFingerprint({ model: "b" }),
-    );
   });
 });
 

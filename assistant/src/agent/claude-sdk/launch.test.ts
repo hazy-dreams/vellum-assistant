@@ -8,6 +8,7 @@ describe("claudeSdkIsolationOptions", () => {
     expect(settings).toEqual({
       disableAllHooks: true,
       autoMemoryEnabled: false,
+      cleanupPeriodDays: 36_500,
     });
   });
 
