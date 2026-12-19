@@ -17,12 +17,13 @@ import {
   reserveInboundEvent,
 } from "../../db/inbound-dedup-store.js";
 import { runEmailInboundPipeline } from "../inbound-pipeline.js";
-import type { AgentMailClient } from "./client.js";
+import { AgentMailApiError, type AgentMailClient } from "./client.js";
 import { isDeliverable, toEmailPayload } from "./normalize.js";
 
 /**
  * `retry` means the message never reached a decision and must be seen again.
- * Everything else is final, including mail left in the inbox.
+ * Everything else is final, including mail left in the inbox. A rate limit is
+ * thrown instead, so the read stops rather than asking for the next message.
  */
 export type InboundOutcome = "handled" | "retry";
 
@@ -103,12 +104,16 @@ export function createAgentMailIngress(
       try {
         outcome = await deliver(messageId);
       } catch (err) {
+        if (err instanceof AgentMailApiError && err.isRateLimit) {
+          throw err;
+        }
         log.error({ err, messageId }, "AgentMail message failed; will retry");
-      }
-      if (outcome === "retry") {
-        releaseInboundEvent(key);
-      } else {
-        commitInboundEvent(key);
+      } finally {
+        if (outcome === "retry") {
+          releaseInboundEvent(key);
+        } else {
+          commitInboundEvent(key);
+        }
       }
       return outcome;
     });

@@ -76,7 +76,6 @@ export class AgentMailChannel {
     this.poller = new AgentMailPoller({
       client,
       store: state,
-      log,
       onMessage: ingress,
       isStopped,
     });
@@ -161,7 +160,7 @@ export class AgentMailChannel {
       } else {
         this.log.warn({ err }, "AgentMail inbox read failed");
       }
-      if (err instanceof AgentMailApiError && err.status === 429) {
+      if (err instanceof AgentMailApiError && err.isRateLimit) {
         retryAfterMs = computeRetryDelayMs(
           1,
           READ_CATCHING_UP_MS,
