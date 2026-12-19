@@ -406,7 +406,23 @@ describe("the turn-status slot's own word for the wait", () => {
     expect(getByTestId("transcript-thinking-row").textContent).toBe("Working");
   });
 
-  test("keeps the compaction label even when the step stack is the live label", () => {
+  test.each([false, true])(
+    "names a compaction the daemon sent no label for (step stack: %p)",
+    (sendUserMessage) => {
+      useAssistantFeatureFlagStore.setState({ sendUserMessage });
+      const { getByTestId } = render(
+        <TranscriptRow
+          item={{ ...thinkingItem, compacting: true }}
+          onSurfaceAction={() => {}}
+        />,
+      );
+      expect(getByTestId("transcript-thinking-row").textContent).toBe(
+        "Compacting context",
+      );
+    },
+  );
+
+  test("keeps the daemon's compaction label even when the step stack is the live label", () => {
     // The step stack never names a compaction, so "Working" would hide why
     // the turn paused.
     useAssistantFeatureFlagStore.setState({ sendUserMessage: true });
@@ -414,14 +430,14 @@ describe("the turn-status slot's own word for the wait", () => {
       <TranscriptRow
         item={{
           ...thinkingItem,
-          label: "Compacting context",
+          label: "Summarizing conversation",
           compacting: true,
         }}
         onSurfaceAction={() => {}}
       />,
     );
     expect(getByTestId("transcript-thinking-row").textContent).toBe(
-      "Compacting context",
+      "Summarizing conversation",
     );
   });
 });

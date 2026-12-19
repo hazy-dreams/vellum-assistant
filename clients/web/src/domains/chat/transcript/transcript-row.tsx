@@ -349,9 +349,11 @@ export const TranscriptRow = memo(function TranscriptRow({
             step stack does not name it, so its label stays.
           */}
           <StreamingShimmerText>
-            {hideThinkingUi && !item.compacting
-              ? t("transcriptRow.working")
-              : (item.label ?? t("transcriptRow.thinking"))}
+            {item.compacting
+              ? (item.label ?? t("transcriptRow.compacting"))
+              : hideThinkingUi
+                ? t("transcriptRow.working")
+                : (item.label ?? t("transcriptRow.thinking"))}
           </StreamingShimmerText>
         </div>
       );

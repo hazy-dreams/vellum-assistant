@@ -65,7 +65,7 @@ export interface TurnState {
   interruptingTurnId: string | null;
   lastTerminalReason: TerminalReason;
   /** Daemon-provided label describing current agent activity (e.g.
-   *  "Processing bash results", "Compacting context"). Populated by
+   *  "Processing bash results", "Summarizing conversation"). Populated by
    *  `onActivityThinking` and cleared on terminal transitions. */
   statusText: string | null;
   /** True while the daemon's latest activity state reports a context

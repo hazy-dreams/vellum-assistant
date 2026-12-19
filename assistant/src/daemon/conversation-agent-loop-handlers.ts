@@ -3822,7 +3822,6 @@ export async function dispatchAgentEvent(
         state.compactionStartMessages.set(event.compactionId, event.messages);
         deps.ctx.emitActivityState("thinking", "context_compacting", {
           requestId: deps.reqId,
-          statusText: "Compacting context",
         });
         break;
       case "compaction_circuit_open":
@@ -3898,7 +3897,7 @@ export async function dispatchAgentEvent(
             deps.ctx.messages = startMessages ?? event.messages;
           }
         }
-        // Replaces the "Compacting context" label, which the client keeps
+        // Replaces the compaction label, which the client keeps
         // showing until the next activity state arrives. An existing reason,
         // so clients that reject unknown reasons still clear the label, and
         // no status text, so the client shows its own localized default.

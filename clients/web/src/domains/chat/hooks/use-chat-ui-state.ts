@@ -58,7 +58,7 @@ export interface ChatUIState {
    *  must OR those in separately. */
   isSendDisabledFromTurn: boolean;
   thinkingLabel: string | null;
-  /** Whether `thinkingLabel` names a compaction in progress. */
+  /** Whether a compaction is in progress. */
   thinkingCompacting: boolean;
   activeConversationIsProcessing: boolean;
   /** Resolved active assistant ID (from resolved-assistants-store). */

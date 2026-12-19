@@ -1052,6 +1052,9 @@
     "fileUnavailable": "Файл недоступен для скачивания",
     "fileUnavailableHostTimeout": "Файл недоступен для скачивания (возможно, истекло время на одобрение файла на хосте)"
   },
+  "transcriptRow": {
+    "compacting": "Сжатие контекста"
+  },
   "useConversationLoader": {
     "authFailed": "Не удалось аутентифицировать пользователя."
   },
