@@ -172,7 +172,6 @@ export function TranscriptMessageBody({
   onSurfaceAction,
   onForkConversation,
   onSummarizeUpToHere,
-  onRetryLatestTurn,
   onInspectMessage,
   onOpenRuleEditor,
   unknownNudgeToolCallIds,
@@ -339,17 +338,6 @@ export function TranscriptMessageBody({
     inspectMessageId && onInspectMessage
       ? () => onInspectMessage(inspectMessageId)
       : undefined;
-  // Retry only attaches to the latest persisted assistant message — the turn
-  // the daemon's retry endpoint would discard and re-run. Everything else
-  // (user rows, older assistant rows, optimistic rows) gets no button.
-  const retryHandler =
-    isLatestMessage &&
-    message.role === "assistant" &&
-    !message.isOptimistic &&
-    message.id
-      ? onRetryLatestTurn
-      : undefined;
-
   const { wrapperRef, revealed, toggleRevealed } = useCoarsePointerReveal();
   const slackMessageUrl = getExternalLinkUrl(message.slackMessage?.messageLink);
 
@@ -1292,7 +1280,6 @@ export function TranscriptMessageBody({
           onFork={forkHandler}
           onSummarizeUpToHere={summarizeHandler}
           onInspect={inspectHandler}
-          onRetry={retryHandler}
           workSummary={
             quietTurn && !quietTurnLive ? (
               <QuietTurnWorkSummary messageId={message.id} groups={groups} />

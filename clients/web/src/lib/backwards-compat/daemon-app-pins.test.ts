@@ -39,6 +39,6 @@ describe("useSupportsDaemonAppPins", () => {
      a daemon advertising its other flags but not this one must not light the
      pin route up. */
   test("is false for a daemon advertising only other capabilities", () => {
-    expect(supportsWith(["memoryOptOut", "retryLastTurn"])).toBe(false);
+    expect(supportsWith(["memoryOptOut", "allAlerts"])).toBe(false);
   });
 });

@@ -832,7 +832,6 @@
     "playFailed": "Не удалось прочитать это сообщение.",
     "readAloud": "Прочитать вслух",
     "removeBookmark": "Убрать закладку",
-    "retry": "Повторить",
     "stop": "Остановить",
     "summarizeUpToHere": "Суммировать досюда"
   },
@@ -1058,7 +1057,6 @@
   },
   "useConversationSecondaryActions": {
     "assistantBusy": "Ассистент занят. Повтор, когда закончит отвечать.",
-    "retryFailed": "Не удалось повторить ответ",
     "summarizeFailed": "Не удалось кратко пересказать диалог"
   },
   "useSendMessage": {

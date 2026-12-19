@@ -90,8 +90,6 @@ export interface TranscriptProps {
   onForkConversation?: (messageId: string) => void;
   /** Callback for "Summarize up to here" from a message's hover actions. */
   onSummarizeUpToHere?: (messageId: string) => void;
-  /** Callback for "Retry" from the latest assistant message's hover actions. */
-  onRetryLatestTurn?: () => void;
   /** Callback for "Inspect" from a message's hover actions. */
   onInspectMessage?: (messageId: string) => void;
 
@@ -724,7 +722,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       onSurfaceAction: rest.onSurfaceAction,
       onForkConversation: rest.onForkConversation,
       onSummarizeUpToHere: rest.onSummarizeUpToHere,
-      onRetryLatestTurn: rest.onRetryLatestTurn,
       onInspectMessage: rest.onInspectMessage,
       renderOnboardingChoice: rest.renderOnboardingChoice,
       assistantDisplayName: rest.assistantDisplayName,
@@ -948,8 +945,8 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
           {/* History items in chronological order — oldest at top. In the
            *  no-anchor mode (assistant-only history, e.g. recovered
            *  conversation) the avatar renders directly below the history
-           *  list, so its last message-kind item is the "latest message"
-           *  (Retry attaches there). Trailing non-message rows (thinking
+           *  list, so its last message-kind item is the "latest message".
+           *  Trailing non-message rows (thinking
            *  slot, pending prompts, ephemeral meta) carry no trailer, so
            *  the flag skips past them. With an anchor present the latest
            *  turn owns the flag instead (see `LatestTurnRow`). */}
