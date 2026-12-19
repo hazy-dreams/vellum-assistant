@@ -22,6 +22,7 @@ import {
   homeStateGetQueryKey,
   configLlmCallsitesGetQueryKey,
   inferenceProfilesGetQueryKey,
+  integrationsAgentmailConfigGetQueryKey,
   pluginsGetQueryKey,
   pluginsSearchGetQueryKey,
   schedulesGetQueryKey,
@@ -249,6 +250,7 @@ describe("useAssistantResourceSync", () => {
           configGetQueryKey(pathOpts),
           inferenceProfilesGetQueryKey(pathOpts),
           configLlmCallsitesGetQueryKey(pathOpts),
+          integrationsAgentmailConfigGetQueryKey(pathOpts),
           mcpQueryKeys.list("asst-1"),
           mcpQueryKeys.details("asst-1"),
           soundsConfigGetQueryKey(pathOpts),
@@ -311,6 +313,28 @@ describe("useAssistantResourceSync", () => {
   // while the transport is down. A resource covered by a tag but not by the
   // reconnect sweep silently keeps serving pre-gap data for its whole
   // staleTime, which for the memory reads is five minutes.
+  test("reconciles the AgentMail setup on non-fresh sse.opened reconnect", async () => {
+    const queryClient = freshQueryClient();
+    const calls: unknown[] = [];
+    queryClient.invalidateQueries = ((arg: unknown) => {
+      calls.push(arg);
+      return Promise.resolve();
+    }) as never;
+    renderHook(() => useAssistantResourceSync("asst-1", true), {
+      wrapper: createWrapper(queryClient),
+    });
+    publish("sse.opened", { assistantId: "asst-1", cause: "error" });
+    await flushReconnectSweep();
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        queryKey: integrationsAgentmailConfigGetQueryKey({
+          path: { assistant_id: "asst-1" },
+        }),
+        refetchType: "active",
+      });
+    });
+  });
+
   test("reconciles memory graph / stats queries on non-fresh sse.opened reconnect", async () => {
     const queryClient = freshQueryClient();
     const calls: unknown[] = [];

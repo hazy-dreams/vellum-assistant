@@ -43,6 +43,7 @@ import {
   homeStateGetQueryKey,
   identityGetQueryKey,
   inferenceProfilesGetQueryKey,
+  integrationsAgentmailConfigGetQueryKey,
   schedulesGetQueryKey,
   soundsAvailableGetQueryKey,
   soundsConfigGetQueryKey,
@@ -153,6 +154,11 @@ export function useAssistantResourceSync(
               // change it. Surfaces treat that winner as authoritative.
               void queryClient.invalidateQueries({
                 queryKey: configLlmCallsitesGetQueryKey(pathOpts),
+              });
+              // The chosen inbox, and the conversation its mail wakes, are
+              // stored in config.
+              void queryClient.invalidateQueries({
+                queryKey: integrationsAgentmailConfigGetQueryKey(pathOpts),
               });
               // Memory availability is derived from config (`memory.enabled`,
               // `memory.v3.live`), so a config write on any client can change
@@ -356,6 +362,10 @@ function refreshAssistantResources(
   });
   void queryClient.invalidateQueries({
     queryKey: composerSettingsGetQueryKey(pathOpts),
+    refetchType,
+  });
+  void queryClient.invalidateQueries({
+    queryKey: integrationsAgentmailConfigGetQueryKey(pathOpts),
     refetchType,
   });
   void queryClient.invalidateQueries({
