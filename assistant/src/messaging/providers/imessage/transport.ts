@@ -4,13 +4,16 @@ import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 
 import { loadRawConfig } from "../../../config/loader.js";
+import { getLogger } from "../../../util/logger.js";
 import {
   type CallbackContext,
   type ChannelTransport,
   isBusyActivityPhase,
 } from "../channel-transport.js";
-import { sendLinqText, setLinqTyping } from "./api.js";
+import { sendLinqReaction, sendLinqText, setLinqTyping } from "./api.js";
 import { splitIntoTexts } from "./paragraphs.js";
+
+const log = getLogger("imessage-transport");
 
 export const imessageTransport: ChannelTransport = {
   channel: "imessage",
@@ -25,6 +28,26 @@ export const imessageTransport: ChannelTransport = {
     pinnedAddress(ctx, target.chatId);
     await setLinqTyping(target.chatId, isBusyActivityPhase(target.phase));
     return { ok: true };
+  },
+
+  async react({ chatId, messageId, emoji, action }) {
+    const address = enabledIMessageAddress(chatId);
+    if (!address) {
+      return { ok: false };
+    }
+    try {
+      await sendLinqReaction(
+        chatId,
+        address.guardianHandle,
+        messageId,
+        emoji,
+        action,
+      );
+      return { ok: true };
+    } catch (err) {
+      log.warn({ err, messageId, action }, "Failed to deliver the reaction");
+      return { ok: false };
+    }
   },
 
   async deliver(ctx, payload) {

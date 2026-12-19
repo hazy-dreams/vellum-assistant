@@ -138,3 +138,18 @@ export function reactionEmojiIdentity(
       }
     : classifyReactionEmojiSpelling(reaction.emoji);
 }
+
+/**
+ * iMessage's six built-in tapbacks, under Linq's names for them, and the
+ * emoji each one reads as. Linq names these and spells every other reaction
+ * as the emoji itself, so the assistant's sends and the gateway's receipts
+ * both translate through this one table.
+ */
+export const LINQ_TAPBACK_EMOJI = {
+  love: "\u2764\uFE0F",
+  like: "\u{1F44D}",
+  dislike: "\u{1F44E}",
+  laugh: "\u{1F602}",
+  emphasize: "\u203C\uFE0F",
+  question: "\u2753",
+} as const;

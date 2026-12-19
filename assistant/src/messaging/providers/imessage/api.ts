@@ -1,4 +1,8 @@
 import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
+import {
+  classifyReactionEmojiSpelling,
+  LINQ_TAPBACK_EMOJI,
+} from "@vellumai/service-contracts/reactions";
 import { z } from "zod";
 
 import {
@@ -24,19 +28,19 @@ const sendResultSchema = z.object({
   }),
 });
 
-export async function sendLinqText(
-  chatId: string,
-  text: string,
-  idempotencyKey: string,
-  guardianHandle: string,
-): Promise<string> {
+async function linqToken(): Promise<string> {
   const token = await getSecureKeyAsync(credentialKey("linq", "api_token"));
   if (!token) {
     throw new ChannelDeliveryError(503, "Linq credentials not configured");
   }
-  if (!text.trim() || text.length > 10_000) {
-    throw new ChannelDeliveryError(400, "Unsupported iMessage text length");
-  }
+  return token;
+}
+
+/** Refuse unless the gateway still binds this chat to the active guardian. */
+async function requireGuardianBinding(
+  chatId: string,
+  guardianHandle: string,
+): Promise<void> {
   const guardians = await getGuardianDeliveryFresh({
     channelTypes: ["imessage"],
   });
@@ -54,6 +58,19 @@ export async function sendLinqText(
       "iMessage chat has no active guardian binding",
     );
   }
+}
+
+export async function sendLinqText(
+  chatId: string,
+  text: string,
+  idempotencyKey: string,
+  guardianHandle: string,
+): Promise<string> {
+  const token = await linqToken();
+  if (!text.trim() || text.length > 10_000) {
+    throw new ChannelDeliveryError(400, "Unsupported iMessage text length");
+  }
+  await requireGuardianBinding(chatId, guardianHandle);
   // The idempotency key makes a repeated POST safe: Linq sends it once.
   const parsed = await retryableCall({
     provider: "Linq",
@@ -119,10 +136,7 @@ export async function setLinqTyping(
   chatId: string,
   typing: boolean,
 ): Promise<void> {
-  const token = await getSecureKeyAsync(credentialKey("linq", "api_token"));
-  if (!token) {
-    throw new ChannelDeliveryError(503, "Linq credentials not configured");
-  }
+  const token = await linqToken();
   const res = await fetch(
     `${BASE}/chats/${encodeURIComponent(chatId)}/typing`,
     {
@@ -138,4 +152,47 @@ export async function setLinqTyping(
       "Linq refused the typing indicator",
     );
   }
+}
+
+/** Add or remove one of the assistant's reactions on a message in a chat. */
+export async function sendLinqReaction(
+  chatId: string,
+  guardianHandle: string,
+  messageId: string,
+  emoji: string,
+  operation: "add" | "remove",
+): Promise<void> {
+  if (classifyReactionEmojiSpelling(emoji).emojiKind !== "unicode") {
+    throw new ChannelDeliveryError(400, "iMessage reactions take an emoji");
+  }
+  const token = await linqToken();
+  await requireGuardianBinding(chatId, guardianHandle);
+  const res = await fetch(
+    `${BASE}/messages/${encodeURIComponent(messageId)}/reactions`,
+    {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ operation, ...linqReactionOf(emoji) }),
+    },
+  );
+  if (!res.ok) {
+    throw new ChannelDeliveryError(res.status, "Linq refused the reaction");
+  }
+}
+
+/** The native tapback an emoji reads as, or the emoji as a custom reaction. */
+function linqReactionOf(emoji: string) {
+  // An emoji may arrive without its variation selector and means the same.
+  const bare = (value: string) => value.replaceAll("\uFE0F", "");
+  const tapback = Object.entries(LINQ_TAPBACK_EMOJI).find(
+    ([, spelling]) => bare(spelling) === bare(emoji),
+  );
+  return tapback
+    ? { type: tapback[0] }
+    : { type: "custom", custom_emoji: emoji };
 }
