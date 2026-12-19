@@ -28,6 +28,7 @@ import {
   getExistingDeviceId,
   resetDeviceIdCache,
 } from "../util/device-id.js";
+import { assertNotLiveDb } from "./assert-not-live-db.js";
 
 const originalVellumEnvironment = process.env.VELLUM_ENVIRONMENT;
 const originalXdgConfigHome = process.env.XDG_CONFIG_HOME;
@@ -66,8 +67,11 @@ afterEach(() => {
     process.env.VELLUM_DEVICE_ID = originalVellumDeviceId;
   }
 
+  const homeVellumDir = join(homeDir, ".vellum");
+  assertNotLiveDb(homeVellumDir);
+  assertNotLiveDb(tempDir);
   try {
-    rmSync(join(homeDir, ".vellum"), { recursive: true, force: true });
+    rmSync(homeVellumDir, { recursive: true, force: true });
     rmSync(tempDir, { recursive: true, force: true });
   } catch {
     /* best-effort */
@@ -75,6 +79,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  assertNotLiveDb(homeDir);
   rmSync(homeDir, { recursive: true, force: true });
 });
 

@@ -56,6 +56,7 @@ mock.module("../daemon/host-bash-proxy.js", () => ({
 import { buildShellInvocation } from "@vellumai/environments/shell";
 
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
+import { assertNotLiveDb } from "./assert-not-live-db.js";
 
 // Loaded after the mocks: util/platform.ts reads the home directory on import.
 const { hostShellTool } = await import("../tools/host-terminal/host-shell.js");
@@ -79,6 +80,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  assertNotLiveDb(homeDir);
   rmSync(homeDir, { recursive: true, force: true });
 });
 
