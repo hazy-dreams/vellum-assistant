@@ -62,6 +62,7 @@ function makeParams(
       sourceChannel: "slack" as const,
     } as any,
     replyCallbackUrl: undefined,
+    wakesForEmail: false,
     ...overrides,
   };
 }

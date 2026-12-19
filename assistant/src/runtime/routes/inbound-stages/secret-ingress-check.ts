@@ -37,6 +37,8 @@ export interface SecretIngressCheckParams {
   actorUsername: string | undefined;
   trustCtx: TrustContext;
   replyCallbackUrl: string | undefined;
+  /** The event wakes a conversation about an email instead of starting a turn. */
+  wakesForEmail: boolean;
 }
 
 export interface SecretIngressCheckResult {
@@ -69,6 +71,7 @@ export function runSecretIngressCheck(
     actorUsername,
     trustCtx,
     replyCallbackUrl,
+    wakesForEmail,
   } = params;
 
   // Persist the raw payload so dead-lettered events can always be replayed.
@@ -84,6 +87,7 @@ export function runSecretIngressCheck(
     senderUsername: actorUsername,
     trustCtx,
     replyCallbackUrl,
+    wakesForEmail,
     assistantId: DAEMON_INTERNAL_ASSISTANT_ID,
   });
 

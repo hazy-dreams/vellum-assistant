@@ -45,6 +45,11 @@ export class AgentMailApiError extends Error {
   get isAuthFailure(): boolean {
     return this.status === 401 || this.status === 403;
   }
+
+  /** Every further request would be refused too until the limit lifts. */
+  get isRateLimit(): boolean {
+    return this.status === 429;
+  }
 }
 
 export interface AgentMailClientOptions {
