@@ -91,7 +91,7 @@ export function createLinqIngress(
       return Promise.resolve("handled");
     }
     const event = result.event;
-    if (!event.message.content.trim()) {
+    if (!event.message.reaction && !event.message.content.trim()) {
       return Promise.resolve("handled");
     }
     if (

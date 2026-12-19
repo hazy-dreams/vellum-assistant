@@ -8,7 +8,12 @@
  * and then normalized once. Which door a message came through can never change
  * what it becomes, so polling and webhooks dedupe against each other on the same
  * `externalMessageId`.
+ *
+ * Reactions arrive by webhook only: the message listing shows which reactions
+ * a message carries, not when each was added or removed.
  */
+
+import { LINQ_TAPBACK_EMOJI } from "@vellumai/service-contracts/reactions";
 
 import type {
   GatewayInboundAttachment,
@@ -16,15 +21,17 @@ import type {
 } from "../../channels/inbound-event.js";
 import {
   LinqMessageSchema,
+  LinqReactionDataSchema,
   LinqReceivedDataSchema,
   LinqWebhookEnvelopeSchema,
   type LinqPart,
   type LinqService,
+  type LinqWebhookEnvelope,
 } from "./schemas.js";
 
-/** One inbound message, independent of how it reached us. */
+/** One inbound message or reaction, independent of how it reached us. */
 export interface LinqInbound {
-  /** Linq's message id: one occurrence of one message. */
+  /** One occurrence: Linq's message id, or the event id of a reaction. */
   readonly messageId: string;
   readonly chatId: string;
   readonly isGroup: boolean;
@@ -35,6 +42,13 @@ export interface LinqInbound {
   readonly service: LinqService | undefined;
   readonly parts: readonly LinqPart[];
   readonly sentAt: string | undefined;
+  /** Set when this is a reaction to a message rather than a message. */
+  readonly reaction?: {
+    readonly op: "added" | "removed";
+    /** Absent for a sticker or an image, which no emoji stands for. */
+    readonly emoji: string | undefined;
+    readonly targetMessageId: string;
+  };
   /** The provider payload as received, kept for audit on the event. */
   readonly raw: Record<string, unknown>;
 }
@@ -61,6 +75,7 @@ export type IMessageDropReason =
   | "from_me"
   | "group_chat"
   | "unsupported_handle"
+  | "unsupported_reaction"
   | "empty";
 
 export type IMessageNormalization =
@@ -110,15 +125,20 @@ export function fromPolledMessage(raw: unknown): LinqInbound | undefined {
 
 /**
  * Read a webhook envelope into a {@link LinqInbound}. Returns `"ignored"` for
- * a well-formed event of another type (delivery receipts, typing, reactions
- * until they are wired), so the caller can acknowledge it without logging a
- * malformed delivery.
+ * a well-formed event of another type (delivery receipts, typing), so the
+ * caller can acknowledge it without logging a malformed delivery.
  */
 export function fromWebhookEnvelope(
   raw: unknown,
 ): LinqInbound | "ignored" | undefined {
   const envelope = LinqWebhookEnvelopeSchema.safeParse(raw);
   if (!envelope.success) return undefined;
+  if (envelope.data.event_type === "reaction.added") {
+    return reactionOf(envelope.data, "added");
+  }
+  if (envelope.data.event_type === "reaction.removed") {
+    return reactionOf(envelope.data, "removed");
+  }
   if (envelope.data.event_type !== "message.received") return "ignored";
   const data = LinqReceivedDataSchema.safeParse(envelope.data.data);
   if (!data.success) return undefined;
@@ -134,6 +154,36 @@ export function fromWebhookEnvelope(
     parts: message.parts ?? [],
     sentAt: message.sent_at ?? undefined,
     raw: envelope.data,
+  };
+}
+
+function reactionOf(
+  envelope: LinqWebhookEnvelope,
+  op: "added" | "removed",
+): LinqInbound | undefined {
+  const parsed = LinqReactionDataSchema.safeParse(envelope.data);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const data = parsed.data;
+  const tapbacks: Record<string, string | undefined> = LINQ_TAPBACK_EMOJI;
+  return {
+    messageId: envelope.event_id,
+    chatId: data.chat_id,
+    // The event has no group flag; ingress admits only the pinned chat, which
+    // startup verified as one-to-one.
+    isGroup: false,
+    isFromMe: data.is_from_me || data.from_handle.is_me === true,
+    handle: data.from_handle.handle,
+    service: data.service ?? undefined,
+    parts: [],
+    sentAt: data.reacted_at ?? envelope.created_at,
+    reaction: {
+      op,
+      emoji: tapbacks[data.reaction_type] ?? data.custom_emoji ?? undefined,
+      targetMessageId: data.message_id,
+    },
+    raw: envelope,
   };
 }
 
@@ -167,6 +217,50 @@ export function normalizeLinqInbound(
     return { dropped: true, reason: "unsupported_handle" };
   }
 
+  const base = {
+    version: "v1" as const,
+    sourceChannel: "imessage" as const,
+    receivedAt: receivedAt.toISOString(),
+    actor: { actorExternalId },
+    raw: inbound.raw,
+  };
+  const source = {
+    chatType: transportOf(inbound.service),
+    conversationType: "dm" as const,
+    isDirectMessage: true,
+  };
+
+  if (inbound.reaction) {
+    const { op, emoji, targetMessageId } = inbound.reaction;
+    if (!emoji) {
+      return { dropped: true, reason: "unsupported_reaction" };
+    }
+    return {
+      dropped: false,
+      event: {
+        ...base,
+        message: {
+          eventKind: "reaction",
+          content: "",
+          conversationExternalId: inbound.chatId,
+          externalMessageId: inbound.messageId,
+          reaction: {
+            op,
+            emoji,
+            emojiKind: "unicode",
+            emojiName: emoji,
+            targetMessageId,
+          },
+        },
+        source: {
+          ...source,
+          updateId: targetMessageId,
+          messageId: targetMessageId,
+        },
+      },
+    };
+  }
+
   const text: string[] = [];
   const attachments: GatewayInboundAttachment[] = [];
   for (const part of inbound.parts) {
@@ -193,9 +287,7 @@ export function normalizeLinqInbound(
   return {
     dropped: false,
     event: {
-      version: "v1",
-      sourceChannel: "imessage",
-      receivedAt: receivedAt.toISOString(),
+      ...base,
       message: {
         eventKind: "message",
         content,
@@ -203,15 +295,11 @@ export function normalizeLinqInbound(
         externalMessageId: inbound.messageId,
         ...(attachments.length > 0 ? { attachments } : {}),
       },
-      actor: { actorExternalId },
       source: {
+        ...source,
         updateId: inbound.messageId,
         messageId: inbound.messageId,
-        chatType: transportOf(inbound.service),
-        conversationType: "dm",
-        isDirectMessage: true,
       },
-      raw: inbound.raw,
     },
   };
 }
