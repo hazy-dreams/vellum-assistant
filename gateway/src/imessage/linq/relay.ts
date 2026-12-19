@@ -50,7 +50,11 @@ const LINQ_RELAY_WS_URL =
 const LINQ_RELAY_HTTP_URL = "https://webhook.linqapp.com";
 
 /** Events the home channel acts on. Receipts and the rest stay unsubscribed. */
-const RELAY_EVENTS = ["message.received"] as const;
+const RELAY_EVENTS = [
+  "message.received",
+  "reaction.added",
+  "reaction.removed",
+] as const;
 
 /** How long the relay has to hand back a connection id. */
 const CONNECT_TIMEOUT_MS = 10_000;

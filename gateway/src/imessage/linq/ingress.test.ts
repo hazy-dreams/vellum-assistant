@@ -51,6 +51,15 @@ function inbound(overrides?: Partial<LinqInbound>): LinqInbound {
   };
 }
 
+function reaction(overrides?: Partial<LinqInbound>): LinqInbound {
+  return inbound({
+    messageId: "event-1",
+    parts: [],
+    reaction: { op: "added", emoji: "\u{1F44D}", targetMessageId: "msg-1" },
+    ...overrides,
+  });
+}
+
 function harness(
   result: InboundResult | Error = { forwarded: true, rejected: false },
 ) {
@@ -148,6 +157,38 @@ describe("Linq ingress", () => {
     ]) {
       expect(await h.ingress(inbound(overrides))).toBe("handled");
     }
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("hands over each reaction once, including the same one added again", async () => {
+    const h = harness();
+    expect(await h.ingress(reaction())).toBe("handled");
+    expect(await h.ingress(reaction())).toBe("handled");
+    expect(await h.ingress(reaction({ messageId: "event-2" }))).toBe("handled");
+    expect(h.calls.map(({ event }) => event.message.reaction?.emoji)).toEqual([
+      "\u{1F44D}",
+      "\u{1F44D}",
+    ]);
+  });
+
+  it("holds reactions to the same transport, chat and sender checks", async () => {
+    const h = harness();
+    for (const overrides of [
+      { service: "SMS" as const },
+      { service: "RCS" as const },
+      { service: undefined },
+      { chatId: "chat-2" },
+      { handle: "+12025550100" },
+      { isFromMe: true },
+    ]) {
+      expect(await h.ingress(reaction(overrides))).toBe("handled");
+    }
+    getGatewayDb()
+      .update(contactChannels)
+      .set({ status: "revoked" })
+      .where(eq(contactChannels.id, "guardian-channel"))
+      .run();
+    expect(await h.ingress(reaction())).toBe("handled");
     expect(h.calls).toHaveLength(0);
   });
 

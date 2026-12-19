@@ -121,6 +121,20 @@ export const LinqReceivedDataSchema = z
   .passthrough();
 export type LinqReceivedData = z.infer<typeof LinqReceivedDataSchema>;
 
+/** `data` of a `reaction.added` or `reaction.removed` webhook. */
+export const LinqReactionDataSchema = z
+  .object({
+    chat_id: z.string().min(1),
+    message_id: z.string().min(1),
+    reaction_type: z.string(),
+    custom_emoji: z.string().nullish(),
+    is_from_me: z.boolean(),
+    from_handle: LinqHandleSchema,
+    service: LinqServiceSchema.nullish(),
+    reacted_at: z.string().nullish(),
+  })
+  .passthrough();
+
 export const LinqWebhookEnvelopeSchema = z
   .object({
     api_version: z.string().optional(),

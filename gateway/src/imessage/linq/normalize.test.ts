@@ -71,6 +71,45 @@ function receivedEnvelope(overrides?: {
   };
 }
 
+/** Linq's documented `reaction.added` example, version 2026-02-03. */
+function reactionEnvelope(
+  overrides?: Record<string, unknown>,
+  eventType = "reaction.added",
+): unknown {
+  return {
+    api_version: "v3",
+    webhook_version: "2026-02-03",
+    event_type: eventType,
+    event_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    created_at: "2025-11-23T17:35:00.000Z",
+    trace_id: "abc123def456",
+    partner_id: "your-partner-id",
+    data: {
+      chat_id: "550e8400-e29b-41d4-a716-446655440000",
+      message_id: "550e8400-e29b-41d4-a716-446655440001",
+      part_index: 0,
+      reaction_id: "9f8b1c2d-3e4f-5061-7283-94a5b6c7d8e9",
+      reaction_type: "love",
+      custom_emoji: null,
+      is_from_me: false,
+      from: GUARDIAN,
+      from_handle: {
+        id: "550e8400-e29b-41d4-a716-446655440011",
+        handle: GUARDIAN,
+        is_me: false,
+        service: "iMessage",
+        status: "active",
+        joined_at: "2025-11-23T17:30:00.000Z",
+        left_at: null,
+      },
+      service: "iMessage",
+      reacted_at: "2025-11-23T17:35:00.000Z",
+      sticker: null,
+      ...overrides,
+    },
+  };
+}
+
 /** A `Message` as `GET /v3/chats/{chatId}/messages` returns it. */
 function polledMessage(overrides?: Record<string, unknown>): unknown {
   return {
@@ -368,5 +407,69 @@ describe("captured live delivery", () => {
       "00000000-0000-4000-8000-000000000005",
     );
     expect(result.event.source.chatType).toBe("imessage");
+  });
+});
+
+describe("reactions", () => {
+  it("normalizes Linq's documented reaction.added example", () => {
+    const inbound = inboundOf(reactionEnvelope());
+    expect(inbound.sentAt).toBe("2025-11-23T17:35:00.000Z");
+    const event = eventOf(normalizeLinqInbound(inbound, RECEIVED_AT));
+    expect(event.message).toEqual({
+      eventKind: "reaction",
+      content: "",
+      conversationExternalId: "550e8400-e29b-41d4-a716-446655440000",
+      externalMessageId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      reaction: {
+        op: "added",
+        emoji: "\u2764\uFE0F",
+        emojiKind: "unicode",
+        emojiName: "\u2764\uFE0F",
+        targetMessageId: "550e8400-e29b-41d4-a716-446655440001",
+      },
+    });
+    expect(event.actor).toEqual({ actorExternalId: GUARDIAN });
+    expect(event.source).toMatchObject({
+      messageId: "550e8400-e29b-41d4-a716-446655440001",
+      chatType: "imessage",
+      isDirectMessage: true,
+    });
+  });
+
+  it("reads a removal and a custom emoji", () => {
+    const event = eventOf(
+      normalizeLinqInbound(
+        inboundOf(
+          reactionEnvelope(
+            { reaction_type: "custom", custom_emoji: "\u{1F60D}" },
+            "reaction.removed",
+          ),
+        ),
+      ),
+    );
+    expect(event.message.reaction).toMatchObject({
+      op: "removed",
+      emoji: "\u{1F60D}",
+    });
+  });
+
+  it("drops stickers and image reactions, which have no emoji", () => {
+    for (const reaction_type of ["sticker", "custom"]) {
+      expect(
+        normalizeLinqInbound(inboundOf(reactionEnvelope({ reaction_type }))),
+      ).toEqual({ dropped: true, reason: "unsupported_reaction" });
+    }
+  });
+
+  it("drops the echo of the assistant's own reaction", () => {
+    expect(
+      normalizeLinqInbound(inboundOf(reactionEnvelope({ is_from_me: true }))),
+    ).toEqual({ dropped: true, reason: "from_me" });
+  });
+
+  it("rejects a reaction that names no message", () => {
+    expect(
+      fromWebhookEnvelope(reactionEnvelope({ message_id: undefined })),
+    ).toBeUndefined();
   });
 });
