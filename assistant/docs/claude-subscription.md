@@ -182,19 +182,23 @@ line.
 Claude's session is the conversation's history of record. Vellum persists only
 the session ID, a hash of the last block Claude saw (with its position) and an
 in-flight marker in `.claude-sdk-session.json` within its conversation
-directory. Every turn resumes that session while Claude Code still has its
-transcript. Changes to Vellum's copy (edits, bookkeeping fields, UI, its own
-compaction), the model, the system prompt or the tool list never start a new
-session.
+directory. A turn resumes that session while Claude Code still has its
+transcript and Vellum's copy still holds that block. Changes elsewhere in
+Vellum's copy (earlier edits, bookkeeping fields, UI), the model, the system
+prompt or the tool list never start a new session.
 
 On resume, Vellum sends only what comes after the last block Claude saw, such
 as turns another model answered, labelled as past context before the new
-request. After an interrupted run, or when that block is no longer in Vellum's
-copy, only the trailing user turn is sent. The same interrupted prompt is never
-automatically replayed. Claude Code keeps transcripts for 100 years
-(`cleanupPeriodDays`) instead of its 30-day default; if a transcript is gone
-anyway, or the conversation directory was copied, the turn starts a new session
-from labelled history.
+request. After an interrupted run, only the trailing user turn is sent. The same
+interrupted prompt is never automatically replayed.
+
+The turn starts a new session from Vellum's full labelled history when there is
+no way to tell what Claude missed: the block is no longer in Vellum's copy (for
+example, another model's turns were compacted along with it, the exchange was
+undone, or the block's text was rewritten), the transcript is gone, or the
+conversation directory was copied. This costs one uncached replay of that
+history. Claude Code keeps transcripts for 100 years (`cleanupPeriodDays`)
+instead of its 30-day default.
 
 Historical tools/results are inert context when bootstrapping a session. Current
 images and PDFs use the SDK's native content blocks. Vellum memory injections
