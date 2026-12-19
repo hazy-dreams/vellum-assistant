@@ -16,8 +16,9 @@
  * error descriptions.
  */
 
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { hostname } from "node:os";
+import { basename, join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 
 import { GatewayDebugExportIpcResponseSchema } from "@vellumai/gateway-client/gateway-ipc-contracts";
@@ -29,13 +30,7 @@ import { trackDaemonActivity } from "../../daemon/activity-trail.js";
 import { getAssistantName } from "../../daemon/identity-helpers.js";
 import { ipcCallPersistent } from "../../ipc/gateway-client.js";
 import { runAsyncSqlite } from "../../persistence/db-async-query.js";
-import {
-  getDb,
-  getLogsSqlite,
-  getMemorySqlite,
-  getTelemetrySqlite,
-  resetDb,
-} from "../../persistence/db-connection.js";
+import { getDb, resetDb } from "../../persistence/db-connection.js";
 import { validateMigrationState } from "../../persistence/migrations/validate-migration-state.js";
 import { migrationSteps } from "../../persistence/steps.js";
 import { credentialKey } from "../../security/credential-key.js";
@@ -50,7 +45,14 @@ import {
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
 import { getLogger } from "../../util/logger.js";
-import { getWorkspaceDir, getWorkspaceHooksDir } from "../../util/platform.js";
+import { getLogsDbPath } from "../../util/logs-db-path.js";
+import { getMemoryDbPath } from "../../util/memory-db-path.js";
+import {
+  getDbPath,
+  getWorkspaceDir,
+  getWorkspaceHooksDir,
+} from "../../util/platform.js";
+import { getTelemetryDbPath } from "../../util/telemetry-db-path.js";
 import { APP_VERSION } from "../../version.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -177,50 +179,37 @@ export async function reconcileVellumMetadataFromCes(warningSink: {
 const log = getLogger("migration-routes");
 
 /**
- * Flush each database file's WAL before an export copies them. The bundle
- * walker includes `*.db` but skips `*.db-wal`, so committed frames still sitting
- * in a WAL would be missing from the bundle.
+ * Copy each database into `dir` for an export, returning live path to copy.
  *
- * The main DB is flushed through `runAsyncSqlite` so the (potentially multi-GB)
- * flush runs in a sqlite3 subprocess where available rather than stalling the
- * event loop. The dedicated logs/memory connections are checkpointed in-process
- * on their own handles — they are small and the daemon already holds them open.
- * FULL (not TRUNCATE) writes committed frames back to the main file, which is
- * all the copy needs.
+ * `VACUUM INTO` reads inside one transaction, so the copy is complete and
+ * consistent while the assistant and its workers keep writing. It runs in a
+ * sqlite3 subprocess where available, which keeps a multi-GB copy off the event
+ * loop.
  */
-async function checkpointDbsForExport(): Promise<void> {
-  const mainResult = await runAsyncSqlite(
-    "PRAGMA wal_checkpoint(FULL)",
-    "export-checkpoint:wal-checkpoint-full",
-  );
-  if (!mainResult.ok) {
-    log.warn(
-      { error: mainResult.error, backend: mainResult.backend, db: "main" },
-      "WAL checkpoint failed — exporting without checkpoint",
-    );
-  }
-
-  for (const [label, sqlite] of [
-    ["logs", getLogsSqlite()],
-    ["memory", getMemorySqlite()],
-    ["telemetry", getTelemetrySqlite()],
-  ] as const) {
-    if (!sqlite) {
-      log.warn(
-        { db: label },
-        "Dedicated database unavailable — exporting without checkpoint",
-      );
+async function snapshotDbsForExport(dir: string): Promise<Map<string, string>> {
+  const snapshots = new Map<string, string>();
+  for (const dbPath of [
+    getDbPath(),
+    getLogsDbPath(),
+    getMemoryDbPath(),
+    getTelemetryDbPath(),
+  ]) {
+    if (!existsSync(dbPath)) {
       continue;
     }
-    try {
-      sqlite.exec("PRAGMA wal_checkpoint(FULL)");
-    } catch (err) {
-      log.warn(
-        { err, db: label },
-        "WAL checkpoint failed — exporting without checkpoint",
-      );
+    const name = basename(dbPath);
+    const snapshotPath = join(dir, name);
+    const result = await runAsyncSqlite(
+      `VACUUM INTO '${snapshotPath.replace(/'/g, "''")}'`,
+      `export-snapshot:${name}`,
+      { dbPath },
+    );
+    if (!result.ok) {
+      throw new Error(`Could not copy ${name} for export: ${result.error}`);
     }
+    snapshots.set(dbPath, snapshotPath);
   }
+  return snapshots;
 }
 
 /**
@@ -425,7 +414,7 @@ export async function handleMigrationExport(
       ...manifestInputs,
       secretsRedacted,
       credentials,
-      checkpoint: checkpointDbsForExport,
+      snapshotDatabases: snapshotDbsForExport,
     });
 
     cleanup = result.cleanup;
@@ -709,7 +698,7 @@ export async function handleMigrationExportToGcs({ body }: RouteHandlerArgs) {
           secretsRedacted,
           credentials: collected.credentials,
           extraFiles,
-          checkpoint: checkpointDbsForExport,
+          snapshotDatabases: snapshotDbsForExport,
         });
 
         cleanup = result.cleanup;

@@ -22,6 +22,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import {
   afterAll,
   afterEach,
@@ -89,15 +90,13 @@ import { callHandler } from "./helpers/call-route-handler.js";
 // has real data to walk.
 // ---------------------------------------------------------------------------
 
-const SQLITE_HEADER = new Uint8Array([
-  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74,
-  0x20, 0x33, 0x00,
-]);
 const TEST_CONFIG = { provider: "anthropic", model: "test-model" };
 
 beforeAll(() => {
   mkdirSync(testDbDir, { recursive: true });
-  writeFileSync(testDbPath, SQLITE_HEADER);
+  const db = new Database(testDbPath, { create: true });
+  db.exec("CREATE TABLE notes (body TEXT)");
+  db.close();
   writeFileSync(testConfigPath, JSON.stringify(TEST_CONFIG, null, 2));
 
   // Widen the URL validator allowlist so the handler accepts a URL
