@@ -10,6 +10,9 @@ import type { AgentMailMessage } from "./schemas.js";
 /** Labels AgentMail puts on mail that must never start a turn. */
 const REFUSED_LABELS = ["spam", "blocked", "unauthenticated", "trash"];
 
+/** Subjects mail apps give a forward. */
+const FORWARD_SUBJECT = /^\s*fwd?\s*:/i;
+
 /** Received mail AgentMail itself did not object to. */
 export function isDeliverable(message: AgentMailMessage): boolean {
   return (
@@ -50,14 +53,19 @@ export function toEmailPayload(
 }
 
 /**
- * The body, then what is attached. Files stay in the mailbox, where the
- * assistant can fetch the ones it needs.
+ * The body, then what is attached. `extracted_text` leaves out quoted text,
+ * which is the point of a forward, so a forward is taken whole. Files stay in
+ * the mailbox, where the assistant can fetch the ones it needs.
  */
 function contentOf(message: AgentMailMessage): string {
+  const isForward = FORWARD_SUBJECT.test(message.subject ?? "");
   const body =
-    [message.extracted_text, message.text, message.preview].find((text) =>
-      text?.trim(),
-    ) ?? "(no text)";
+    [
+      isForward ? undefined : message.extracted_text,
+      message.text,
+      message.extracted_text,
+      message.preview,
+    ].find((text) => text?.trim()) ?? "(no text)";
   if (message.attachments.length === 0) {
     return body;
   }

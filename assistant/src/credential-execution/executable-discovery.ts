@@ -8,6 +8,7 @@
 
 import { existsSync } from "node:fs";
 
+import { assertTestPathIsEphemeral } from "@vellumai/environments/test-path-guard";
 import {
   isNamedPipePath,
   resolveIpcEndpoint,
@@ -25,11 +26,17 @@ const DEFAULT_BOOTSTRAP_SOCKET_DIR = "/run/ces-bootstrap";
  *
  * Uses `CES_BOOTSTRAP_SOCKET_DIR` when set, otherwise `/run/ces-bootstrap`.
  * `ces.sock` is resolved through `resolveIpcEndpoint`.
+ *
+ * In test processes the directory must live under `os.tmpdir()`; anything else
+ * throws, because a test that reaches the live socket edits real credentials.
  */
 function getCesSocketPath(): string {
   const dir =
     process.env["CES_BOOTSTRAP_SOCKET_DIR"]?.trim() ||
     DEFAULT_BOOTSTRAP_SOCKET_DIR;
+  assertTestPathIsEphemeral(dir, {
+    runHint: "Run tests from the assistant package root.",
+  });
   return resolveIpcEndpoint("ces", { workspaceDir: dir }).path;
 }
 

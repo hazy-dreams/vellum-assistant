@@ -77,6 +77,9 @@ class FakeAgentMail {
   sockets = new Set<ServerWebSocket<unknown>>();
   keyAccepted = true;
   reads = 0;
+  fetched: string[] = [];
+  pageSize = 100;
+  rateLimited = false;
   private readonly server = Bun.serve({
     port: 0,
     fetch: (request, server) =>
@@ -99,7 +102,7 @@ class FakeAgentMail {
     if (!this.keyAccepted) {
       return new Response("{}", { status: 403 });
     }
-    const path = new URL(url).pathname;
+    const { pathname: path, searchParams } = new URL(url);
     const [encodedId = "", action] =
       path.split("/messages/")[1]?.split("/") ?? [];
     const id = decodeURIComponent(encodedId);
@@ -108,14 +111,25 @@ class FakeAgentMail {
       return new Response("{}", { status: this.repliesAccepted ? 200 : 500 });
     }
     if (id) {
+      this.fetched.push(id);
+      if (this.rateLimited) {
+        return new Response("{}", {
+          status: 429,
+          headers: { "retry-after": "1" },
+        });
+      }
       const found = this.mail.get(id);
       return found ? Response.json(found) : new Response("{}", { status: 404 });
     }
     this.reads++;
+    const start = Number(searchParams.get("page_token") ?? 0);
+    const end = start + this.pageSize;
     return Response.json({
       messages: [...this.mail.values()]
         .reverse()
+        .slice(start, end)
         .map(({ message_id }) => ({ message_id })),
+      ...(end < this.mail.size ? { next_page_token: String(end) } : {}),
     });
   };
 
@@ -406,6 +420,51 @@ describe("AgentMail channel", () => {
       "first",
       "second",
     ]);
+  });
+
+  test("a long backlog is read to the end", async () => {
+    await connectLive();
+    channel.stop();
+    provider.pageSize = 1;
+    const ids = Array.from({ length: 12 }, (_, i) => `backlog-${i}`);
+    for (const id of ids) {
+      provider.store(id);
+    }
+
+    connect();
+    await until(() => delivered.length === ids.length);
+    expect(delivered.map((p) => p.externalMessageId)).toEqual(ids);
+  });
+
+  test("a rate limit stops the read until AgentMail allows more", async () => {
+    await connectLive();
+    channel.stop();
+    const ids = ["first", "second", "third"];
+    for (const id of ids) {
+      provider.store(id);
+    }
+    provider.rateLimited = true;
+
+    connect();
+    await until(() => provider.fetched.length > 0);
+    await Bun.sleep(50);
+    expect(provider.fetched).toEqual(["first"]);
+
+    provider.rateLimited = false;
+    await until(() => delivered.length === ids.length);
+    expect(delivered.map((p) => p.externalMessageId)).toEqual(ids);
+  });
+
+  test("a reply arrives without its quoted history, a forward with it", async () => {
+    await connectLive();
+    const body = { extracted_text: "the note", text: "the note\n\n> the rest" };
+    provider.store("reply", { subject: "Re: Hello", ...body });
+    provider.store("forward", { subject: "Fwd: Hello", ...body });
+    await announceThenSettle("reply", "forward");
+    const contentOf = (id: string) =>
+      delivered.find((p) => p.externalMessageId === id)!.content;
+    expect(contentOf("reply")).not.toContain("the rest");
+    expect(contentOf("forward")).toContain("the rest");
   });
 
   test("a dropped connection is replaced and what it missed is read", async () => {

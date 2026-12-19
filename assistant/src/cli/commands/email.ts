@@ -536,13 +536,23 @@ function readContent(opts: ContentOptions):
   }
 }
 
+/**
+ * Longer than the assistant can spend on one email, lookups included. Giving
+ * up sooner would report a failure for an email that still goes out.
+ */
+const DELIVER_TIMEOUT_MS = 2 * 60_000;
+
 async function deliver(
   cmd: Command,
   operation: "email_send" | "email_reply",
   done: string,
   body: Record<string, unknown>,
 ): Promise<void> {
-  const r = await cliIpcCall<{ message_id: string }>(operation, { body });
+  const r = await cliIpcCall<{ message_id: string }>(
+    operation,
+    { body },
+    { timeoutMs: DELIVER_TIMEOUT_MS },
+  );
   if (!r.ok) {
     return handleEmailIpcError(
       { ok: false, error: r.error, statusCode: r.statusCode },

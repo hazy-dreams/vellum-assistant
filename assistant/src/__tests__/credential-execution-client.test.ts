@@ -125,6 +125,17 @@ describe("CES discovery", () => {
 });
 
 describe("CES bootstrap socket discovery", () => {
+  test("refuses a live socket directory in a test process", () => {
+    const restore = withBootstrapDir("/run/ces-bootstrap");
+    try {
+      expect(() => discoverCes()).toThrow(/Refusing to use/);
+      delete process.env["CES_BOOTSTRAP_SOCKET_DIR"];
+      expect(() => discoverCes()).toThrow(/Refusing to use/);
+    } finally {
+      restore();
+    }
+  });
+
   test("looks for the socket under CES_BOOTSTRAP_SOCKET_DIR", () => {
     const bootstrapDir = mkdtempSync(join(tmpdir(), "ces-bootstrap-"));
     const restore = withBootstrapDir(bootstrapDir);
