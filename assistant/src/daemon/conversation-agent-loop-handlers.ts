@@ -3822,7 +3822,6 @@ export async function dispatchAgentEvent(
         state.compactionStartMessages.set(event.compactionId, event.messages);
         deps.ctx.emitActivityState("thinking", "context_compacting", {
           requestId: deps.reqId,
-          statusText: "Compacting context",
         });
         break;
       case "compaction_circuit_open":

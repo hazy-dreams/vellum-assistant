@@ -441,6 +441,18 @@ describe("the sink is fixed for the conversation's life", () => {
     );
   });
 
+  test("a compaction is labeled without its caller naming a label", () => {
+    const clientMsgs: AssistantEvent[] = [];
+    const conversation = makeConversation((msg) => clientMsgs.push(msg));
+
+    conversation.emitActivityState("thinking", "context_compacting");
+    conversation.emitActivityState("thinking", "message_dequeued");
+
+    expect(
+      clientMsgs.map((m) => (m as { statusText?: string }).statusText),
+    ).toEqual(["Compacting context", undefined]);
+  });
+
   test("presence is a property of the turn, not of delivery", () => {
     // Nothing is in flight, so no human is asserted present, even though the
     // sink is live and delivering.

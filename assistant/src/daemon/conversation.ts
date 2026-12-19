@@ -2858,7 +2858,13 @@ export class Conversation {
       statusText?: string;
     },
   ): void {
-    const { anchor = "assistant_turn", requestId, statusText } = options ?? {};
+    const {
+      anchor = "assistant_turn",
+      requestId,
+      statusText = reason === "context_compacting"
+        ? "Compacting context"
+        : undefined,
+    } = options ?? {};
     this.activityVersion++;
     const msg: AssistantEvent = {
       type: "assistant_activity_state",
