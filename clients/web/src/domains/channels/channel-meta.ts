@@ -5,6 +5,7 @@ export type ChannelCredentialForm =
   | "slack-wizard"
   | "telegram-token"
   | "discord-token"
+  | "imessage-wizard"
   | "twilio-credentials";
 
 /**
@@ -26,6 +27,7 @@ interface ChannelMeta {
     | "channelMeta.slack.label"
     | "channelMeta.telegram.label"
     | "channelMeta.discord.label"
+    | "channelMeta.imessage.label"
     | "channelMeta.email.label"
     | "channelMeta.phone.label";
   /**
@@ -41,6 +43,7 @@ interface ChannelMeta {
     | "channelMeta.slack.disconnectMessage"
     | "channelMeta.telegram.disconnectMessage"
     | "channelMeta.discord.disconnectMessage"
+    | "channelMeta.imessage.disconnectMessage"
     | "channelMeta.phone.disconnectMessage"
     | undefined;
   /**
@@ -66,8 +69,8 @@ interface ChannelMeta {
   credentialForm: ChannelCredentialForm | undefined;
   /**
    * Catalog key for the disconnected empty state's pitch, which interpolates
-   * `assistant`. Undefined for Slack: its disconnected state is the setup
-   * wizard.
+   * `assistant`. Undefined for Slack and iMessage: their disconnected state
+   * is the setup wizard.
    */
   disconnectedPitchKey:
     | "channelMeta.telegram.disconnectedPitch"
@@ -102,6 +105,15 @@ export const CHANNEL_META = {
     hasTrustFloorControl: true,
     credentialForm: "discord-token",
     disconnectedPitchKey: "channelMeta.discord.disconnectedPitch",
+  },
+  imessage: {
+    labelKey: "channelMeta.imessage.label",
+    disconnectMessageKey: "channelMeta.imessage.disconnectMessage",
+    // Only the owner's own chat is ever accepted, so there is nobody for a
+    // floor to admit.
+    hasTrustFloorControl: false,
+    credentialForm: "imessage-wizard",
+    disconnectedPitchKey: undefined,
   },
   email: {
     labelKey: "channelMeta.email.label",

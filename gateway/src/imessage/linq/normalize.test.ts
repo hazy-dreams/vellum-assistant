@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import type { GatewayInboundEvent } from "../../channels/inbound-event.js";
 import {
-  canonicalHandle,
   fromPolledMessage,
   fromWebhookEnvelope,
   normalizeLinqInbound,
@@ -150,24 +149,6 @@ function eventOf(result: IMessageNormalization): GatewayInboundEvent {
   }
   return result.event;
 }
-
-describe("canonicalHandle", () => {
-  it("keeps E.164 numbers and strips formatting", () => {
-    expect(canonicalHandle("+12025559876")).toBe("+12025559876");
-    expect(canonicalHandle(" +1 (202) 555-9876 ")).toBe("+12025559876");
-  });
-
-  it("lowercases Apple ID emails", () => {
-    expect(canonicalHandle("User@example.com")).toBe("user@example.com");
-  });
-
-  it("refuses shapes it cannot vouch for rather than guessing", () => {
-    expect(canonicalHandle("2025559876")).toBeUndefined();
-    expect(canonicalHandle("+0123")).toBeUndefined();
-    expect(canonicalHandle("not a handle")).toBeUndefined();
-    expect(canonicalHandle("")).toBeUndefined();
-  });
-});
 
 describe("transportOf", () => {
   it("reads only an explicit iMessage as iMessage", () => {

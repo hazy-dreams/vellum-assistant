@@ -22,6 +22,7 @@ describe("channel capabilities are declared, not inferred", () => {
     expect(CHANNEL_META.telegram.credentialForm).toBe("telegram-token");
     expect(CHANNEL_META.phone.credentialForm).toBe("twilio-credentials");
     expect(CHANNEL_META.discord.credentialForm).toBe("discord-token");
+    expect(CHANNEL_META.imessage.credentialForm).toBe("imessage-wizard");
   });
 
   test("only the phone channel can reach the Twilio form", () => {

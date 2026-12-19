@@ -407,6 +407,46 @@
     "stepFinish": "完成",
     "copyError": "無法複製名稱。請改為在 Discord 中輸入。"
   },
+  "imessageSetup": {
+    "lineLabel": "電話線路",
+    "linqUnavailable": "Linq 沒有回應。請稍後再試。",
+    "tokenRefused": "Linq 未接受此權杖。請產生新的權杖並貼到這裡。",
+    "noLines": "此 Linq 帳號還沒有電話線路。請先在 Linq 新增，然後再試一次。",
+    "tryAgain": "再試一次",
+    "changeToken": "使用其他權杖"
+  },
+  "imessageSetupWizard": {
+    "stepToken": "Linq 權杖",
+    "stepAddress": "您的地址",
+    "stepText": "第一則訊息"
+  },
+  "imessageSetupTokenStep": {
+    "instructions": "Linq 為您的助理提供用於 iMessage 的電話線路。在 Linq 控制台中開啟 API，再開啟 Overview，然後產生權杖。",
+    "openLinq": "開啟 Linq",
+    "tokenLabel": "Linq API 權杖",
+    "save": "繼續",
+    "saving": "正在檢查…"
+  },
+  "imessageSetupAddressStep": {
+    "loadingLine": "正在尋找您的線路…",
+    "lineFound": "您助理的線路是 {line}。",
+    "addressLabel": "您的 iMessage 號碼或電子郵件",
+    "addressHelper": "您的 iPhone 傳送 iMessage 所用的地址。您的助理只回覆此地址。",
+    "addressInvalid": "請輸入電子郵件，或含國碼的號碼，例如 +15555550123。",
+    "continue": "繼續"
+  },
+  "imessageSetupTextStep": {
+    "instructions": "使用 <strong>{address}</strong> 向 <strong>{line}</strong> 傳送任何 iMessage。收到訊息後會自動連線。",
+    "copyLine": "複製號碼",
+    "copied": "已複製",
+    "copyError": "無法複製號碼。",
+    "waiting": "正在等待您的訊息…",
+    "notImessage": "您的訊息以簡訊形式送達。請在手機上開啟 iMessage，然後重新傳送。",
+    "addressInUse": "此地址屬於另一位聯絡人。請先從該聯絡人移除，然後再試一次。",
+    "failed": "無法連線。請稍後再試。",
+    "connectedTitle": "iMessage 已連線",
+    "connectedBody": "隨時傳訊息到 {line}。"
+  },
   "diskPressureBanner": {
     "acknowledge": "確認",
     "acknowledging": "正在確認...",
@@ -847,6 +887,7 @@
       "slack": "我想在 Slack 上聯絡你。我們來設定吧。",
       "telegram": "我想在 Telegram 上聯絡你。我們來設定吧。",
       "discord": "我想在 Discord 上聯絡你。我們來設定吧。",
+      "imessage": "我想在 iMessage 上聯絡你。我們來設定吧。",
       "email": "我想寄電子郵件給你。我們來設定你的電子郵件地址。",
       "phone": "我希望能打電話給你。我們來設定你的電話號碼。"
     },
@@ -854,6 +895,7 @@
       "slack": "Slack 已設定但無法運作。你能完成它嗎？",
       "telegram": "Telegram 已設定但無法運作。你能完成它嗎？",
       "discord": "Discord 已設定但無法運作。你能完成它嗎？",
+      "imessage": "iMessage 已設定但無法運作。你能完成它嗎？",
       "email": "我的電子郵件地址已設定但無法運作。你能完成它嗎？",
       "phone": "我的電話號碼已設定但無法運作。你能完成它嗎？"
     }

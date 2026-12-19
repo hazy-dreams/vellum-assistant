@@ -26,6 +26,8 @@ const SLACK_CONFIG_KEY = ["slack-channel-config"];
 let snapshots: ChannelReadinessSnapshot[] = [];
 /** How many times the Slack settings query actually ran. */
 let slackConfigFetches = 0;
+/** Whether the assistant serves the iMessage setup routes. */
+let servesIMessageSetup = true;
 
 mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   channelsReadinessGetOptions: () => ({
@@ -48,10 +50,21 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
     queryKey: ["discord-config"],
     queryFn: async () => ({}),
   }),
+  integrationsImessageConfigGetOptions: () => ({
+    queryKey: ["imessage-config"],
+    queryFn: async () => {
+      if (!servesIMessageSetup) {
+        throw new Error("Not found");
+      }
+      return { hasToken: false, connected: false };
+    },
+  }),
+  integrationsImessageConfigGetQueryKey: () => ["imessage-config"],
 }));
 
 mock.module("@/generated/daemon/sdk.gen", () => ({
   integrationsDiscordConfigDelete: async () => ({}),
+  integrationsImessageConfigDelete: async () => ({}),
   integrationsDiscordConfigPost: async () => ({ data: {} }),
   integrationsSlackChannelConfigDelete: async () => ({}),
   integrationsTelegramConfigDelete: async () => ({}),
@@ -155,5 +168,29 @@ describe("useAssistantChannels Slack settings gate", () => {
       ).toBe("not_configured"),
     );
     expect(slackConfigFetches).toBe(0);
+  });
+});
+
+describe("the iMessage row", () => {
+  const hasRow = (channels: readonly { key: string }[]) =>
+    channels.some((channel) => channel.key === "imessage");
+
+  test("shows when the assistant can set iMessage up", async () => {
+    servesIMessageSetup = true;
+    const { result } = renderController();
+    await waitFor(() => expect(hasRow(result.current.channels)).toBe(true));
+  });
+
+  test("stays hidden when the assistant lacks the setup routes", async () => {
+    servesIMessageSetup = false;
+    snapshots = [slackSnapshot("ready", "ok")];
+    const { result } = renderController();
+    await waitFor(() =>
+      expect(
+        result.current.channels.find((channel) => channel.key === "slack")
+          ?.configured,
+      ).toBe(true),
+    );
+    expect(hasRow(result.current.channels)).toBe(false);
   });
 });

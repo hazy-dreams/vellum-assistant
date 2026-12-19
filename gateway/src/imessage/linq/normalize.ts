@@ -13,6 +13,7 @@
  * a message carries, not when each was added or removed.
  */
 
+import { canonicalHandle } from "@vellumai/service-contracts/linq";
 import { LINQ_TAPBACK_EMOJI } from "@vellumai/service-contracts/reactions";
 
 import type {
@@ -81,25 +82,6 @@ export type IMessageDropReason =
 export type IMessageNormalization =
   | { readonly dropped: false; readonly event: GatewayInboundEvent }
   | { readonly dropped: true; readonly reason: IMessageDropReason };
-
-/**
- * Canonical handle: E.164 for phone numbers, lowercased for Apple ID emails.
- *
- * Linq reports handles in E.164 already. This guards the two ways one person
- * could otherwise become two actors: a stray formatting character in a
- * number, or case in an email. A handle that is neither shape is refused
- * rather than guessed at, because it becomes a trust identity.
- */
-export function canonicalHandle(raw: string): string | undefined {
-  const trimmed = raw.trim();
-  if (trimmed.includes("@")) {
-    const email = trimmed.toLowerCase();
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
-  }
-  const digits = trimmed.replace(/[\s().-]/g, "");
-  if (/^\+[1-9]\d{6,14}$/.test(digits)) return digits;
-  return undefined;
-}
 
 /** Read a polled `Message` into a {@link LinqInbound}. */
 export function fromPolledMessage(raw: unknown): LinqInbound | undefined {

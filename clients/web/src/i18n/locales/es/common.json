@@ -405,6 +405,46 @@
     "stepFinish": "Finalizar",
     "copyError": "No se pudo copiar el nombre. Escríbelo en Discord en su lugar."
   },
+  "imessageSetup": {
+    "lineLabel": "Línea telefónica",
+    "linqUnavailable": "Linq no respondió. Inténtalo de nuevo en un momento.",
+    "tokenRefused": "Linq no aceptó este token. Genera uno nuevo y pégalo aquí.",
+    "noLines": "Esta cuenta de Linq aún no tiene una línea telefónica. Añade una en Linq e inténtalo de nuevo.",
+    "tryAgain": "Reintentar",
+    "changeToken": "Usar otro token"
+  },
+  "imessageSetupWizard": {
+    "stepToken": "Token de Linq",
+    "stepAddress": "Tu dirección",
+    "stepText": "Primer mensaje"
+  },
+  "imessageSetupTokenStep": {
+    "instructions": "Linq le da a tu asistente una línea telefónica para iMessage. En el panel de Linq, abre API, luego Overview, y genera un token.",
+    "openLinq": "Abrir Linq",
+    "tokenLabel": "Token de API de Linq",
+    "save": "Continuar",
+    "saving": "Comprobando…"
+  },
+  "imessageSetupAddressStep": {
+    "loadingLine": "Buscando tu línea…",
+    "lineFound": "La línea de tu asistente es {line}.",
+    "addressLabel": "Tu número o correo de iMessage",
+    "addressHelper": "El que usa tu iPhone para enviar iMessages. Tu asistente solo responde a esta dirección.",
+    "addressInvalid": "Escribe un correo, o un número con su código de país, como +15555550123.",
+    "continue": "Continuar"
+  },
+  "imessageSetupTextStep": {
+    "instructions": "Desde <strong>{address}</strong>, envía cualquier iMessage a <strong>{line}</strong>. Se conecta solo cuando llega tu mensaje.",
+    "copyLine": "Copiar número",
+    "copied": "Copiado",
+    "copyError": "No se pudo copiar el número.",
+    "waiting": "Esperando tu mensaje…",
+    "notImessage": "Tu mensaje llegó como SMS. Activa iMessage en tu teléfono y vuelve a escribir a la línea.",
+    "addressInUse": "Esta dirección pertenece a otro contacto. Quítala de ahí primero e inténtalo de nuevo.",
+    "failed": "No se pudo conectar. Inténtalo de nuevo en un momento.",
+    "connectedTitle": "iMessage está conectado",
+    "connectedBody": "Escribe a {line} cuando quieras."
+  },
   "diskPressureBanner": {
     "acknowledge": "Reconocer",
     "acknowledging": "Reconociendo...",
@@ -845,6 +885,7 @@
       "slack": "Quiero comunicarme contigo por Slack. Vamos a configurarlo.",
       "telegram": "Quiero comunicarme contigo por Telegram. Vamos a configurarlo.",
       "discord": "Quiero comunicarme contigo por Discord. Vamos a configurarlo.",
+      "imessage": "Quiero comunicarme contigo por iMessage. Vamos a configurarlo.",
       "email": "Quiero enviarte correos. Vamos a configurar tu dirección de correo.",
       "phone": "Quiero poder llamarte. Vamos a conseguirte un número de teléfono."
     },
@@ -852,6 +893,7 @@
       "slack": "Slack está configurado pero no funciona. ¿Puedes terminarlo?",
       "telegram": "Telegram está configurado pero no funciona. ¿Puedes terminarlo?",
       "discord": "Discord está configurado pero no funciona. ¿Puedes terminarlo?",
+      "imessage": "iMessage está configurado pero no funciona. ¿Puedes terminarlo?",
       "email": "Mi dirección de correo está configurada pero no funciona. ¿Puedes terminarla?",
       "phone": "Mi número de teléfono está configurado pero no funciona. ¿Puedes terminarlo?"
     }

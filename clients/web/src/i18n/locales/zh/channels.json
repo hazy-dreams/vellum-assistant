@@ -136,6 +136,10 @@
       "disconnectedPitch": "连接 Discord 机器人，以便 {assistant} 可以在您的服务器中阅读和回复消息。",
       "disconnectMessage": "这将清除此助手存储的 Discord 机器人令牌，并且机器人将停止接收消息。您的服务器将保留该机器人，直到您从服务器中将其移除。"
     },
+    "imessage": {
+      "label": "iMessage",
+      "disconnectMessage": "这将清除此助手存储的 Linq 令牌，您的消息将不再送达。您的 Linq 线路仍归您所有。"
+    },
     "email": {
       "label": "电子邮件"
     },
@@ -144,6 +148,12 @@
       "disconnectMessage": "这将清除此助手存储的 Twilio 凭据。您可以稍后重新连接。",
       "disconnectedPitch": "连接您的 Twilio 账户，以便 {assistant} 可以拨打和接听电话。"
     }
+  },
+  "imessageConnectionDetails": {
+    "line": "助手的线路",
+    "address": "您的地址",
+    "token": "Linq 令牌",
+    "tokenSaved": "已保存"
   },
   "emailChannelSection": {
     "apiKeyConfigured": "{providerName} API 密钥已配置。要重新配置，请运行 <code>{setupSkill}</code> 技能。",

@@ -7,6 +7,7 @@ import type { MutationStatus } from "@/components/channel-setup-wizard";
 import { DetailCard } from "@/components/detail-card";
 import { EmptyState } from "@/components/empty-state";
 import { DiscordSetupWizard } from "@/components/discord-setup-wizard";
+import { IMessageSetupWizard } from "@/components/imessage-setup-wizard";
 import { SlackSetupWizard } from "@/components/slack-setup-wizard";
 import { TelegramSetupWizard } from "@/components/telegram-setup-wizard";
 import {
@@ -16,6 +17,7 @@ import {
 import { ChannelTrustFloorSection } from "@/domains/channels/components/channel-trust-floor-section";
 import { EmailChannelSection } from "@/domains/channels/components/email-channel-section";
 import { ConnectedChannelHeader } from "@/domains/channels/components/connected-channel-header";
+import { IMessageConnectionDetails } from "@/domains/channels/components/imessage-connection-details";
 import { SlackChannelCard } from "@/domains/channels/components/slack-channel-card";
 import { SlackChannelSection } from "@/domains/channels/components/slack-channel-section";
 import { SlackConnectionCard } from "@/domains/channels/components/slack-connection-card";
@@ -231,6 +233,8 @@ export function ChannelPanel({
             {...(discordInviteUrl ? { inviteUrl: discordInviteUrl } : {})}
           />
         );
+      case "imessage-wizard":
+        return <IMessageSetupWizard assistantId={assistantId} />;
       case "twilio-credentials":
         return <TwilioCredentialEntry onSave={onSaveTwilioCredentials} />;
       default:
@@ -248,6 +252,9 @@ export function ChannelPanel({
             pending={pending}
             onDisconnect={onDisconnect}
           />
+          {channel.key === "imessage" ? (
+            <IMessageConnectionDetails assistantId={assistantId} />
+          ) : null}
           {meta.hasTrustFloorControl && onPolicyChange ? (
             <ChannelTrustFloorSection
               assistantDisplayName={assistantDisplayName}
@@ -259,7 +266,9 @@ export function ChannelPanel({
             />
           ) : null}
         </>
-      ) : manualEntry && channel.canManualEntry && meta.credentialForm ? (
+      ) : (manualEntry || !meta.disconnectedPitchKey) &&
+        channel.canManualEntry &&
+        meta.credentialForm ? (
         renderCredentialForm(meta.credentialForm)
       ) : (
         // Two different states share this branch. `not_configured` has never

@@ -18,6 +18,7 @@
     "./trust-rules": "./src/trust-rules.ts",
     "./url-normalization": "./src/url-normalization.ts",
     "./handles": "./src/handles.ts",
+    "./linq": "./src/linq.ts",
     "./rpc": "./src/rpc.ts",
     "./attachment-naming": "./src/attachment-naming.ts",
     "./redacted-credential": "./src/redacted-credential.ts",

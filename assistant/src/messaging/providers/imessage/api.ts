@@ -15,7 +15,7 @@ import { getLogger } from "../../../util/logger.js";
 import { retryableCall } from "../retry-policy.js";
 
 const log = getLogger("linq-send");
-const BASE = "https://api.linqapp.com/api/partner/v3";
+export const BASE = "https://api.linqapp.com/api/partner/v3";
 /** Roughly 1s, 2s and 4s apart, before the retry sweep takes over. */
 const SEND_RETRIES = 3;
 const SEND_INITIAL_BACKOFF_MS = 1_000;

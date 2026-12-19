@@ -16,14 +16,14 @@ export interface ChannelSetupSteps<Id extends string> {
 /**
  * Step state for a channel setup wizard.
  *
- * Setup starts at the first step. Every mount is a fresh attempt, and nothing
- * in the product resumes one part-way, so there is no entry point for starting
- * elsewhere.
+ * Setup starts at the first step unless the caller names another, for a
+ * channel that can tell an earlier sitting already finished one.
  */
 export function useChannelSetupSteps<Id extends string>(
   ids: readonly Id[],
+  initialId: Id = ids[0],
 ): ChannelSetupSteps<Id> {
-  const [stepId, setStepId] = useState<Id>(ids[0]);
+  const [stepId, setStepId] = useState<Id>(initialId);
 
   const stepIndex = useMemo(() => ids.indexOf(stepId), [ids, stepId]);
 

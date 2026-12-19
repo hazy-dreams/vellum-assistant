@@ -453,7 +453,8 @@
     "slackConnected": "您的助手已准备好在 Slack 上接收消息。",
     "telegramConnected": "您的助手已准备好在 Telegram 上接收消息。",
     "twilioIntro": "从 <consoleLink>Twilio 控制台</consoleLink> 输入您的 Twilio 凭据。保存后，返回聊天。您的助手将完成电话号码和 Webhook 的配置。",
-    "discordConnected": "Discord 已连接。将机器人添加到服务器后，它将开始在那里回复。"
+    "discordConnected": "Discord 已连接。将机器人添加到服务器后，它将开始在那里回复。",
+    "imessageConnected": "您的助手已准备好在 iMessage 上接收您的消息。"
   },
   "channelThreadControl": {
     "closeAria": "关闭 {channel} 线程",
