@@ -17,8 +17,13 @@ const token = "mock-linq-token";
 const secureKeys = await import("../../../security/secure-keys.js");
 let getToken: ReturnType<typeof spyOn<typeof secureKeys, "getSecureKeyAsync">>;
 
-const { deliverDirect, setChannelActivity, supportsChannelActivity } =
-  await import("../index.js");
+const {
+  deliverDirect,
+  sendChannelReaction,
+  setChannelActivity,
+  supportsChannelActivity,
+  supportsChannelReaction,
+} = await import("../index.js");
 const chatId = "550e8400-e29b-41d4-a716-446655440000";
 const callback = `http://gateway.test/deliver/imessage?chatId=${chatId}`;
 const payload = {
@@ -342,5 +347,98 @@ test("never shows typing outside the pinned chat", async () => {
   await expect(
     setChannelActivity(callback, { chatId, phase: "thinking" }),
   ).rejects.toThrow("does not match");
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+const reaction = {
+  chatId,
+  messageId: "message-1",
+  emoji: "\u{1F44D}",
+  action: "add",
+} as const;
+
+test("reacts with a native tapback when iMessage has one, and a custom emoji otherwise", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response(null, { status: 202 })),
+  );
+  expect(supportsChannelReaction("imessage")).toBe(true);
+  const cases = [
+    ["\u2764\uFE0F", { type: "love" }],
+    ["\u2764", { type: "love" }],
+    ["\u{1F44D}", { type: "like" }],
+    ["\u{1F44E}", { type: "dislike" }],
+    ["\u{1F602}", { type: "laugh" }],
+    ["\u203C\uFE0F", { type: "emphasize" }],
+    ["\u2753", { type: "question" }],
+    ["\u{1F60D}", { type: "custom", custom_emoji: "\u{1F60D}" }],
+    [
+      "\u2764\uFE0F\u200D\u{1F525}",
+      { type: "custom", custom_emoji: "\u2764\uFE0F\u200D\u{1F525}" },
+    ],
+  ] as const;
+  for (const [emoji] of cases) {
+    expect(
+      await sendChannelReaction("imessage", { ...reaction, emoji }),
+    ).toEqual({ ok: true });
+  }
+  expect(
+    fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+  ).toEqual(cases.map(([, body]) => ({ operation: "add", ...body })));
+
+  const [url, init] = fetchSpy.mock.calls[0]!;
+  expect(url).toBe(
+    "https://api.linqapp.com/api/partner/v3/messages/message-1/reactions",
+  );
+  expect(init?.method).toBe("POST");
+  expect(init?.redirect).toBe("error");
+  expect(new Headers(init?.headers).get("Authorization")).toBe(
+    `Bearer ${token}`,
+  );
+});
+
+test("removes a reaction by naming the same one", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response(null, { status: 202 })),
+  );
+  await sendChannelReaction("imessage", { ...reaction, action: "remove" });
+  expect(JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body))).toEqual({
+    operation: "remove",
+    type: "like",
+  });
+});
+
+test("reports a reaction Linq refused or never answered as not delivered", async () => {
+  fetchSpy
+    .mockImplementationOnce(
+      fakeFetch(async () => new Response("bad", { status: 400 })),
+    )
+    .mockImplementationOnce(
+      fakeFetch(async () => {
+        throw new Error("socket hang up");
+      }),
+    );
+  for (let i = 0; i < 2; i++) {
+    expect(await sendChannelReaction("imessage", reaction)).toEqual({
+      ok: false,
+    });
+  }
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+});
+
+test("never sends a reaction outside the pinned chat, without a guardian, or for an emoji name", async () => {
+  expect(
+    await sendChannelReaction("imessage", { ...reaction, chatId: "wrong" }),
+  ).toEqual({ ok: false });
+  expect(
+    await sendChannelReaction("imessage", { ...reaction, emoji: "thumbsup" }),
+  ).toEqual({ ok: false });
+  ipc.mockResolvedValue({ guardians: [{ ...guardian, status: "revoked" }] });
+  expect(await sendChannelReaction("imessage", reaction)).toEqual({
+    ok: false,
+  });
+  configure(false);
+  expect(await sendChannelReaction("imessage", reaction)).toEqual({
+    ok: false,
+  });
   expect(fetchSpy).not.toHaveBeenCalled();
 });
