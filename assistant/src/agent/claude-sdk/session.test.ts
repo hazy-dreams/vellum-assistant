@@ -701,6 +701,58 @@ describe("ClaudeSdkSessionStore", () => {
   });
 });
 
+describe("ClaudeSdkSessionStore.savedSession", () => {
+  test("has nothing before Claude starts a session", async () => {
+    expect(await store.savedSession([user("Hello")])).toBeUndefined();
+  });
+
+  test("finds the message holding the last block Claude saw", async () => {
+    const first = [user("Hello")];
+    const turn = await store.begin({ messages: first, sessionExists });
+    await store.complete(turn, [...first, assistant("Hi")]);
+
+    const later = [
+      user("Hello"),
+      assistant("Hi"),
+      user("Asked another model"),
+      assistant("Another model answered"),
+    ];
+    expect(await store.savedSession(later)).toEqual({
+      sessionId: turn.sessionId,
+      lastSeenMessage: 1,
+    });
+  });
+
+  test("keeps the session when its last block is no longer in history", async () => {
+    const first = [user("Hello")];
+    const turn = await store.begin({ messages: first, sessionExists });
+    await store.complete(turn, [...first, assistant("Hi")]);
+
+    expect(await store.savedSession([user("Something else")])).toEqual({
+      sessionId: turn.sessionId,
+    });
+  });
+
+  test("ignores a session saved for another conversation folder", async () => {
+    const first = [user("Hello")];
+    const turn = await store.begin({ messages: first, sessionExists });
+    await store.complete(turn, [...first, assistant("Hi")]);
+    const moved = join(directory, "moved");
+    await mkdir(moved);
+    await copyFile(
+      join(directory, SESSION_FILENAME),
+      join(moved, SESSION_FILENAME),
+    );
+
+    expect(
+      await new ClaudeSdkSessionStore(moved).savedSession([
+        ...first,
+        assistant("Hi"),
+      ]),
+    ).toBeUndefined();
+  });
+});
+
 describe("prepareSdkPrompt", () => {
   test("frames prior roles and tools as inert data and omits hidden/UI content", async () => {
     const prompt = await prepareSdkPrompt([

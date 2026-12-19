@@ -47,6 +47,7 @@ import { preflightClaudeSdkAuth } from "./auth.js";
 import { resolveClaudeSdkInferenceOptions } from "./inference-options.js";
 import {
   claudeSdkIsolationOptions,
+  claudeSessionExists,
   resolveClaudeExecutable,
 } from "./launch.js";
 import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
@@ -101,14 +102,6 @@ export interface ClaudeSdkRunResult extends AgentLoopRunResult {
    * compaction; `newMessages` holds only output after it.
    */
   compacted?: boolean;
-}
-
-async function claudeSessionExists(
-  sessionId: string,
-  cwd: string,
-): Promise<boolean> {
-  const { getSessionInfo } = await import("@anthropic-ai/claude-agent-sdk");
-  return (await getSessionInfo(sessionId, { dir: cwd })) !== undefined;
 }
 
 /** Streaming input stays open for hook-requested continuations, then drains. */

@@ -393,6 +393,69 @@ describe("Conversation.summarizeUpToMessage", () => {
     expect(compactCalls[0].messages).toHaveLength(6);
   });
 
+  test("a Claude chat saves Claude's own summary at the chosen turn", async () => {
+    const conversation = makeConversation();
+    const compactClaudeSession = mock(async () => ({
+      summary: "Claude's summary",
+      keepFrom: 4,
+    }));
+    Object.assign(conversation, { compactClaudeSession });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactClaudeSession).toHaveBeenCalledWith({
+      keepFrom: 4,
+      instructions:
+        'Keep the conversation from the message starting "u3" onward in full detail, and summarize only what came before it.',
+    });
+    expect(compactCalls).toHaveLength(1);
+    expect(compactCalls[0].fixedTailStartIndex).toBe(4);
+    expect(compactCalls[0].fixedBoundaryRowIndex).toBe(4);
+    expect(compactCalls[0].harnessSummary).toBe("Claude's summary");
+  });
+
+  test("a Claude chat never cuts a character in half in the instructions", async () => {
+    // 199 code units, then an emoji whose surrogate pair straddles the limit.
+    mockDbMessages[4] = {
+      ...mockDbMessages[4]!,
+      content: [{ type: "text", text: `${"x".repeat(199)}\u{1F600} and more` }],
+    };
+    const conversation = makeConversation();
+    const compactClaudeSession = mock(
+      async (_options: { instructions?: string }) => null,
+    );
+    Object.assign(conversation, { compactClaudeSession });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    const instructions = compactClaudeSession.mock.calls[0]![0].instructions!;
+    expect(instructions).toContain(`"${"x".repeat(199)}"`);
+    expect(instructions).not.toContain("\uD83D");
+  });
+
+  test("a Claude chat keeps from Claude's last message when it saw less", async () => {
+    const conversation = makeConversation();
+    Object.assign(conversation, {
+      compactClaudeSession: async () => ({
+        summary: "Claude's summary",
+        keepFrom: 3,
+      }),
+    });
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactCalls[0].fixedTailStartIndex).toBe(3);
+    expect(compactCalls[0].fixedBoundaryRowIndex).toBe(3);
+  });
+
+  test("other models summarize with Vellum's compactor", async () => {
+    const conversation = makeConversation();
+
+    await conversation.summarizeUpToMessage("m4");
+
+    expect(compactCalls[0].harnessSummary).toBeUndefined();
+  });
+
   test("offsets by the summary message and the compacted row prefix", async () => {
     mockConversation.contextSummary = "earlier summary";
     mockConversation.contextCompactedMessageCount = 2;

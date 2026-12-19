@@ -1,0 +1,114 @@
+import { describe, expect, mock, test } from "bun:test";
+
+import type { ClaudeSessionCompaction } from "../agent/claude-sdk/compact.js";
+import { Conversation } from "../daemon/conversation.js";
+import { formatCleanResult } from "../daemon/conversation-process.js";
+import { resolveStoredMessageText } from "../i18n/index.js";
+import type { Message } from "../providers/types.js";
+
+const history: Message[] = [
+  { role: "user", content: [{ type: "text", text: "Hello" }] },
+  { role: "assistant", content: [{ type: "text", text: "Hi" }] },
+];
+
+/** `forceCompact` over a stand-in for the state it reads. */
+function compacting(claude: ClaudeSessionCompaction | null) {
+  const result = { compacted: true };
+  const runCompaction = mock(
+    async (_force: boolean, _sizing?: unknown, _opts?: unknown) => result,
+  );
+  const self = {
+    compactClaudeSession: mock(async () => claude),
+    runCompaction,
+    runUserCompaction: (run: () => Promise<unknown>) => run(),
+  };
+  return {
+    result,
+    runCompaction,
+    forceCompact: () =>
+      Conversation.prototype.forceCompact.call(self as unknown as Conversation),
+  };
+}
+
+describe("Conversation.forceCompact", () => {
+  test("saves Claude's own summary in a Claude chat", async () => {
+    const claude = compacting({ summary: "Claude's summary", keepFrom: 1 });
+
+    expect(await claude.forceCompact()).toBe(claude.result as never);
+    expect(claude.runCompaction).toHaveBeenCalledWith(true, undefined, {
+      fixedTailStartIndex: 1,
+      harnessSummary: "Claude's summary",
+    });
+  });
+
+  test("runs Vellum's compactor when Claude has nothing to compact", async () => {
+    const native = compacting(null);
+
+    await native.forceCompact();
+    expect(native.runCompaction).toHaveBeenCalledWith(
+      true,
+      undefined,
+      undefined,
+    );
+  });
+});
+
+describe("Conversation.compactClaudeSession", () => {
+  test("leaves conversations on other models to Vellum's compactor", async () => {
+    const self = { compactsItself: () => false };
+    const compact = (
+      Conversation.prototype as unknown as {
+        compactClaudeSession: () => Promise<ClaudeSessionCompaction | null>;
+      }
+    ).compactClaudeSession;
+
+    expect(await compact.call(self)).toBeNull();
+  });
+});
+
+describe("Conversation.forceClean", () => {
+  function cleaning(compactsItself: boolean) {
+    const self = {
+      compactsItself: () => compactsItself,
+      calculateTokens: async () => 1_234,
+      contextWindowManager: { maxInputTokens: 200_000 },
+      messages: history,
+      conversationId: "conv-clean",
+    };
+    return {
+      self,
+      forceClean: () =>
+        Conversation.prototype.forceClean.call(self as unknown as Conversation),
+    };
+  }
+
+  test("leaves a Claude chat untouched, since Claude manages its context", async () => {
+    const claude = cleaning(true);
+
+    expect(await claude.forceClean()).toEqual({
+      previousEstimatedInputTokens: 1_234,
+      estimatedInputTokens: 1_234,
+      maxInputTokens: 200_000,
+      preservedMessages: 2,
+      selfManaged: true,
+    });
+    expect(claude.self.messages).toBe(history);
+  });
+
+  test("stores why nothing was cleaned as a translatable key", () => {
+    expect(
+      formatCleanResult({
+        previousEstimatedInputTokens: 1_234,
+        estimatedInputTokens: 1_234,
+        maxInputTokens: 200_000,
+        preservedMessages: 2,
+        selfManaged: true,
+      }),
+    ).toBe("conversation.clean.selfManaged");
+    expect(
+      resolveStoredMessageText("conversation.clean.selfManaged", "es"),
+    ).toBe(
+      "No hay nada que limpiar. Claude gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
+    );
+  });
+});

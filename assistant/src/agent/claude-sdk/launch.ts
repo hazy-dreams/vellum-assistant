@@ -7,6 +7,15 @@ export function resolveClaudeExecutable(): string | null {
   return getConfig().llm.claudeAgentSdk?.executablePath ?? Bun.which("claude");
 }
 
+/** Whether Claude still has the session's transcript. */
+export async function claudeSessionExists(
+  sessionId: string,
+  cwd: string,
+): Promise<boolean> {
+  const { getSessionInfo } = await import("@anthropic-ai/claude-agent-sdk");
+  return (await getSessionInfo(sessionId, { dir: cwd })) !== undefined;
+}
+
 /** Window range Claude Code accepts for `autoCompactWindow`. */
 const MIN_AUTO_COMPACT_WINDOW = 100_000;
 const MAX_AUTO_COMPACT_WINDOW = 1_000_000;
