@@ -1,11 +1,10 @@
 /**
- * Liveness for the Slack Socket Mode connection.
+ * Liveness for a channel WebSocket whose protocol has no heartbeat of its own
+ * (Slack Socket Mode, AgentMail).
  *
- * Socket Mode carries no application-level heartbeat. The protocol delivers
- * an opening `hello`, workspace events, and a rotation `disconnect`, and
- * nothing else. A workspace can be legitimately silent for hours, so "no
- * frames lately" says nothing about whether the socket still works, and any
- * detector built on inbound quiet either misses real deaths or kills healthy
+ * Such a connection can be legitimately silent for hours, so "no frames
+ * lately" says nothing about whether the socket still works, and any detector
+ * built on inbound quiet either misses real deaths or kills healthy
  * connections. The one signal that separates a quiet socket from a dead one
  * is the WebSocket layer's own ping/pong, and the only way to obtain that
  * signal on demand is to send a ping and require a pong back.
@@ -14,13 +13,11 @@
  * frame and arms a deadline; a pong disarms it, and a deadline that expires
  * means the connection is gone. Because the probe is generated locally,
  * detection latency is bounded by the probe cadence rather than by whatever
- * the workspace happens to be doing.
+ * the provider happens to be sending.
  *
  * This is deliberately not the Discord client's shape (`discord/heartbeat.ts`).
  * There, op 1 / op 11 is an application-protocol exchange the gateway must
  * perform anyway, so liveness rides on a beat that has to happen regardless.
- * Slack requires no such beat; the ping frame exists purely for this check,
- * and it lives at the transport layer rather than in the event stream.
  *
  * Timers are injectable, so the whole watchdog is testable without real time.
  */
@@ -70,7 +67,7 @@ export const DEFAULT_PROBE_INTERVAL_MS = 30_000;
  */
 export const DEFAULT_PONG_DEADLINE_MS = 10_000;
 
-export type SlackSocketLivenessOptions = {
+export type SocketLivenessOptions = {
   /**
    * Called once when the connection is judged dead. The watchdog has already
    * stopped itself by then, so the handler is free to tear down and restart.
@@ -84,7 +81,7 @@ export type SlackSocketLivenessOptions = {
   pongDeadlineMs?: number;
 };
 
-export class SlackSocketLiveness {
+export class SocketLiveness {
   private readonly schedule: ScheduleFn;
   private readonly now: () => number;
   private readonly probeIntervalMs: number;
@@ -96,7 +93,7 @@ export class SlackSocketLiveness {
   private probeSentAt: number | undefined;
   private lastPongTimestamp: number | undefined;
 
-  constructor(private readonly options: SlackSocketLivenessOptions) {
+  constructor(private readonly options: SocketLivenessOptions) {
     this.schedule = options.schedule ?? defaultSchedule;
     this.now = options.now ?? Date.now;
     this.probeIntervalMs = options.probeIntervalMs ?? DEFAULT_PROBE_INTERVAL_MS;
@@ -118,7 +115,7 @@ export class SlackSocketLiveness {
    * Record an inbound pong, clearing the outstanding probe deadline.
    *
    * A pong that cannot be matched to an outstanding probe still clears the
-   * deadline. Slack answers one pong per ping, so the ambiguous case is
+   * deadline. A peer answers one pong per ping, so the ambiguous case is
    * vanishingly rare, and resolving it toward "alive" is the safe direction:
    * a genuinely dead socket produces no pongs at all, so no amount of
    * mismatching can keep this watchdog from firing on one.

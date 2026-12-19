@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   DEFAULT_PONG_DEADLINE_MS,
   DEFAULT_PROBE_INTERVAL_MS,
-  SlackSocketLiveness,
+  SocketLiveness,
   type LivenessDeathReason,
 } from "./socket-liveness.js";
 import type { CancelTimer, ScheduleFn } from "../util/schedule.js";
@@ -52,7 +52,7 @@ function makeWatchdog() {
   const deaths: LivenessDeathReason[] = [];
   const roundTrips: number[] = [];
   const ping = mock(() => {});
-  const liveness = new SlackSocketLiveness({
+  const liveness = new SocketLiveness({
     schedule: clock.schedule,
     now: clock.now,
     onDead: (reason) => deaths.push(reason),
@@ -61,7 +61,7 @@ function makeWatchdog() {
   return { clock, deaths, roundTrips, ping, liveness };
 }
 
-describe("SlackSocketLiveness", () => {
+describe("SocketLiveness", () => {
   test("probes the socket once per interval", () => {
     const { clock, ping, liveness } = makeWatchdog();
     liveness.start({ ping });

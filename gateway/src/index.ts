@@ -19,7 +19,10 @@ import { validateEdgeToken, mintServiceToken } from "./auth/token-exchange.js";
 import { findGuardianForChannelActor } from "./auth/guardian-bootstrap.js";
 import { AuthFallbackReporter } from "./auth-fallback-reporter.js";
 import { loopbackFallbackCountTracker } from "./http/middleware/auth.js";
-import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
+import {
+  EmailConfigSchema,
+  EnabledIMessageConfigSchema,
+} from "@vellumai/service-contracts/channels";
 import { readConfigFileOrEmpty } from "./config-file-utils.js";
 import { ConfigFileCache } from "./config-file-cache.js";
 import { ConfigFileWatcher } from "./config-file-watcher.js";
@@ -213,6 +216,7 @@ import { downloadSlackFile } from "./slack/download.js";
 import { slackBotContactNote } from "./slack/actor.js";
 import { DiscordGatewayClient } from "./discord/gateway-socket.js";
 import { createDiscordInboundEventHandler } from "./discord/forward.js";
+import { AgentMailChannel } from "./email/agentmail/channel.js";
 import { IMessageChannel } from "./imessage/channel.js";
 import { getGatewaySecurityDir } from "./paths.js";
 import { handleInbound } from "./handlers/handle-inbound.js";
@@ -2898,6 +2902,36 @@ async function main() {
     return run;
   }
 
+  // ── AgentMail inbox lifecycle ──
+  let agentMailChannel: AgentMailChannel | null = null;
+  let agentMailGeneration = 0;
+
+  async function startAgentMailChannel(): Promise<void> {
+    const generation = ++agentMailGeneration;
+    agentMailChannel?.stop();
+    agentMailChannel = null;
+    const inbox = EmailConfigSchema.safeParse(readConfigFileOrEmpty().email)
+      .data?.agentmail;
+    if (!inbox) {
+      return;
+    }
+    const apiKey = await credentialCache.get(
+      credentialKey("agentmail", "api_key"),
+    );
+    if (!apiKey || draining || generation !== agentMailGeneration) {
+      return;
+    }
+    agentMailChannel = new AgentMailChannel({
+      config,
+      log,
+      apiKey,
+      ...inbox,
+      stateDir: getGatewaySecurityDir(),
+      notifyRecordActivity,
+    });
+    agentMailChannel.start();
+  }
+
   // Lazily bound below, once `remoteFeatureFlagSync` is constructed, so the
   // credential-change callback can trigger an immediate per-assistant flag
   // re-sync. On a warm-pool claim the `vellum` credentials change to the
@@ -2987,6 +3021,12 @@ async function main() {
           { err },
           "Failed to restart iMessage channel after credential change",
         );
+      });
+    }
+
+    if (changed.has("agentmail")) {
+      startAgentMailChannel().catch((err) => {
+        log.error({ err }, "Failed to restart AgentMail after key change");
       });
     }
 
@@ -3118,6 +3158,12 @@ async function main() {
       });
     }
 
+    if (event.changedKeys.has("email")) {
+      startAgentMailChannel().catch((err) => {
+        log.error({ err }, "Failed to restart AgentMail after config change");
+      });
+    }
+
     if (event.changedKeys.has("slack")) {
       startSlackSocket().catch((err) => {
         log.error(
@@ -3168,6 +3214,7 @@ async function main() {
       slack: () => slackSocketClient,
       discord: () => discordGatewayClient,
       imessage: () => imessageChannel,
+      email: () => agentMailChannel,
     }),
     ...trustRulesRoutes,
     ...createVelayRoutes(velayTunnelClient),
@@ -3292,6 +3339,8 @@ async function main() {
       discordGatewayClient.stop();
       discordGatewayClient = null;
     }
+    agentMailChannel?.stop();
+    agentMailChannel = null;
     shutdownTasks.push(
       imessageReconciliation.then(async () => {
         await imessageChannel?.stop();

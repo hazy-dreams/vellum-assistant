@@ -407,6 +407,11 @@ export const LINQ_CREDENTIAL_SPEC: ServiceCredentialSpec = {
   requiredFields: ["api_token"],
 } as const;
 
+export const AGENTMAIL_CREDENTIAL_SPEC: ServiceCredentialSpec = {
+  service: "agentmail",
+  requiredFields: ["api_key"],
+} as const;
+
 export const VELLUM_CREDENTIAL_SPEC: ServiceCredentialSpec = {
   service: "vellum",
   requiredFields: ["platform_base_url", "assistant_api_key", "webhook_secret"],
@@ -419,5 +424,6 @@ export const ALL_CREDENTIAL_SPECS: readonly ServiceCredentialSpec[] = [
   SLACK_CHANNEL_CREDENTIAL_SPEC,
   DISCORD_CHANNEL_CREDENTIAL_SPEC,
   LINQ_CREDENTIAL_SPEC,
+  AGENTMAIL_CREDENTIAL_SPEC,
   VELLUM_CREDENTIAL_SPEC,
 ];

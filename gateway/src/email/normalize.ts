@@ -214,51 +214,61 @@ export function evaluateSenderAuthentication(args: {
   }
   const results = raw.toLowerCase();
 
-  // The receiver's DMARC verdict is authoritative for the visible RFC5322.From
-  // domain: it applied that domain's own published policy (including its
-  // alignment mode), which the relaxed DKIM-alignment heuristic below cannot
-  // see. So honor a present verdict before falling back:
-  //  - `pass` → the From: is authenticated.
-  //  - `none` → the domain publishes no DMARC policy, i.e. no determination
-  //    exists (materially the same as an absent header); fall through to the
-  //    aligned-DKIM check, which is exactly the signal the fallback exists for.
-  //  - `bestguesspass` → Microsoft 365's verdict for the same no-policy
-  //    situation (no DMARC record published, but an implicit policy would have
-  //    passed) — a non-failure, so it also falls through.
-  //  - anything else (`fail`, `temperror`, `permerror`, …) → the receiver did
-  //    not affirm the From:, so we must NOT substitute our own alignment
-  //    heuristic and re-authenticate a sender it declined. Fail closed.
-  const dmarc = results.match(/\bdmarc=(\w+)/);
-  if (dmarc) {
-    const verdict = dmarc[1];
-    if (verdict === "pass") {
-      return true;
-    }
-    if (verdict !== "none" && verdict !== "bestguesspass") {
-      return false;
-    }
-  }
-
-  // Fallback: a DKIM pass whose signing domain aligns with the From: domain.
-  // Reached only when the receiver made no DMARC determination (no `dmarc=`
-  // token, `dmarc=none`, or `dmarc=bestguesspass`). Methods in Authentication-Results are
-  // `;`-separated (RFC 8601), so scope each DKIM verdict to the domain in its
-  // own method chunk.
-  const fromDomain = domainOfEmail(args.fromEmail);
+  // Methods in Authentication-Results are `;`-separated (RFC 8601), so scope
+  // each DKIM verdict to the domain in its own method chunk.
+  const dkimPassDomains: string[] = [];
   for (const chunk of results.split(";")) {
-    const dkim = chunk.match(/\bdkim=(\w+)/);
-    if (!dkim || dkim[1] !== "pass") {
+    if (chunk.match(/\bdkim=(\w+)/)?.[1] !== "pass") {
       continue;
     }
     for (const m of chunk.matchAll(/header\.(?:d|i)=@?([^\s;]+)/g)) {
-      const authDomain = m[1].trim().replace(/>+$/, "");
-      if (domainsAligned(fromDomain, authDomain)) {
-        return true;
-      }
+      dkimPassDomains.push(m[1].trim().replace(/>+$/, ""));
     }
   }
 
-  return false;
+  return isSenderAuthentic({
+    dmarc: results.match(/\bdmarc=(\w+)/)?.[1],
+    dkimPassDomains,
+    fromEmail: args.fromEmail,
+  });
+}
+
+/**
+ * Whether the receiver's verdicts authenticate the visible RFC5322.From
+ * address. The one policy every email provider's results are judged by,
+ * however the provider reports them.
+ *
+ * The DMARC verdict is authoritative: the receiver applied the domain's own
+ * published policy, including its alignment mode, which the relaxed DKIM
+ * alignment below cannot see. So:
+ *  - `pass`: the From: is authenticated.
+ *  - absent or `none`: the domain publishes no DMARC policy, so there is no
+ *    determination, and a DKIM pass aligned with the From: domain decides.
+ *  - `bestguesspass`: Microsoft 365's verdict for the same no-policy
+ *    situation, so it also falls through.
+ *  - anything else (`fail`, `temperror`, `permerror`): the receiver declined
+ *    to affirm the From:, so the DKIM heuristic must not overrule it.
+ */
+export function isSenderAuthentic(args: {
+  dmarc: string | undefined;
+  /** Signing domains whose DKIM signature passed. */
+  dkimPassDomains: readonly string[];
+  fromEmail: string;
+}): boolean {
+  if (args.dmarc === "pass") {
+    return true;
+  }
+  if (
+    args.dmarc !== undefined &&
+    args.dmarc !== "none" &&
+    args.dmarc !== "bestguesspass"
+  ) {
+    return false;
+  }
+  const fromDomain = domainOfEmail(args.fromEmail);
+  return args.dkimPassDomains.some((domain) =>
+    domainsAligned(fromDomain, domain.toLowerCase()),
+  );
 }
 
 /**

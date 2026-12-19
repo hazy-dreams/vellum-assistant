@@ -12,7 +12,7 @@ import { getGatewayDb } from "../../db/connection.js";
 import { ContactStore } from "../../db/contact-store.js";
 import { actorTokenRecords, contacts } from "../../db/schema.js";
 
-const INVITE_CODE = "123456";
+export const INVITE_CODE = "123456";
 const INVITE_TOKEN = "tok_raw_abc123";
 const INVITE_CHANNEL = "telegram";
 const VOICE_CALLER = "+15555550100";

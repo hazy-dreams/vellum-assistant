@@ -52,6 +52,17 @@ export const IMessageConfigSchema = z.union([
   }),
 ]);
 
+/** The connected AgentMail inbox. Its API key is a credential, not config. */
+export const AgentMailConfigSchema = z.object({
+  inboxId: z.string().min(1),
+  address: z.email(),
+});
+export const EmailConfigSchema = z.object({
+  /** Address of an inbox reached through a webhook provider. */
+  address: z.string().optional(),
+  agentmail: AgentMailConfigSchema.optional(),
+});
+
 export const CHANNEL_IDS = [
   "telegram",
   "phone",

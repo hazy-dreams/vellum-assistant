@@ -44,7 +44,7 @@ import {
 } from "./reaction-normalizer.js";
 import { enrichNormalizedActor } from "./actor.js";
 import { resolveSlackChannelIsPrivate } from "./user-directory.js";
-import { SlackSocketLiveness } from "./socket-liveness.js";
+import { SocketLiveness } from "../channels/socket-liveness.js";
 import {
   defaultSchedule,
   type CancelTimer,
@@ -318,7 +318,7 @@ export class SlackSocketModeClient {
   private connecting = false;
   private readonly createSocket: (url: string) => SlackSocketLike;
   private readonly schedule: ScheduleFn;
-  private readonly liveness: SlackSocketLiveness;
+  private readonly liveness: SocketLiveness;
   private cancelConnectDeadline: CancelTimer | null = null;
   private running = false;
   private readonly backoff = new ExponentialBackoff({
@@ -347,7 +347,7 @@ export class SlackSocketModeClient {
     this.store = new SlackStore();
     this.createSocket = deps.createSocket ?? defaultCreateSocket;
     this.schedule = deps.schedule ?? defaultSchedule;
-    this.liveness = new SlackSocketLiveness({
+    this.liveness = new SocketLiveness({
       schedule: this.schedule,
       now: deps.now,
       onRoundTrip: (roundTripMs) => {

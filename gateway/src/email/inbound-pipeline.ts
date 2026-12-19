@@ -47,6 +47,8 @@ export interface EmailInboundPipelineOptions {
   traceId: string | undefined;
   /** Undefined when the provider has no send credentials — replies are skipped. */
   sendReply: EmailReplySender | undefined;
+  /** See `HandleInboundOptions.holdBelowFloor`. */
+  holdBelowFloor?: boolean;
   /** Extra fields for the received/forwarded log lines (e.g. Resend emailId). */
   logFields?: Record<string, unknown>;
 }
@@ -111,6 +113,7 @@ export async function runEmailInboundPipeline(
     vellumPayload,
     traceId,
     sendReply,
+    holdBelowFloor,
     logFields,
   } = opts;
 
@@ -198,6 +201,7 @@ export async function runEmailInboundPipeline(
       // Provider SPF/DKIM/DMARC verdict (from the normalizer). `false` collapses
       // a forged `From:` out of guardian/trusted_contact; `undefined` is a no-op.
       senderAuthenticated,
+      ...(holdBelowFloor ? { holdBelowFloor } : {}),
       sourceMetadata: {
         emailProvider: source,
         emailSubject: vellumPayload.subject ?? undefined,
@@ -251,6 +255,10 @@ export async function runEmailInboundPipeline(
       dedupCache,
       dedupKey,
       () => {
+        if (result.held) {
+          log.info({ eventId }, `${label} email left in the inbox`);
+          return;
+        }
         log.warn(
           { from: senderAddress, to: recipientAddress },
           `${label} email routing rejected after forwarding attempt`,
