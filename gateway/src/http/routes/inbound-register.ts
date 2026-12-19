@@ -6,8 +6,7 @@
  * providers with an identity API (Mailgun), the gateway cross-verifies
  * the email against the API response. For BYO providers without one
  * (Resend), it validates that the stored API key is functional (proving
- * account ownership) and trusts the provided email. For platform-managed
- * email (type "vellum"), the route's edge-scoped auth is sufficient.
+ * account ownership) and trusts the provided email.
  *
  * On success, creates a guardian email channel binding directly in both
  * the assistant and gateway databases (dual-write).
@@ -25,7 +24,6 @@ import { credentialKey } from "../../credential-key.js";
 import { getLogger } from "../../logger.js";
 import { validateMailgunEmail } from "./mailgun-identity.js";
 import { validateResendEmail } from "./resend-identity.js";
-import { validateVellumEmail } from "./vellum-identity.js";
 
 const log = getLogger("inbound-register");
 
@@ -57,10 +55,7 @@ type EmailValidator = (
 const providerValidators: Record<string, EmailValidator> = {
   resend: validateResendEmail,
   mailgun: validateMailgunEmail,
-  vellum: validateVellumEmail,
 };
-
-const selfAuthenticatedProviders = new Set(["vellum"]);
 
 // ---------------------------------------------------------------------------
 // Guardian lookup
@@ -136,25 +131,19 @@ export function createInboundRegisterHandler(
 
     // ── Resolve API key from credential cache ───────────────────
 
-    let apiKey = "";
-
-    if (!selfAuthenticatedProviders.has(providerType)) {
-      const apiKeyCredKey = credentialKey(providerType, "api_key");
-      const resolvedKey = await credentialCache.get(apiKeyCredKey, {
-        force: true,
-      });
-
-      if (!resolvedKey) {
-        log.warn(
-          { providerType },
-          "No API key configured for provider — cannot auto-verify guardian",
-        );
-        return Response.json(
-          { error: `No API key configured for ${providerType}` },
-          { status: 409 },
-        );
-      }
-      apiKey = resolvedKey;
+    const apiKey = await credentialCache.get(
+      credentialKey(providerType, "api_key"),
+      { force: true },
+    );
+    if (!apiKey) {
+      log.warn(
+        { providerType },
+        "No API key configured for provider, cannot auto-verify guardian",
+      );
+      return Response.json(
+        { error: `No API key configured for ${providerType}` },
+        { status: 409 },
+      );
     }
 
     // ── Validate email with provider ────────────────────────────

@@ -407,7 +407,7 @@ export const LINQ_CREDENTIAL_SPEC: ServiceCredentialSpec = {
   requiredFields: ["api_token"],
 } as const;
 
-export const AGENTMAIL_CREDENTIAL_SPEC: ServiceCredentialSpec = {
+const AGENTMAIL_CREDENTIAL_SPEC: ServiceCredentialSpec = {
   service: "agentmail",
   requiredFields: ["api_key"],
 } as const;

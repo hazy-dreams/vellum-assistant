@@ -26,21 +26,15 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter } from "react-router";
 
-import {
-  assistantsDomainsListOptions,
-  assistantsDomainsListSetQueryData,
-  organizationsBillingPlansRetrieveQueryKey,
-  organizationsBillingSubscriptionOnboardingRetrieveSetQueryData,
-} from "@/generated/api/@tanstack/react-query.gen";
+import { organizationsBillingPlansRetrieveQueryKey } from "@/generated/api/@tanstack/react-query.gen";
 import * as sdkGen from "@/generated/api/sdk.gen";
 import type {
   Assistant,
   EnsureProvisionedResponse,
   OnboardingStateResponse,
   OperationalStatus,
-  PaginatedAssistantDomainList,
   PlanListResponse,
   SubscriptionResponse,
 } from "@/generated/api/types.gen";
@@ -86,14 +80,10 @@ mock.module("@vellumai/design-library/components/toast", () => ({
   },
 }));
 
-// The complete step selects the provisioning target; record the ids rather
-// than write the real selection, which mirrors to a lockfile the test has no
-// daemon for, and so the hand-off can be shown never to select one.
-const selectedAssistantIds: Array<string | null> = [];
+// The complete step selects the provisioning target, and the real selection
+// mirrors to a lockfile the test has no daemon for.
 mock.module("@/assistant/selection", () => ({
-  setSelectedAssistant: async (id: string | null) => {
-    selectedAssistantIds.push(id);
-  },
+  setSelectedAssistant: async () => {},
 }));
 
 const realDateNow = Date.now.bind(Date);
@@ -209,24 +199,6 @@ function plansWithCredits(): PlanListResponse {
   };
 }
 
-function makeDomains(hasDomain: boolean): PaginatedAssistantDomainList {
-  return {
-    count: hasDomain ? 1 : 0,
-    next: null,
-    previous: null,
-    results: hasDomain
-      ? [
-          {
-            id: "domain-1",
-            subdomain: "velly",
-            created: "2026-07-01T00:00:00Z",
-            modified: "2026-07-01T00:00:00Z",
-          },
-        ]
-      : [],
-  };
-}
-
 let subscriptionPlanId: SubscriptionResponse["plan_id"] = "base";
 let onboardingResponse = makeOnboarding();
 let assistantResponse = makeAssistant("small", 10);
@@ -241,18 +213,8 @@ let ensureResponse = makeEnsureResponse("started");
 let ensureError: unknown = null;
 /** When set, reconcile responses hold until this promise resolves. */
 let ensureHold: Promise<void> | null = null;
-/** Domains list the modal-level resize query reads; empty by default. */
-let domainsResponse: PaginatedAssistantDomainList = makeDomains(false);
-/** Counts modal-level domains fetches so tests can assert it never fires. */
-let domainsCalls = 0;
-/** When set, the domains list rejects (models the endpoint failing). */
-let domainsFails = false;
-/** When set, domains responses hold until this promise resolves. */
-let domainsHold: Promise<void> | null = null;
 /** When set, the active-assistant lookup rejects (an org with no fleet). */
 let activeAssistantFails = false;
-/** Counts domain-attach submissions so tests can assert none is ever made. */
-let domainCreateCalls = 0;
 
 mock.module("@/generated/api/sdk.gen", () => ({
   ...sdkGen,
@@ -291,20 +253,6 @@ mock.module("@/generated/api/sdk.gen", () => ({
     const result = { data: ensureResponse, response: { ok: true } };
     return ensureHold ? ensureHold.then(() => result) : Promise.resolve(result);
   },
-  assistantsDomainsList: () => {
-    domainsCalls += 1;
-    if (domainsFails) {
-      return Promise.reject(new Error("500 Internal Server Error"));
-    }
-    const result = { data: domainsResponse, response: { ok: true } };
-    return domainsHold
-      ? domainsHold.then(() => result)
-      : Promise.resolve(result);
-  },
-  organizationsBillingSubscriptionOnboardingDomainCreate: () => {
-    domainCreateCalls += 1;
-    return Promise.resolve({ data: { status: "ok" }, response: { ok: true } });
-  },
 }));
 
 const { BillingOnboardingModal } = await import("./billing-onboarding-modal");
@@ -317,12 +265,6 @@ const { PROVISIONING_SURFACE } = await import("./provisioning-state");
  * `use-held-phase.test.ts` and `provisioning-state.test.tsx` own that.
  */
 const TEST_DWELL_MS = 250;
-
-/** Where the router is, for the hand-off that leaves the wizard by navigating. */
-function LocationProbe() {
-  const location = useLocation();
-  return <div data-testid="loc">{location.pathname}</div>;
-}
 
 function renderModal({
   mode,
@@ -343,7 +285,7 @@ function renderModal({
   }
   const onClose = mock(() => {});
   const tree = (open: boolean) => (
-    <MemoryRouter initialEntries={["/assistant/settings/usage?tab=billing"]}>
+    <MemoryRouter>
       <QueryClientProvider client={client}>
         <BillingOnboardingModal
           open={open}
@@ -354,7 +296,6 @@ function renderModal({
           resizeContext={resizeContext}
         />
       </QueryClientProvider>
-      <LocationProbe />
     </MemoryRouter>
   );
   const view = render(tree(true));
@@ -374,15 +315,9 @@ beforeEach(() => {
   ensureResponse = makeEnsureResponse("started");
   ensureError = null;
   ensureHold = null;
-  domainsResponse = makeDomains(false);
-  domainsCalls = 0;
-  domainsFails = false;
-  domainsHold = null;
   activeAssistantFails = false;
-  domainCreateCalls = 0;
   dateNowOffsetMs = 0;
   toastInfoCalls.length = 0;
-  selectedAssistantIds.length = 0;
   sessionStorage.clear();
 });
 
@@ -395,9 +330,9 @@ afterAll(() => {
 });
 
 describe("BillingOnboardingModal", () => {
-  test("happy path: confirm → resize observed → done → hands off to the inbox", async () => {
+  test("happy path: confirm → resize observed → done → complete", async () => {
     saveCheckoutIntent({ kind: "package", packageKey: "super" });
-    const { client, getByText, getByTestId, onClose } = renderModal();
+    const { client, getByText, onClose } = renderModal();
 
     await waitFor(() =>
       expect(getByText("Confirming your upgrade…")).toBeTruthy(),
@@ -424,13 +359,11 @@ describe("BillingOnboardingModal", () => {
     await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
       timeout: 5000,
     });
-    // The celebration dwell elapses and the wizard leaves for the inbox's
-    // setup card, where the address is made.
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
+    // The celebration dwell elapses and the wizard finishes in place.
+    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(onClose).not.toHaveBeenCalled();
   }, 20_000);
 
   test("a stash still carrying the signup marker is not named as purchased", async () => {
@@ -453,11 +386,10 @@ describe("BillingOnboardingModal", () => {
     expect(queryByText("Super")).toBeNull();
   });
 
-  test("domain_setup_available false skips straight to complete, clearing the intent there", async () => {
+  test("reaching complete clears the checkout intent", async () => {
     saveCheckoutIntent({ kind: "package", packageKey: "super" });
     subscriptionPlanId = "pro";
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
-    const { client, getByText, queryByText } = renderModal();
+    const { client, getByText } = renderModal();
 
     await waitFor(
       () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
@@ -475,24 +407,19 @@ describe("BillingOnboardingModal", () => {
     await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
       timeout: 5000,
     });
-    expect(queryByText("Assistant Email")).toBeNull();
     expect(readCheckoutIntent()).toBeNull();
-    // Checkout mode never fires the modal-level domains query.
-    expect(domainsCalls).toBe(0);
   });
 
-  test("no assistant to attach a domain to skips straight to complete", async () => {
+  test("an org with no assistant still completes", async () => {
     saveCheckoutIntent({ kind: "package", packageKey: "super" });
     subscriptionPlanId = "pro";
-    // An org whose fleet holds nothing the caller can attach a domain to: the
-    // onboarding payload names no primary assistant and there is no active one
-    // either. The platform answers the reconcile `not_applicable` — there is
-    // nothing to provision — and the domain POST would 409, so the step must
-    // never be offered.
+    // The onboarding payload names no primary assistant and there is no active
+    // one either, so the platform answers the reconcile `not_applicable`:
+    // there is nothing to provision.
     onboardingResponse = makeOnboarding({ primary_assistant_id: null });
     activeAssistantFails = true;
     ensureResponse = makeEnsureResponse("not_applicable");
-    const { getByText, queryByText } = renderModal();
+    const { getByText } = renderModal();
 
     await waitFor(() => expect(getByText("Your plan is ready")).toBeTruthy(), {
       timeout: 5000,
@@ -500,13 +427,10 @@ describe("BillingOnboardingModal", () => {
     await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
       timeout: 5000,
     });
-    expect(queryByText("Assistant Email")).toBeNull();
-    expect(domainCreateCalls).toBe(0);
   }, 20_000);
 
   test("the complete step exposes a close button that dismisses", async () => {
     subscriptionPlanId = "pro";
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
     const { client, getByText, onClose } = renderModal();
 
     await waitFor(
@@ -534,8 +458,7 @@ describe("BillingOnboardingModal", () => {
   test("storage-only package provisions without a machine card", async () => {
     subscriptionPlanId = "pro";
     onboardingResponse = makeOnboarding({ max_machine_tier: null });
-    const { client, getByText, getByTestId, queryByText, onClose } =
-      renderModal();
+    const { client, getByText, queryByText, onClose } = renderModal();
 
     await waitFor(
       () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
@@ -555,11 +478,10 @@ describe("BillingOnboardingModal", () => {
 
     assistantResponse = makeAssistant("small", 50);
     await client.invalidateQueries();
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(onClose).not.toHaveBeenCalled();
   }, 20_000);
 
   test("a machine-less package renders the floor its pod is capped down to", async () => {
@@ -612,16 +534,15 @@ describe("BillingOnboardingModal", () => {
     assistantResponse = makeAssistant("large", 50);
     // Nothing to do: the reconcile confirms it rather than queueing a resize.
     ensureResponse = makeEnsureResponse("already_done");
-    const { getByText, getByTestId, onClose } = renderModal();
+    const { getByText, onClose } = renderModal();
 
     await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
       timeout: 5000,
     });
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(onClose).not.toHaveBeenCalled();
     expect(ensureCalls).toBe(1);
   }, 20_000);
 
@@ -631,25 +552,21 @@ describe("BillingOnboardingModal", () => {
     // The reconcile 503s: no verdict, no error surface — the actuals the
     // wizard polls already meet the targets, so it reads NOT_APPLICABLE.
     ensureError = { error: "provisioning_submission_failed" };
-    const { getByText, getByTestId, queryByText, onClose } = renderModal();
+    const { getByText, queryByText, onClose } = renderModal();
 
     await waitFor(() => expect(getByText("Your plan is ready")).toBeTruthy(), {
       timeout: 5000,
     });
     expect(queryByText("Couldn't reach billing")).toBeNull();
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(onClose).not.toHaveBeenCalled();
   }, 20_000);
 
   test("provisioning renders a full-bleed white takeover", async () => {
     subscriptionPlanId = "pro";
     assistantResponse = makeAssistant("large", 50);
-    // Route to the complete card, so the takeover leaves through its exit
-    // sheet rather than for the inbox.
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
     const { getByText, getByTestId, findByTestId } = renderModal();
 
     // Provisioning phase: full-bleed Modal.Content on the takeover's ground,
@@ -672,9 +589,9 @@ describe("BillingOnboardingModal", () => {
     expect(sheet.style.backgroundColor).toBe(PROVISIONING_SURFACE);
   });
 
-  test("a terminal takeover stays dismissable via the backdrop when routing is still resolving", async () => {
+  test("a terminal takeover stays dismissable via the backdrop while the onboarding state is still loading", async () => {
     // DONE lands from the reconcile verdict while the onboarding refetch is
-    // held open: routing never settles, so the celebration auto-advance can't
+    // held open: it never settles, so the celebration auto-advance can't
     // fire. The backdrop must still dismiss — otherwise the user is stranded.
     onboardingHold = new Promise(() => {});
     subscriptionPlanId = "pro";
@@ -750,7 +667,6 @@ describe("BillingOnboardingModal", () => {
       "Your upgrade continues in the background.",
     );
     // No advance to the email/All-set steps while the machine is busy.
-    expect(queryByText("Assistant Email")).toBeNull();
     expect(queryByText("You're all set!")).toBeNull();
   }, 20_000);
 
@@ -785,10 +701,6 @@ describe("BillingOnboardingModal", () => {
 
   test("a resize settling while the background confirm is open dismisses it without force-closing the advanced step", async () => {
     subscriptionPlanId = "pro";
-    // Route to complete so the dialog's own "Continue"/"Keep waiting" are the
-    // only ones on screen, and the wizard stays mounted instead of leaving
-    // for the inbox.
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
     const { client, getByText, getByTestId, queryByText, onClose } =
       renderModal();
 
@@ -897,7 +809,6 @@ describe("BillingOnboardingModal", () => {
 
   test("confirming the background exit on a busy takeover kicks the reconcile, toasts, and closes — it never advances to complete", async () => {
     subscriptionPlanId = "pro";
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
     const { getByText, getByTestId, queryByText, onClose } = renderModal();
 
     await waitFor(
@@ -938,7 +849,7 @@ describe("BillingOnboardingModal", () => {
       () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
       { timeout: 5000 },
     );
-    // Give the routing latch time to settle: still no escape hatch, because
+    // Give the onboarding state time to settle: still no escape hatch, because
     // the watch hasn't run long enough.
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(queryByTestId("provisioning-escape")).toBeNull();
@@ -950,10 +861,10 @@ describe("BillingOnboardingModal", () => {
     );
   }, 20_000);
 
-  test("escape hatch appears once time-eligible even while routing is unsettled", async () => {
-    // The escape button is independent of routing — it's the always-available
-    // recovery for a hung routing refetch. Hold the onboarding fetch open so
-    // routing never settles; the hatch must still appear the moment the watch
+  test("escape hatch appears once time-eligible even while the onboarding state is unsettled", async () => {
+    // The escape button is independent of the onboarding state: it's the always-available
+    // recovery for a hung refetch. Hold the onboarding fetch open so
+    // it never settles; the hatch must still appear the moment the watch
     // passes the escape window.
     onboardingHold = new Promise(() => {});
     subscriptionPlanId = "pro";
@@ -1016,146 +927,12 @@ describe("BillingOnboardingModal", () => {
       "We'll retry your upgrade in the background.",
     );
   }, 20_000);
-
-  test("an already-registered domain still hands off to the inbox in checkout mode", async () => {
-    subscriptionPlanId = "pro";
-    assistantResponse = makeAssistant("large", 50);
-    // A domain already exists, but checkout mode never consults it — the
-    // modal-level query stays off and the inbox decides what to show.
-    domainsResponse = makeDomains(true);
-    const { getByText, getByTestId, onClose } = renderModal();
-
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
-    expect(domainsCalls).toBe(0);
-  }, 20_000);
-});
-
-describe("BillingOnboardingModal, email setup hands off to the inbox", () => {
-  /** Runs checkout to the landed resize, where routing decides the next step. */
-  async function landCheckout(
-    client: QueryClient,
-    getByText: (text: string) => HTMLElement,
-  ) {
-    subscriptionPlanId = "pro";
-    await client.invalidateQueries();
-    await waitFor(
-      () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
-      { timeout: 5000 },
-    );
-    // Wait for the pre-resize actuals to land (the "from" side) before
-    // mutating: an invalidate that races the initial actuals fetch is
-    // swallowed, leaving the update to the next poll.
-    await waitFor(() => expect(getByText("10 GB")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    assistantResponse = makeAssistant("large", 50);
-    operationalStatusResponse = makeOperationalStatus("active");
-    await client.invalidateQueries();
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-  }
-
-  test("checkout hands off to the inbox route for email setup", async () => {
-    saveCheckoutIntent({ kind: "package", packageKey: "super" });
-    const { client, onClose, getByText, getByTestId, queryByText } =
-      renderModal();
-
-    await waitFor(() =>
-      expect(getByText("Confirming your upgrade…")).toBeTruthy(),
-    );
-    await landCheckout(client, getByText);
-
-    // The celebration dwell elapses and, instead of the domain step, the
-    // wizard closes and the router is on the inbox.
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      // Routing settles on a post-open onboarding refetch, which the parallel
-      // runner can hold past the usual budget.
-      { timeout: 10_000 },
-    );
-    expect(queryByText("Assistant Email")).toBeNull();
-    expect(onClose).toHaveBeenCalled();
-    // The inbox opens for the assistant the user was on: the provisioning
-    // target is never selected over it. The intent is cleared the way the
-    // skipped complete step would have cleared it.
-    expect(selectedAssistantIds).toEqual([]);
-    expect(readCheckoutIntent()).toBeNull();
-    expect(domainCreateCalls).toBe(0);
-  }, 20_000);
-
-  test("checkout with domain setup unavailable still completes in place", async () => {
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
-    saveCheckoutIntent({ kind: "package", packageKey: "super" });
-    const { client, onClose, getByText, getByTestId } = renderModal();
-
-    await waitFor(() =>
-      expect(getByText("Confirming your upgrade…")).toBeTruthy(),
-    );
-    await landCheckout(client, getByText);
-
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(getByTestId("loc").textContent).toBe("/assistant/settings/usage");
-    expect(onClose).not.toHaveBeenCalled();
-  }, 20_000);
-
-  test("a resize whose domain step is newly usable hands off to the inbox too", async () => {
-    subscriptionPlanId = "pro";
-    const { client, onClose, getByText, getByTestId, queryByText } =
-      renderModal({ mode: "resize" });
-
-    await waitFor(
-      () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
-      { timeout: 5000 },
-    );
-    assistantResponse = makeAssistant("large", 50);
-    await client.invalidateQueries();
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      // Routing settles on a post-open onboarding refetch, which the parallel
-      // runner can hold past the usual budget.
-      { timeout: 10_000 },
-    );
-    expect(queryByText("Assistant Email")).toBeNull();
-    expect(onClose).toHaveBeenCalled();
-  }, 20_000);
-
-  test("a resize with a domain already registered completes in place", async () => {
-    subscriptionPlanId = "pro";
-    domainsResponse = makeDomains(true);
-    const { client, getByText, getByTestId } = renderModal({ mode: "resize" });
-
-    await waitFor(
-      () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
-      { timeout: 5000 },
-    );
-    assistantResponse = makeAssistant("large", 50);
-    await client.invalidateQueries();
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(getByTestId("loc").textContent).toBe("/assistant/settings/usage");
-  }, 20_000);
 });
 
 describe("BillingOnboardingModal — resize mode", () => {
-  test("entitled with an existing domain skips straight to complete", async () => {
+  test("completes in place once the resize lands", async () => {
     subscriptionPlanId = "pro";
-    domainsResponse = makeDomains(true);
-    const { client, getByText, queryByText } = renderModal({ mode: "resize" });
+    const { client, getByText } = renderModal({ mode: "resize" });
 
     await waitFor(
       () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
@@ -1167,74 +944,7 @@ describe("BillingOnboardingModal — resize mode", () => {
     await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
       timeout: 5000,
     });
-    expect(queryByText("Assistant Email")).toBeNull();
   });
-
-  test("fee-less package goes straight to complete and never queries domains", async () => {
-    subscriptionPlanId = "pro";
-    onboardingResponse = makeOnboarding({ domain_setup_available: false });
-    const { client, getByText, queryByText } = renderModal({ mode: "resize" });
-
-    await waitFor(
-      () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
-      { timeout: 5000 },
-    );
-    await waitFor(() => expect(getByText("10 GB")).toBeTruthy(), {
-      timeout: 5000,
-    });
-
-    assistantResponse = makeAssistant("large", 50);
-    await client.invalidateQueries();
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(queryByText("Assistant Email")).toBeNull();
-    // The fee-less gate keeps the modal-level domains query fully off.
-    expect(domainsCalls).toBe(0);
-  });
-
-  test("no primary assistant skips the domain step even when an active one exists", async () => {
-    subscriptionPlanId = "pro";
-    // The payload names no primary assistant, but the active one resolves — a
-    // self-hosted or teammate-owned assistant. The domain POST re-resolves the
-    // primary server-side and ignores any client-held id, so routing on the
-    // resolved `assistantId` would still walk into the 409.
-    onboardingResponse = makeOnboarding({ primary_assistant_id: null });
-    assistantResponse = makeAssistant("large", 50);
-    ensureResponse = makeEnsureResponse("already_done");
-    const { getByText, queryByText } = renderModal({ mode: "resize" });
-
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(queryByText("Assistant Email")).toBeNull();
-    // With no domain step to offer, the modal-level domains query stays off.
-    expect(domainsCalls).toBe(0);
-    expect(domainCreateCalls).toBe(0);
-  }, 20_000);
-
-  test("a failing domains endpoint still hands off to the inbox", async () => {
-    subscriptionPlanId = "pro";
-    domainsFails = true;
-    const { client, getByText, getByTestId, onClose } = renderModal({
-      mode: "resize",
-    });
-
-    await waitFor(
-      () => expect(getByText("Upgrading your assistant…")).toBeTruthy(),
-      { timeout: 5000 },
-    );
-
-    assistantResponse = makeAssistant("large", 50);
-    await client.invalidateQueries();
-    // An errored fetch counts as answered: routing falls back to email setup
-    // rather than hanging on the celebration.
-    await waitFor(
-      () => expect(getByTestId("loc").textContent).toBe("/assistant/inbox"),
-      { timeout: 10_000 },
-    );
-    expect(onClose).toHaveBeenCalled();
-  }, 20_000);
 
   test("a stale checkout intent is ignored in resize mode", async () => {
     // Keep the plan at base so CONFIRMING persists and the copy is observable.
@@ -1359,250 +1069,6 @@ describe("BillingOnboardingModal — resize mode", () => {
     );
     expect(queryByTestId("chip-credits")).toBeNull();
   });
-
-  test("waits for a domains answer fresh for this open, not a stale cached one", async () => {
-    // The reviewer's race: the shared assistantsDomainsList cache holds a
-    // STALE empty result (the billing page's finish-setup notice populated it
-    // just before this open) while the assistant in fact already has a domain.
-    // Routing must ignore the stale cache and wait for the fresh refetch, then
-    // skip to complete — never latch on the empty cache and route to the
-    // domain step.
-    subscriptionPlanId = "pro";
-    assistantResponse = makeAssistant("large", 50);
-    // Already at the target, so DONE lands off the reconcile without a resize.
-    ensureResponse = makeEnsureResponse("already_done");
-    // The fresh answer says a domain exists; held so routing can only observe
-    // it once it lands — never the stale empty cache.
-    domainsResponse = makeDomains(true);
-    let releaseDomains!: () => void;
-    domainsHold = new Promise((resolve) => {
-      releaseDomains = resolve;
-    });
-
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    // Seed the stale empty list, timestamped before this open (negative
-    // offset) yet still inside the 10s staleTime — so only the forced on-open
-    // refetch, not a staleness-driven one, can produce a fresh answer.
-    dateNowOffsetMs = -5000;
-    assistantsDomainsListSetQueryData(
-      client,
-      { path: { assistant_id: "assistant-1" } },
-      makeDomains(false),
-    );
-    dateNowOffsetMs = 0;
-
-    const onClose = mock(() => {});
-    const { getByText, queryByText } = render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <BillingOnboardingModal
-            open
-            onClose={onClose}
-            dwellMs={TEST_DWELL_MS}
-            phaseMinMs={0}
-            mode="resize"
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-
-    // Provisioning reaches DONE, but routing can't settle on the stale cache.
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    // The forced on-open refetch fired — a staleness check alone would not
-    // have refetched the 5s-old cache.
-    await waitFor(() => expect(domainsCalls).toBeGreaterThan(0));
-    // While the fresh answer is still in flight, routing must not fall through
-    // to the domain step off the stale empty cache.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(queryByText("Assistant Email")).toBeNull();
-    expect(queryByText("You're all set!")).toBeNull();
-
-    // The fresh answer lands: a domain already exists → skip to complete.
-    releaseDomains();
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(queryByText("Assistant Email")).toBeNull();
-  }, 20_000);
-
-  test("waits past a stale cached domains ERROR, not just a stale success", async () => {
-    // The reviewer's P2 race: the shared assistantsDomainsList cache holds a
-    // FAILED background refetch from before this open — React Query exposes
-    // isError=true alongside the OLD (empty) list. That cached error must not
-    // count as an answered domains read: routing has to wait for the forced
-    // on-open refetch, which reveals an existing domain, then skip straight to
-    // complete — never latch on the stale error and route to the domain step.
-    subscriptionPlanId = "pro";
-    assistantResponse = makeAssistant("large", 50);
-    // Already at the target, so DONE lands off the reconcile without a resize.
-    ensureResponse = makeEnsureResponse("already_done");
-
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const domainsQuery = assistantsDomainsListOptions({
-      path: { assistant_id: "assistant-1" },
-    });
-
-    // Seed a stale errored cache timestamped before this open (negative
-    // offset): an empty success, then a failed refetch on top. React Query
-    // keeps the empty data with isError=true and an errorUpdatedAt earlier
-    // than the open — the exact state the success-only fence let slip through.
-    dateNowOffsetMs = -5000;
-    domainsResponse = makeDomains(false);
-    domainsFails = false;
-    await client.fetchQuery({ ...domainsQuery, retry: false });
-    domainsFails = true;
-    await client
-      .fetchQuery({ ...domainsQuery, retry: false, staleTime: 0 })
-      .catch(() => {});
-    dateNowOffsetMs = 0;
-
-    // The forced on-open refetch reveals an existing domain; held so routing
-    // can only observe it once it lands — never the stale cached error.
-    domainsFails = false;
-    domainsResponse = makeDomains(true);
-    let releaseDomains!: () => void;
-    domainsHold = new Promise((resolve) => {
-      releaseDomains = resolve;
-    });
-    // Reset so `domainsCalls > 0` cleanly means the on-open refetch fired,
-    // not the two seeding fetches above.
-    domainsCalls = 0;
-
-    const onClose = mock(() => {});
-    const { getByText, queryByText } = render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <BillingOnboardingModal
-            open
-            onClose={onClose}
-            dwellMs={TEST_DWELL_MS}
-            phaseMinMs={0}
-            mode="resize"
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-
-    // Provisioning reaches DONE, but the cached error must not settle routing.
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    // The forced on-open refetch fired — the stale error alone is not answered.
-    await waitFor(() => expect(domainsCalls).toBeGreaterThan(0));
-    // While the fresh answer is still in flight, routing must not latch on the
-    // stale error — neither the domain step nor complete may appear yet.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(queryByText("Assistant Email")).toBeNull();
-    expect(queryByText("You're all set!")).toBeNull();
-
-    // The fresh answer lands: a domain already exists → skip to complete.
-    releaseDomains();
-    await waitFor(() => expect(getByText("You're all set!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(queryByText("Assistant Email")).toBeNull();
-  }, 20_000);
-
-  test("re-invalidates domains when the provisioning target flips active→primary mid-open", async () => {
-    // Multi-assistant race: the active assistant (A = "assistant-1") differs
-    // from the onboarding payload's primary_assistant_id (B = "assistant-2").
-    // A WARM stale onboarding cache (domain_setup_available: true) makes
-    // domainAnswerNeeded flip true while provisioning.assistantId is still the
-    // active A, so the on-open domains invalidation first fires for A. When
-    // onboarding lands fresh, assistantId flips to B — whose domains list is
-    // already cached within staleTime. The forced refetch must RE-FIRE for B
-    // (a per-id guard), not latch on A (a boolean guard): otherwise B's cache
-    // never crosses the open fence, domainsKnown stays false, routing never
-    // settles, and the takeover strands on "All done!".
-    subscriptionPlanId = "pro";
-    // Active assistant A, already at the target so DONE lands off the verdict.
-    assistantResponse = makeAssistant("large", 50);
-    ensureResponse = makeEnsureResponse("already_done");
-    // The fresh onboarding names primary B, distinct from active A.
-    onboardingResponse = makeOnboarding({
-      primary_assistant_id: "assistant-2",
-    });
-
-    // A 10s staleTime (matching the app's QueryClient) is essential: with the
-    // default staleTime 0, re-keying to B's seeded cache would trigger a
-    // staleness-driven refetch on mount and mask the bug. Here only the forced
-    // on-open invalidation — the code under test — can refetch B's fresh cache.
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
-    });
-
-    // Seed a WARM stale onboarding payload (domain_setup_available true),
-    // timestamped before this open: it drives domainAnswerNeeded true during
-    // the A window while onboardingFresh is still false. Held below so that
-    // stale window persists and the invalidation latches on A first.
-    dateNowOffsetMs = -5000;
-    organizationsBillingSubscriptionOnboardingRetrieveSetQueryData(
-      client,
-      undefined,
-      makeOnboarding({ primary_assistant_id: "assistant-2" }),
-    );
-    // Seed B's domains list empty, before this open yet inside the 10s
-    // staleTime, so only the forced on-open refetch — never a staleness-driven
-    // one — can cross the fence for B.
-    assistantsDomainsListSetQueryData(
-      client,
-      { path: { assistant_id: "assistant-2" } },
-      makeDomains(false),
-    );
-    dateNowOffsetMs = 0;
-
-    // Hold the onboarding refetch so the A window (assistantId = active A,
-    // domainAnswerNeeded true) is observable and the invalidation latches on A
-    // before the primary B ever appears.
-    let releaseOnboarding!: () => void;
-    onboardingHold = new Promise((resolve) => {
-      releaseOnboarding = resolve;
-    });
-
-    const onClose = mock(() => {});
-    const { getByText } = render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <BillingOnboardingModal
-            open
-            onClose={onClose}
-            dwellMs={TEST_DWELL_MS}
-            phaseMinMs={0}
-            mode="resize"
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-
-    // A window: DONE lands off the already_done verdict, but with onboarding
-    // held routing can't settle yet — the takeover sits on "All done!".
-    await waitFor(() => expect(getByText("All done!")).toBeTruthy(), {
-      timeout: 5000,
-    });
-    // The forced on-open refetch fired for the active assistant A.
-    await waitFor(() => expect(domainsCalls).toBeGreaterThan(0));
-    const callsAfterActive = domainsCalls;
-
-    // Release onboarding → assistantId flips to the primary B.
-    releaseOnboarding();
-
-    // The per-id guard re-invalidates for B, so its cached list is refetched
-    // and crosses the fence; domainsKnown flips true, routing settles, and the
-    // takeover hands off to the inbox's email setup (B has no domain) instead
-    // of stranding on "All done!".
-    await waitFor(() => expect(onClose).toHaveBeenCalled(), {
-      timeout: 5000,
-    });
-    // The re-fire for B is what unblocks routing — a boolean latch would have
-    // skipped it and left B's fresh cache never crossing the fence.
-    expect(domainsCalls).toBeGreaterThan(callsAfterActive);
-  }, 20_000);
 });
 
 describe("BillingOnboardingModal (in-place custom change)", () => {
@@ -1618,7 +1084,6 @@ describe("BillingOnboardingModal (in-place custom change)", () => {
     onboardingResponse = makeOnboarding({
       max_machine_tier: "medium",
       selected_storage_gib: 10,
-      domain_setup_available: false,
     });
     assistantResponse = makeAssistant("medium", 10);
     operationalStatusResponse = makeOperationalStatus("active");
@@ -1698,7 +1163,6 @@ describe("BillingOnboardingModal (package downgrade)", () => {
     onboardingResponse = makeOnboarding({
       max_machine_tier: null,
       selected_storage_gib: 10,
-      domain_setup_available: false,
     });
     assistantResponse = makeAssistant("medium", 10);
     operationalStatusResponse = makeOperationalStatus("active");
@@ -1758,7 +1222,6 @@ describe("BillingOnboardingModal (package downgrade)", () => {
     onboardingResponse = makeOnboarding({
       max_machine_tier: null,
       selected_storage_gib: 10,
-      domain_setup_available: false,
     });
     assistantResponse = makeAssistant("medium", 10);
     operationalStatusResponse = makeOperationalStatus("resizing_machine");
@@ -1824,7 +1287,6 @@ describe("BillingOnboardingModal (package downgrade)", () => {
     onboardingResponse = makeOnboarding({
       max_machine_tier: null,
       selected_storage_gib: 10,
-      domain_setup_available: false,
     });
     assistantResponse = makeAssistant("small", 10);
     ensureResponse = makeEnsureResponse("already_done");
@@ -1853,7 +1315,6 @@ describe("BillingOnboardingModal (package downgrade)", () => {
     onboardingResponse = makeOnboarding({
       max_machine_tier: "medium",
       selected_storage_gib: 30,
-      domain_setup_available: false,
     });
     assistantResponse = makeAssistant("small", 10);
     const { client, getByTestId, getByText } = renderModal({

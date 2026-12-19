@@ -1224,24 +1224,6 @@
     "title": "Дневной бесплатный лимит исчерпан",
     "viewPlans": "Посмотреть планы"
   },
-  "emailReferenceChip": {
-    "noSubject": "(без темы)",
-    "captionReceived": "Получено · От {name} · {date}",
-    "captionReceivedUndated": "Получено · От {name}",
-    "captionSent": "Отправлено · Кому: {name} · {date}",
-    "captionSentUndated": "Отправлено · Кому: {name}",
-    "tooltip": "{subject}\n{caption}",
-    "removeAria": "Убрать письмо {subject}"
-  },
-  "emailReferenceCard": {
-    "noSubject": "(без темы)",
-    "captionReceived": "Получено · От {name} · {date}",
-    "captionReceivedUndated": "Получено · От {name}",
-    "captionSent": "Отправлено · Кому: {name} · {date}",
-    "captionSentUndated": "Отправлено · Кому: {name}",
-    "tooltip": "{subject}\n{caption}",
-    "openAria": "Открыть письмо {subject} в почте"
-  },
   "chatsSettingsModal": {
     "title": "Настройки чатов",
     "description": "Управляйте автоматическим завершением чатов и уведомлениями об ответах этого ассистента на всех устройствах.",
@@ -1261,10 +1243,6 @@
     "loadError": "Не удалось загрузить настройки чатов. Попробуйте ещё раз.",
     "saveError": "Не удалось сохранить настройки чатов. Ваши изменения сохранены в этой форме. Нажмите «Подтвердить», чтобы повторить попытку.",
     "unsupported": "Обновите этого ассистента, чтобы использовать настройки чатов."
-  },
-  "emailNavItem": {
-    "label": "Почта",
-    "unpin": "Открепить Почту"
   },
   "tiptapDocumentEditor": {
     "adding": "Добавление…",

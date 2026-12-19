@@ -161,16 +161,8 @@ export interface ProProvisioningResult {
    */
   assistantId: string | null;
   /**
-   * Whether the wizard may offer the domain/email step: the org holds the
-   * managed-email entitlement AND the onboarding payload names an assistant to
-   * attach the domain to. Both halves ride the same payload, so this is
-   * `undefined` until it loads.
-   */
-  domainStepAvailable: boolean | undefined;
-  /**
    * The post-confirm onboarding fetch has settled — neither the cold load nor
-   * the refetch from the on-open invalidation is in flight, so
-   * `domainStepAvailable` is safe to route on.
+   * the refetch from the on-open invalidation is in flight.
    */
   onboardingSettled: boolean;
   /** The CONFIRMING-phase subscription fetch failed. */
@@ -504,9 +496,9 @@ export function useProProvisioning({
   // Onboarding data is fresh once it has been fetched during this open
   // (dataUpdatedAt at or after openedAt, mirroring subscriptionFresh), not
   // merely served from a pre-open cache. A failed on-open refetch can leave
-  // stale cached data with isPending/isFetching both false, so freshness — not
-  // just "not currently fetching" — is what routing and the primary-assistant
-  // target both require. dataUpdatedAt only moves forward, so this stays true
+  // stale cached data with isPending/isFetching both false, so freshness (not
+  // just "not currently fetching") is what the celebration and the
+  // primary-assistant target both require. dataUpdatedAt only moves forward, so this stays true
   // across later background refetches (window-focus, reconnect, invalidation).
   const onboardingFresh =
     proConfirmed &&
@@ -515,8 +507,6 @@ export function useProProvisioning({
 
   // The post-confirm onboarding fetch has settled: fresh for this open, and
   // neither the cold load nor the on-open-invalidation refetch is in flight.
-  // Routing consumes this ("is `domainStepAvailable` safe to route on yet?"),
-  // so it must not settle on a stale pre-checkout payload.
   const onboardingSettled =
     onboardingFresh &&
     !onboardingQuery.isPending &&
@@ -639,16 +629,6 @@ export function useProProvisioning({
     onboarding != null && onboarding.max_machine_tier == null
       ? MACHINE_FLOOR_SIZE
       : null;
-
-  // The managed-email entitlement alone doesn't make the domain step offerable:
-  // the domain POST re-resolves the caller's primary assistant server-side and
-  // rejects with 409 when there is none, so the payload must also name one. The
-  // active-assistant fallback that resolves `assistantId` is deliberately not
-  // consulted here — the server ignores any client-supplied id for that write.
-  const domainStepAvailable = onboarding
-    ? onboarding.domain_setup_available &&
-      onboarding.primary_assistant_id != null
-    : undefined;
 
   const assistant = assistantQuery.data;
   const actuals = useMemo<ProvisioningDimensions | null>(() => {
@@ -907,13 +887,12 @@ export function useProProvisioning({
     machineFloor,
     landed,
     assistantId,
-    domainStepAvailable,
     onboardingSettled,
     confirmError: !proConfirmed && subscriptionQuery.isError,
     // The onboarding endpoint is platform-side (not the restarting assistant
     // machine), so its failure is surfaced — but only when there's no data this
-    // open can drive on. A pre-open cached payload doesn't count: routing waits
-    // on `onboardingFresh`, so a failed on-open refetch that leaves only stale
+    // open can drive on. A pre-open cached payload doesn't count: the wizard
+    // waits on `onboardingFresh`, so a failed on-open refetch that leaves only stale
     // data would otherwise stall the takeover with nothing shown.
     targetsError:
       proConfirmed &&

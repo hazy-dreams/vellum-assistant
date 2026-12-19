@@ -76,7 +76,6 @@ import {
 } from "./http/routes/live-voice-websocket.js";
 import { createWhatsAppWebhookHandler } from "./http/routes/whatsapp-webhook.js";
 
-import { createEmailWebhookHandler } from "./http/routes/email-webhook.js";
 import { createGuardianChannelHandler } from "./http/routes/guardian-channel-create.js";
 import { createInboundRegisterHandler } from "./http/routes/inbound-register.js";
 import { createMailgunWebhookHandler } from "./http/routes/mailgun-webhook.js";
@@ -246,7 +245,6 @@ import {
 } from "./feature-flag-resolver.js";
 import { isNewCommand, handleNewCommand } from "./webhook-pipeline.js";
 import { reconcileTelegramWebhook } from "./telegram/webhook-manager.js";
-import { registerEmailCallbackRoute } from "./email/register-callback.js";
 import { hasTwilioSetupStarted } from "./twilio/setup-state.js";
 import { syncConfiguredTwilioPhoneNumberWebhooks } from "./twilio/webhook-sync.js";
 import {
@@ -476,7 +474,6 @@ async function main() {
   // credential watcher callback whenever credentials change.
   let telegramReady = false;
   let whatsappReady = false;
-  let vellumReady = false;
   let velayStartRequested = false;
 
   function maybeStartVelayTunnelForTwilio(
@@ -637,11 +634,6 @@ async function main() {
   const speechRelayWebsocketHandlers = getSpeechRelayWebsocketHandlers();
   const { handler: handleWhatsAppWebhook, dedupCache: whatsappDedupCache } =
     createWhatsAppWebhookHandler(config, {
-      credentials: credentialCache,
-      configFile: configFileCache,
-    });
-  const { handler: handleEmailWebhook, dedupCache: emailDedupCache } =
-    createEmailWebhookHandler(config, {
       credentials: credentialCache,
       configFile: configFileCache,
     });
@@ -814,10 +806,6 @@ async function main() {
       path: "/webhooks/whatsapp",
       precondition: requireWhatsApp,
       handler: (req) => handleWhatsAppWebhook(req),
-    },
-    {
-      path: "/webhooks/email",
-      handler: (req) => handleEmailWebhook(req),
     },
     {
       path: "/webhooks/resend",
@@ -2456,7 +2444,6 @@ async function main() {
   // Start periodic background cleanup for dedup caches
   telegramDedupCache.startCleanup();
   whatsappDedupCache.startCleanup();
-  emailDedupCache.startCleanup();
 
   // The persistent inbound claims sweep too, more slowly. Expired rows are
   // already reclaimed in place by the next claim on the same key, so this only
@@ -2967,10 +2954,7 @@ async function main() {
     );
 
     const vellumCreds = event.credentials.get("vellum");
-    vellumReady = !!(
-      vellumCreds?.platform_base_url && vellumCreds?.assistant_api_key
-    );
-    if (vellumReady) {
+    if (vellumCreds?.platform_base_url && vellumCreds?.assistant_api_key) {
       // Re-run validate when the API key / base URL change so a warm-pool
       // claim does not keep the previous assistant's bound owner ids.
       void ensurePlatformIdentityIds();
@@ -3049,21 +3033,8 @@ async function main() {
       });
     }
 
-    // Register email callback route with the platform so inbound email
-    // webhooks are forwarded to this gateway (same pattern as Telegram).
-    // Fires on initial credential load and whenever vellum credentials change
-    // (key rotation, late provisioning).
     if (changed.has("vellum")) {
       velayTunnelClient?.refreshCredentials("vellum credentials changed");
-      registerEmailCallbackRoute({
-        credentials: credentialCache,
-        configFile: configFileCache,
-      }).catch((err) => {
-        log.error(
-          { err },
-          "Failed to register email callback route after credential change",
-        );
-      });
 
       // Vellum credentials are load-bearing for the Telegram webhook URL when
       // the managed callback fallback applies: a platform connection arriving
@@ -3169,24 +3140,6 @@ async function main() {
         log.error(
           { err },
           "Failed to restart Slack Socket Mode after config change",
-        );
-      });
-    }
-
-    // Side effect: re-register email callback when ingress URL changes so
-    // the platform callback route points at the new self-hosted URL.
-    if (
-      event.changedKeys.has("ingress") &&
-      !onlyVelayPublicBaseUrlChanged &&
-      vellumReady
-    ) {
-      registerEmailCallbackRoute({
-        credentials: credentialCache,
-        configFile: configFileCache,
-      }).catch((err) => {
-        log.error(
-          { err },
-          "Failed to re-register email callback route after ingress URL change",
         );
       });
     }
@@ -3329,7 +3282,6 @@ async function main() {
     ipcServer.stop();
     telegramDedupCache.stopCleanup();
     whatsappDedupCache.stopCleanup();
-    emailDedupCache.stopCleanup();
     clearInterval(inboundDedupCleanup);
     if (slackSocketClient) {
       slackSocketClient.stop();

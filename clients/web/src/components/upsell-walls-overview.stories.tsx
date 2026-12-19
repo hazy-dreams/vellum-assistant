@@ -27,8 +27,6 @@ import { CalendarClock, KeyRound, Sparkles } from "lucide-react";
 import type { DiskPressureStatus } from "@vellumai/assistant-api";
 import { Button } from "@vellumai/design-library/components/button";
 import { Tag } from "@vellumai/design-library/components/tag";
-import { withQueryCache } from "@/lib/story-query-cache";
-import { useResolvedAssistantsStore } from "@/stores/resolved-assistants-store";
 
 import { DiskPressureBanner } from "@/components/disk-pressure-banner";
 import { BillingErrorBanner } from "@/domains/chat/components/billing-error-banner";
@@ -36,7 +34,6 @@ import {
   ADD_CREDITS_COPY,
   UPGRADE_COPY,
 } from "@/domains/chat/components/credits-upsell-card";
-import { EmailManagedContent } from "@/domains/channels/components/email-managed-content";
 import { packageSpecs } from "@/domains/settings/billing/plan-spec";
 import { PlanTile } from "@/domains/settings/billing/plan-tile";
 import {
@@ -44,33 +41,6 @@ import {
   makeSuperPackage,
 } from "@/domains/settings/billing/plans/pro-package-test-fixtures";
 import { formatDollars } from "@/domains/settings/components/tier-pricing";
-import { organizationsBillingSubscriptionRetrieveOptions } from "@/generated/api/@tanstack/react-query.gen";
-import type { SubscriptionResponse } from "@/generated/api/types.gen";
-
-/**
- * The entitlement wall is the real `EmailManagedContent`, not a rebuild of it,
- * so the catalog cannot drift from the icon, copy and CTA wiring
- * the production component owns. Only the subscription read is faked; one
- * instance mounts here, and the component writes no global store, so unlike the
- * credit wall it is safe to co-mount with the rest of the page.
- */
-const NOT_ENTITLED: SubscriptionResponse = {
-  plan_id: "base",
-  status: "active",
-  renewal_date: null,
-  current_period_start: null,
-  current_period_end: null,
-  cancel_at_period_end: false,
-  cancel_at: null,
-  entitlements: { managed_email: false, phone_number: false },
-};
-
-const withNotEntitledSubscription = withQueryCache((client) => {
-  client.setQueryData(
-    organizationsBillingSubscriptionRetrieveOptions().queryKey,
-    NOT_ENTITLED,
-  );
-});
 
 const DISK_STATUS: DiskPressureStatus = {
   enabled: true,
@@ -267,18 +237,8 @@ export const CreditWalls: Story = {
   ),
 };
 
-/** Storage, entitlement and plan walls, all of which route to the takeover. */
-export const ResourceAndEntitlementWalls: Story = {
-  // The seeded cache is only for the entitlement wall's subscription read;
-  // every other case on this page is pure props.
-  decorators: [withNotEntitledSubscription],
-  // The wall is the inbox's pitch, drawn for the active assistant; outside
-  // the app's route gate that id has to be seeded.
-  beforeEach: () => {
-    useResolvedAssistantsStore.setState({
-      activeAssistantId: "story-assistant",
-    });
-  },
+/** Storage and plan walls, all of which route to the takeover. */
+export const ResourceWalls: Story = {
   render: () => (
     <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 py-4">
       <Group heading="Storage wall">
@@ -325,21 +285,6 @@ export const ResourceAndEntitlementWalls: Story = {
             mode="acknowledgement-required"
             onAcknowledge={() => {}}
             onUpgradeStorage={() => {}}
-          />
-        </WallCase>
-      </Group>
-
-      <Group heading="Entitlement wall">
-        <WallCase
-          wall="Managed email not included"
-          trigger="entitlements.managed_email is false on the subscription. Read off the entitlement, not the plan. An admin override can grant it to a Base org."
-          cta="Upgrade"
-          destination="/assistant/plans"
-        >
-          <EmailManagedContent
-            assistantId="story-assistant"
-            assistantHandle="ada"
-            emailRootDomain="vellum.ai"
           />
         </WallCase>
       </Group>

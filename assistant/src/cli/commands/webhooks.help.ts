@@ -66,7 +66,6 @@ Arguments:
            twilio_status  → webhooks/twilio/status
            resend         → webhooks/resend
            mailgun        → webhooks/mailgun
-           email          → webhooks/email
            oauth_callback → webhooks/oauth/callback
 
 Options:

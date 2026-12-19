@@ -1,13 +1,6 @@
 {
-  "src/domains/assistant-inbox/assistant-inbox.stories.tsx": [
-    "chat",
-    "settings"
-  ],
   "src/domains/channels/components/agentmail-section.tsx": [
     "chat"
-  ],
-  "src/domains/channels/components/email-managed-content.tsx": [
-    "assistant-inbox"
   ],
   "src/domains/chat/active-chat-view.tsx": [
     "onboarding"

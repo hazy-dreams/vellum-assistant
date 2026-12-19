@@ -22,14 +22,6 @@ export type GatewayConfig = {
   maxAttachmentBytes: AttachmentByteLimits;
   maxAttachmentConcurrency: number;
   maxWebhookPayloadBytes: number;
-  /**
-   * Body cap for the inbound email webhook (`/webhooks/email`). Email
-   * attachments arrive inlined as base64 in the payload, so this ceiling is
-   * much larger than {@link maxWebhookPayloadBytes} to fit the platform's
-   * per-file / per-message attachment cap. Optional — callers fall back to
-   * {@link maxWebhookPayloadBytes} when unset.
-   */
-  maxEmailWebhookPayloadBytes?: number;
   port: number;
   routingEntries: RoutingEntry[];
   runtimeInitialBackoffMs: number;
@@ -228,7 +220,6 @@ export function loadConfig(): GatewayConfig {
     maxWebhookPayloadBytes: 1024 * 1024,
     // Fits the platform's inbound-attachment cap (25 MB/file × 10 files),
     // expanded by base64 (~4/3) plus body/JSON overhead.
-    maxEmailWebhookPayloadBytes: 350 * 1024 * 1024,
     port,
     routingEntries,
     runtimeInitialBackoffMs: 500,

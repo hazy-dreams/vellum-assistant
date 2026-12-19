@@ -1,17 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useNavigate } from "react-router";
-
-import { useQueryClient } from "@tanstack/react-query";
-
-import { assistantsDomainsListQueryKey } from "@/generated/api/@tanstack/react-query.gen";
 import {
   clearCheckoutIntent,
   readPurchasedCheckoutIntent,
   type CheckoutIntent,
 } from "@/lib/billing/checkout-intent";
 import { useTranslation } from "@/i18n";
-import { routes } from "@/utils/routes";
 import { ConfirmDialog } from "@vellumai/design-library/components/confirm-dialog";
 import { Modal } from "@vellumai/design-library/components/modal";
 import { toast } from "@vellumai/design-library/components/toast";
@@ -24,15 +18,9 @@ import type {
 } from "./provisioning-machine";
 import { PROVISIONING_SURFACE, ProvisioningState } from "./provisioning-state";
 import { takeoverCopy, type TakeoverDirection } from "./takeover-copy";
-import { useAssistantDomains } from "./use-assistant-domains";
 import { useProProvisioning } from "./use-pro-provisioning";
 import type { CreditTierChange } from "./use-provisioning-credits";
 
-/**
- * The wizard's steps. Email setup is not one of them: the moment the wizard
- * would have offered it, it hands the user to the Assistant Inbox's own
- * setup card instead (see `handOffToInbox`).
- */
 type WizardStep = "provisioning" | "complete";
 
 /**
@@ -93,11 +81,10 @@ export interface BillingOnboardingModalProps {
   /** Test hook — forwarded to the provisioning screen's per-phase minimum. */
   phaseMinMs?: number;
   /**
-   * "checkout" (default): post-Stripe base→Pro onboarding — optimistic domain
-   * routing, reads the stashed checkout intent.
+   * "checkout" (default): post-Stripe base→Pro onboarding, which reads the
+   * stashed checkout intent.
    * "resize": observe an in-place plan change whose grow-only resize the
-   * platform already fired server-side — no checkout intent, and the domain
-   * step shows only when it is newly usable (entitled AND no domain yet).
+   * platform already fired server-side, with no checkout intent.
    */
   mode?: "checkout" | "resize";
   /**
@@ -119,8 +106,6 @@ export function BillingOnboardingModal({
 }: BillingOnboardingModalProps) {
   const { t } = useTranslation("settings");
   const isResize = mode === "resize";
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [step, setStep] = useState<WizardStep>("provisioning");
   const [takeoverExit, setTakeoverExit] = useState<TakeoverExit>("idle");
   const exitTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -129,10 +114,6 @@ export function BillingOnboardingModal({
   // up to the per-phase hold. Null until the takeover first reports.
   const [displayedPhase, setDisplayedPhase] =
     useState<ProvisioningStateKind | null>(null);
-  // Wall-clock fence for the resize-mode domains read, mirroring the provisioning
-  // hook's `openedAt`: only a domains response fetched at/after this instant is
-  // trusted for routing. Null while closed.
-  const [domainsOpenedAt, setDomainsOpenedAt] = useState<number | null>(null);
   // Gates the "Continue in the background" exit behind a confirm that warns
   // chatting stays unavailable until the upgrade finishes.
   const [backgroundConfirmOpen, setBackgroundConfirmOpen] = useState(false);
@@ -149,7 +130,7 @@ export function BillingOnboardingModal({
 
   // The hook owns the on-open subscription/onboarding cache invalidation and
   // every provisioning poll; it keeps tracking across step changes so a
-  // backgrounded resize still resolves while the user sets up their domain. It
+  // backgrounded resize still resolves. It
   // takes the ceiling question because a change that can lower a ceiling meets
   // its targets before anything moves, so it needs positive evidence of the
   // restart before it may complete.
@@ -158,9 +139,6 @@ export function BillingOnboardingModal({
   useEffect(() => {
     if (open) {
       setIntent(isResize ? null : readPurchasedCheckoutIntent());
-      // Fence the domains freshness check to this open before any domains fetch
-      // can land, so a pre-open cached list never reads as fresh.
-      setDomainsOpenedAt((prev) => prev ?? Date.now());
       return;
     }
     // Closing mid-exit must drop the queued step change with it, or it lands
@@ -170,7 +148,6 @@ export function BillingOnboardingModal({
     setStep("provisioning");
     setTakeoverExit("idle");
     setDisplayedPhase(null);
-    setDomainsOpenedAt(null);
     setBackgroundConfirmOpen(false);
   }, [open, isResize]);
 
@@ -187,12 +164,9 @@ export function BillingOnboardingModal({
     }
   }, [step]);
 
-  // Domain/email/guardian registration must run while the assistant's machine
-  // is online: registering the email triggers a guardian-channel write to the
-  // machine's gateway. The platform auto-resizes (and restarts) the machine
-  // right after checkout, so the takeover's exits stay guarded while that
-  // resize is in flight, including a stall, where the machine may still be
-  // mid-restart.
+  // The platform auto-resizes (and restarts) the machine right after checkout,
+  // so the takeover's exits stay guarded while that resize is in flight,
+  // including a stall, where the machine may still be mid-restart.
   const machineBusy = isMachineBusy(provisioning.state);
 
   // The lock describes the screen the user is looking at, so it reads the
@@ -200,8 +174,7 @@ export function BillingOnboardingModal({
   const onScreenPhase = displayedPhase ?? provisioning.state;
   const onScreenSettled = isSettled(onScreenPhase);
 
-  const { targets, assistantId, domainStepAvailable, onboardingSettled } =
-    provisioning;
+  const { targets, assistantId, onboardingSettled } = provisioning;
 
   // An in-place change lands before this mounts, so its actuals already read
   // post-change and the captured snapshot is the only honest from-side.
@@ -223,123 +196,21 @@ export function BillingOnboardingModal({
     storageGib: capturedFrom?.storageGib ?? actualsFrom?.storageGib ?? null,
   };
 
-  // Resize-mode routing needs "is a domain already registered?", which
-  // checkout mode never consults: the inbox's setup card reads it there. The
-  // enabled gate keeps this query fully off in checkout mode and in resize
-  // flows with no email setup to offer (a fee-less Mighty-tier package, or no
-  // assistant to attach a domain to).
-  const domainAnswerNeeded = isResize && domainStepAvailable === true;
-  const {
-    domains,
-    domainsError,
-    domainsFetching,
-    domainsUpdatedAt,
-    domainsErrorUpdatedAt,
-  } = useAssistantDomains(open && domainAnswerNeeded, assistantId);
-  const hasExistingDomain = (domains?.results.length ?? 0) > 0;
-
-  // The domains list is a shared query — the billing page's finish-setup notice
-  // reads it too — with a staleTime, so opening this modal can be served that
-  // recently-cached list without a refetch. Force one refetch for this open the
-  // moment the query is enabled, exactly as use-pro-provisioning invalidates the
-  // subscription and onboarding queries on open; without it a fresh-enough cache
-  // never advances `domainsUpdatedAt` past the fence and routing strands,
-  // leaving the escape CTA (which closes the takeover) as the only way out.
-  //
-  // `assistantId` can CHANGE mid-open: `provisioning.assistantId` starts on the
-  // active assistant and flips to the onboarding payload's primary once that
-  // lands fresh (multi-assistant orgs). Track the id we last invalidated rather
-  // than a plain "did we invalidate?" boolean, so the refetch re-fires for the
-  // primary too — otherwise a primary whose list is already cached within
-  // staleTime would never cross the fence and routing would strand.
-  const domainsInvalidatedForIdRef = useRef<string | null>(null);
+  // The celebration waits for the first post-confirm fetch: until it lands,
+  // TanStack may still serve pre-checkout cached data. Latched, so a later
+  // background refetch cannot restart the dwell.
+  const [readyToCelebrate, setReadyToCelebrate] = useState(false);
   useEffect(() => {
     if (!open) {
-      domainsInvalidatedForIdRef.current = null;
+      setReadyToCelebrate(false);
       return;
     }
-    if (!domainAnswerNeeded || assistantId == null) {
-      return;
+    if (onboardingSettled) {
+      setReadyToCelebrate(true);
     }
-    if (domainsInvalidatedForIdRef.current === assistantId) {
-      return;
-    }
-    domainsInvalidatedForIdRef.current = assistantId;
-    void queryClient.invalidateQueries({
-      queryKey: assistantsDomainsListQueryKey({
-        path: { assistant_id: assistantId },
-      }),
-    });
-  }, [open, domainAnswerNeeded, assistantId, queryClient]);
-
-  // "Answered" must mean a domains response fetched during THIS open, not merely
-  // one already sitting in the shared cache. Mirror the onboarding freshness
-  // guard: require the answer to cross the open fence (and not be mid-refetch)
-  // before trusting it, so a stale empty cache can't latch routing with
-  // hasExistingDomain=false and hand off to email setup when a domain exists.
-  // Both outcomes are fenced by their own timestamp: success by `dataUpdatedAt`,
-  // error by `errorUpdatedAt`. A cached error left by a pre-open failed refetch
-  // (React Query keeps `isError` set with the OLD list while the forced on-open
-  // refetch is still in flight) must NOT read as answered — otherwise routing
-  // latches on the stale list before the fresh response lands. A genuine
-  // post-open error still counts as answered: routing then advances on whatever
-  // list React Query retained: email setup when none is known, complete when
-  // a retained list still shows a domain. It degrades gracefully either way.
-  const domainsFreshData =
-    domainsOpenedAt != null && domainsUpdatedAt >= domainsOpenedAt;
-  const domainsFreshError =
-    domainsOpenedAt != null &&
-    Boolean(domainsError) &&
-    domainsErrorUpdatedAt >= domainsOpenedAt;
-  const domainsKnown =
-    !domainsFetching && (domainsFreshData || domainsFreshError);
-  // Routing must never use a stale `domainStepAvailable`: until the first
-  // post-confirm fetch settles, TanStack may still serve pre-checkout cached
-  // data. The celebration dwell and the DONE advance wait on this; the escape
-  // CTA does not — it gates only on the machine being busy and the escape
-  // window having elapsed. Latched: once fresh data has landed, a later
-  // background refetch must not restart the dwell or flip the routing decision.
-  const [routingSettled, setRoutingSettled] = useState(false);
-  const routingInputsSettled =
-    onboardingSettled && (!domainAnswerNeeded || domainsKnown);
-  useEffect(() => {
-    if (!open) {
-      setRoutingSettled(false);
-      return;
-    }
-    if (routingInputsSettled) {
-      setRoutingSettled(true);
-    }
-  }, [open, routingInputsSettled]);
-
-  // The Assistant Inbox owns email setup: one card, in the app, that
-  // registers the address and opens the mailbox in the same place. So when
-  // routing lands on email setup, the wizard leaves for the inbox.
-  const handOffToInbox = useCallback(() => {
-    // The inbox opens for the assistant the user was using, not the one the
-    // upgrade provisioned: the entitlement is the organisation's, and an
-    // assistant that already carries an address must land on its mailbox,
-    // not on a setup card for a sibling with none.
-    //
-    // What the skipped complete step did on its own way out: clear the
-    // intent. Navigating unmounts this modal before any close effect runs,
-    // so it is done here.
-    clearCheckoutIntent();
-    onClose();
-    navigate(routes.assistantInbox, { replace: true });
-  }, [navigate, onClose]);
+  }, [open, onboardingSettled]);
 
   const advanceFromProvisioning = useCallback(() => {
-    // Checkout treats unknown availability optimistically (`undefined` →
-    // email setup); resize requires affirmative `domainStepAvailable === true`
-    // AND no existing domain before it offers the newly-usable email setup.
-    const emailSetupNext = isResize
-      ? domainStepAvailable === true && !hasExistingDomain
-      : domainStepAvailable !== false;
-    if (emailSetupNext) {
-      handOffToInbox();
-      return;
-    }
     if (prefersReducedMotion()) {
       setStep("complete");
       return;
@@ -355,7 +226,7 @@ export function BillingOnboardingModal({
         );
       }, TAKEOVER_COVER_MS),
     );
-  }, [domainStepAvailable, isResize, hasExistingDomain, handOffToInbox]);
+  }, []);
 
   // "Continue in the background" opens a confirm that warns chatting stays
   // unavailable until the upgrade finishes, so the user chooses to keep waiting
@@ -366,7 +237,7 @@ export function BillingOnboardingModal({
 
   // Confirming the exit kicks the idempotent ensure-provisioned reconcile, shows
   // an error-aware toast, dismisses the confirm, and closes the takeover so the
-  // user is handed back to the app rather than parked on the email/All-set steps
+  // user is handed back to the app rather than parked on the All-set step
   // mid-provisioning.
   const confirmBackgroundExit = useCallback(() => {
     provisioning.kickProvisioning();
@@ -399,8 +270,8 @@ export function BillingOnboardingModal({
 
   // Lock Esc/backdrop while provisioning is active. The takeover exposes no
   // persistent close control, but the in-content "Continue in the background"
-  // button is independent of routing freshness — it needs only the machine busy
-  // and the escape window elapsed — so a hung routing refetch can't strand the
+  // button is independent of onboarding freshness: it needs only the machine busy
+  // and the escape window elapsed, so a hung onboarding refetch can't strand the
   // user. Only a terminal ready state unlocks the backdrop itself.
   const lockTakeover = isTakeover && !onScreenSettled;
 
@@ -508,7 +379,7 @@ export function BillingOnboardingModal({
           fromSnapshot={fromSnapshot}
           machineFloor={provisioning.machineFloor}
           landed={provisioning.landed}
-          celebrating={routingSettled}
+          celebrating={readyToCelebrate}
           onCelebrationEnd={advanceFromProvisioning}
           escapeAvailable={machineBusy && provisioning.escapeEligible}
           onEscape={escapeProvisioning}

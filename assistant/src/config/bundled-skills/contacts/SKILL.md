@@ -360,7 +360,7 @@ The response contains `{ ok: true, invite: { id, token, inviteCode, guardianInst
 
 - `inviteCode` is the 6-digit code the invitee must send to redeem the invite. It is only returned at creation time.
 - `guardianInstruction` is a generated instruction telling the guardian how to share the invite.
-- `channelHandle` is the assistant's email address (e.g. `hello@vellum.me`).
+- `channelHandle` is the assistant's email address (e.g. `assistant@example.com`).
 
 **Presenting to the guardian**: Give the guardian the invite code and the assistant's email address:
 
