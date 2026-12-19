@@ -122,6 +122,10 @@ mock.module("../oauth/manual-token-connection.js", () => ({
 mock.module("../oauth/oauth-store.js", () => ({
   listConnections: mock(() => []),
   getConnectionByProvider: mock(() => undefined),
+  getActiveConnections: mock((provider: string) =>
+    provider === "slack_channel" ? [{ id: "slack-connection" }] : [],
+  ),
+  getApp: mock(() => undefined),
   disconnectOAuthProvider: mock(async (provider: string) => {
     disconnectedProviders.push(provider);
     return "not-found";
@@ -552,7 +556,6 @@ describe("credentials routes", () => {
       );
       expect(secureStore.get("acp:claude_oauth_expires_at")).toBe("111");
     });
-
 
     test("a successful set scrubs the normalized value from transcripts exactly once", async () => {
       /**

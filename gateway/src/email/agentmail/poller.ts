@@ -4,8 +4,6 @@
  * read and hands over every message id, oldest first.
  */
 
-import type { Logger } from "pino";
-
 import type { AgentMailClient } from "./client.js";
 import type { InboundOutcome } from "./ingress.js";
 
@@ -17,16 +15,12 @@ import type { InboundOutcome } from "./ingress.js";
  */
 const OVERLAP_MS = 12 * 60 * 60_000;
 
-/** Bounds one pass, so a flooded inbox cannot pin the gateway. */
-const MAX_PAGES = 10;
-
 export interface AgentMailPollerOptions {
   readonly client: Pick<AgentMailClient, "listReceivedIds">;
   readonly store: {
     readonly lastReadAtMs: number;
     saveLastReadAt(ms: number): void;
   };
-  readonly log: Logger;
   readonly onMessage: (messageId: string) => Promise<InboundOutcome>;
   readonly isStopped: () => boolean;
   readonly now?: () => number;
@@ -37,29 +31,23 @@ export class AgentMailPoller {
 
   /** One pass. `retry` means something was not delivered and needs another. */
   async poll(): Promise<InboundOutcome> {
-    const { client, store, log, onMessage, isStopped } = this.options;
+    const { client, store, onMessage, isStopped } = this.options;
     const startedAt = (this.options.now ?? Date.now)();
     const after = new Date(store.lastReadAtMs - OVERLAP_MS).toISOString();
 
     const ids: string[] = [];
     let pageToken: string | undefined;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    do {
+      if (isStopped()) {
+        return "retry";
+      }
       const result = await client.listReceivedIds({
         after,
         ...(pageToken ? { pageToken } : {}),
       });
       ids.push(...result.ids);
       pageToken = result.nextPageToken;
-      if (!pageToken) {
-        break;
-      }
-    }
-    if (pageToken) {
-      log.warn(
-        { read: ids.length },
-        "AgentMail inbox has more new mail than one pass reads; the oldest stays unannounced",
-      );
-    }
+    } while (pageToken);
 
     let outcome: InboundOutcome = "handled";
     for (const id of ids.reverse()) {

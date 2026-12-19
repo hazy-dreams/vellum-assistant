@@ -10,7 +10,8 @@
  * POST   /v1/credentials/inspect — inspect a single credential (masked)
  * POST   /v1/credentials/reveal  — reveal a credential's plaintext value
  * POST   /v1/credentials/set     — store a credential with metadata
- * POST   /v1/credentials/delete  — delete a credential, metadata, and OAuth
+ * POST   /v1/credentials/delete  — delete a credential, its metadata, and any
+ *                                  OAuth connection that runs on it
  * GET    /v1/credentials/status  — show active credential backend info
  */
 
@@ -23,8 +24,11 @@ import {
   type ManagedCredentialDescriptor,
 } from "../../credential-execution/managed-catalog.js";
 import { buildForChatSentinel } from "../../daemon/chat-credential-redaction.js";
+import { manualTokenProvider } from "../../oauth/manual-token-providers.js";
 import {
   disconnectOAuthProvider,
+  getActiveConnections,
+  getApp,
   getConnectionByProvider,
   listConnections,
   type OAuthConnectionRow,
@@ -526,6 +530,27 @@ async function handleCredentialsSet({ body }: RouteHandlerArgs) {
   }
 }
 
+/**
+ * The service's active connection that runs on this credential, if any. A
+ * manual-token provider runs on its declared fields, any other provider on the
+ * client secret its OAuth app points at.
+ */
+function findConnectionUsingCredential(
+  service: string,
+  field: string,
+): OAuthConnectionRow | undefined {
+  const connections = getActiveConnections(service);
+  const manualToken = manualTokenProvider(service);
+  if (manualToken) {
+    return manualToken.fields.includes(field) ? connections[0] : undefined;
+  }
+  const key = credentialKey(service, field);
+  return connections.find(
+    (connection) =>
+      getApp(connection.oauthAppId)?.clientSecretCredentialPath === key,
+  );
+}
+
 async function handleCredentialsDelete({ body }: RouteHandlerArgs) {
   if (!body || typeof body !== "object") {
     throw new BadRequestError("Request body is required");
@@ -548,15 +573,6 @@ async function handleCredentialsDelete({ body }: RouteHandlerArgs) {
 
   assertMetadataWritable();
 
-  // The Slack user_token only grants read access to channels the bot isn't a
-  // member of; Socket Mode itself runs on the bot + app tokens. Deleting just
-  // the user_token must leave the oauth_connection intact — disconnecting the
-  // provider would flap the integration's connected state until the next sync.
-  // Every other step (secret + metadata removal, not-found handling) is the
-  // same as a normal credential delete.
-  const preserveOAuthConnection =
-    service === "slack_channel" && field === "user_token";
-
   const key = credentialKey(service, field);
   const affectedConnections = assertCredentialNotInUse(key, force === true);
   const deleteResult = await deleteSecureKeyAsync(key);
@@ -576,12 +592,17 @@ async function handleCredentialsDelete({ body }: RouteHandlerArgs) {
 
   // Clean up OAuth connection (best-effort).
   let oauthResult: "disconnected" | "not-found" | "error" = "not-found";
-  if (!preserveOAuthConnection) {
-    try {
-      oauthResult = await disconnectOAuthProvider(service);
-    } catch {
-      // Best-effort — OAuth tables may not exist yet
+  try {
+    const connection = findConnectionUsingCredential(service, field);
+    if (connection) {
+      oauthResult = await disconnectOAuthProvider(
+        service,
+        undefined,
+        connection.id,
+      );
     }
+  } catch {
+    // Best-effort — OAuth tables may not exist yet
   }
 
   if (oauthResult === "error") {
