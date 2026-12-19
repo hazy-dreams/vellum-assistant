@@ -66,6 +66,7 @@ import type { AssistantConfig } from "../../../config/types.js";
 import { getDb } from "../../db-connection.js";
 import { initializeDb } from "../../db-init.js";
 import { generateSparseEmbedding } from "../../embeddings/embedding-backend.js";
+import { resolveQdrantUrl } from "../../embeddings/qdrant-client.js";
 import type { MemoryJob } from "../../jobs-store.js";
 import { conversations, messages } from "../../schema/index.js";
 import {
@@ -239,7 +240,7 @@ describe("indexMessageLexicalJob", () => {
     // The handler initialized the index from config instead of throwing.
     expect(initConfigCalls).toHaveLength(1);
     expect(initConfigCalls[0]).toEqual({
-      url: TEST_CONFIG.memory.qdrant.url,
+      url: resolveQdrantUrl(TEST_CONFIG),
       collection: "messages_lexical",
       onDisk: TEST_CONFIG.memory.qdrant.onDisk,
     });
