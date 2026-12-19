@@ -1,5 +1,6 @@
 /**
- * The read side of AgentMail's API, for the gateway.
+ * The part of AgentMail's API the gateway uses: reading what arrived, and
+ * answering it with codes and invite results.
  *
  * Every call is one request with a bounded timeout and no retry. The callers
  * are loops with their own pacing, and a retry here would hide a failing
@@ -113,7 +114,31 @@ export class AgentMailClient {
     return AgentMailMessageSchema.safeParse(body).data;
   }
 
+  /**
+   * Answer in the message's thread. The recipient is always given: left to
+   * itself AgentMail honors the message's Reply-To header, which its sender
+   * controls.
+   */
+  async reply(
+    messageId: string,
+    email: { to: string; text: string },
+  ): Promise<void> {
+    await this.request(
+      `/messages/${encodeURIComponent(messageId)}/reply`,
+      "reply",
+      { to: [email.to], text: email.text },
+    );
+  }
+
   private async get(path: string, operation: string): Promise<unknown> {
+    return (await this.request(path, operation)).json();
+  }
+
+  private async request(
+    path: string,
+    operation: string,
+    body?: unknown,
+  ): Promise<Response> {
     const response = await this.fetch(
       `${AGENTMAIL_API_BASE_URL}${this.inboxPath}${path}`,
       {
@@ -121,7 +146,11 @@ export class AgentMailClient {
         headers: {
           authorization: `Bearer ${this.apiKey}`,
           accept: "application/json",
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
+        ...(body === undefined
+          ? {}
+          : { method: "POST", body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
@@ -132,6 +161,6 @@ export class AgentMailClient {
         response.headers.get("retry-after"),
       );
     }
-    return response.json();
+    return response;
   }
 }

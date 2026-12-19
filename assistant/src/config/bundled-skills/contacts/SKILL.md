@@ -372,7 +372,7 @@ The response contains `{ ok: true, invite: { id, token, inviteCode, guardianInst
 >
 > This code can be used <maxUses> time(s)<and expires in X hours/days if applicable>.
 
-If the assistant's email address is not available, tell the guardian they need to register one with `assistant email register <username>`.
+If the assistant's email address is not available, tell the guardian to connect an AgentMail inbox on the Email page under Channels.
 
 ### Create a WhatsApp invite
 

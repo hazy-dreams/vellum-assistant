@@ -10,6 +10,7 @@ import type { ServerWebSocket } from "bun";
 import pino from "pino";
 
 import type { GatewayConfig } from "../../config.js";
+import type { FetchInit } from "../../fetch.js";
 import type { RuntimeInboundPayload } from "../../runtime/client.js";
 
 const INBOX = "assistant@example.org";
@@ -71,6 +72,8 @@ type Mail = Record<string, unknown> & { message_id: string };
 class FakeAgentMail {
   readonly mail = new Map<string, Mail>();
   readonly subscriptions: unknown[] = [];
+  readonly replies: { id: string; body: unknown }[] = [];
+  repliesAccepted = true;
   sockets = new Set<ServerWebSocket<unknown>>();
   keyAccepted = true;
   reads = 0;
@@ -95,12 +98,18 @@ class FakeAgentMail {
     return `ws://localhost:${this.server.port}`;
   }
 
-  readonly fetch = async (url: string): Promise<Response> => {
+  readonly fetch = async (url: string, init?: FetchInit): Promise<Response> => {
     if (!this.keyAccepted) {
       return new Response("{}", { status: 403 });
     }
     const { pathname: path, searchParams } = new URL(url);
-    const id = decodeURIComponent(path.split("/messages/")[1] ?? "");
+    const [encodedId = "", action] =
+      path.split("/messages/")[1]?.split("/") ?? [];
+    const id = decodeURIComponent(encodedId);
+    if (action === "reply") {
+      this.replies.push({ id, body: JSON.parse(String(init?.body)) });
+      return new Response("{}", { status: this.repliesAccepted ? 200 : 500 });
+    }
     if (id) {
       this.fetched.push(id);
       if (this.rateLimited) {
@@ -310,6 +319,7 @@ describe("AgentMail channel", () => {
     expect(await announceThenSettle("stranger", "self", "contact")).toEqual([
       "contact",
     ]);
+    expect(provider.replies).toEqual([]);
   });
 
   test.each([
@@ -365,6 +375,27 @@ describe("AgentMail channel", () => {
     provider.announce("after");
     await until(() => delivered.some((p) => p.externalMessageId === "after"));
     expect(delivered.some((p) => p.externalMessageId === "code")).toBe(false);
+    expect(provider.replies).toEqual([
+      {
+        id: "code",
+        body: { to: ["guest@example.com"], text: expect.any(String) },
+      },
+    ]);
+  });
+
+  test("a code whose reply could not be sent is not judged again", async () => {
+    provider.repliesAccepted = false;
+    seedInvite({ contactId: "friend", sourceChannel: "email" });
+    await connectLive();
+    provider.store("code", {
+      from: "guest@example.com",
+      extracted_text: INVITE_CODE,
+    });
+    provider.announce("code");
+    await until(() => provider.replies.length === 1);
+
+    expect(await announceThenSettle("code")).toEqual([]);
+    expect(provider.replies).toHaveLength(1);
   });
 
   test("mail from before the inbox was connected is not replayed", async () => {

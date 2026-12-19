@@ -70,18 +70,13 @@ export class InviteAdapterRegistry {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve the channel handle for an adapter, preferring the async path
- * when available and falling back to the sync path. Returns `undefined`
- * when the adapter has no handle resolution method or the handle cannot
- * be determined.
+ * Resolve the channel handle for an adapter. Returns `undefined` when the
+ * adapter has no handle resolution method or the handle cannot be determined.
  */
-export async function resolveAdapterHandle(
+export function resolveAdapterHandle(
   adapter: ChannelInviteAdapter,
-): Promise<string | undefined> {
+): string | undefined {
   try {
-    if (adapter.resolveChannelHandleAsync) {
-      return await adapter.resolveChannelHandleAsync();
-    }
     return adapter.resolveChannelHandle?.();
   } catch {
     // Handle resolution is optional metadata — degrade gracefully so

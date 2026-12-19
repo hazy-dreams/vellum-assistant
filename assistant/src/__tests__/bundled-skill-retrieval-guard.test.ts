@@ -103,15 +103,6 @@ const GATEWAY_RETRIEVAL_BANLIST: Array<{
       "assistant config get calls.enabled",
     ],
   },
-  {
-    skillDir: FIRST_PARTY_SKILLS_DIR,
-    skillPath: "email-setup/SKILL.md",
-    bannedSnippets: [
-      "host_bash",
-      "assistant email create",
-      "assistant config set email.address",
-    ],
-  },
 ];
 
 const CREDENTIAL_LOOKUP_ALLOWLIST = new Set<string>([

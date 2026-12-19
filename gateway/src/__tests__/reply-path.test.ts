@@ -76,12 +76,17 @@ describe("email inbound transport metadata", () => {
       recipientAddress: "assistant@example.com",
       subject: "Reply when you can",
       inReplyTo: "msg-123",
+      messageId: "<'$(id)'@mail.example.com>",
     });
 
     expect(metadata.hints).toContain("email-sender: alice@example.com");
     expect(metadata.hints).toContain("email-recipient: assistant@example.com");
     expect(metadata.hints).toContain("email-subject: Reply when you can");
     expect(metadata.hints).toContain("email-in-reply-to: msg-123");
+    // The sender picks this id and the assistant puts it in a shell command.
+    expect(metadata.hints).toContain(
+      "email-message-id: %3C%27%24%28id%29%27%40mail.example.com%3E",
+    );
     expect(metadata.hints).toContain(EMAIL_REPLY_VIA_CLI_HINT);
     expect(metadata.hints.join("\n")).toContain("assistant email send");
     expect(metadata.hints.join("\n")).not.toContain("email-reply-help:");

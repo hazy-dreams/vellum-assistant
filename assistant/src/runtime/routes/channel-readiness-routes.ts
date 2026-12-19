@@ -30,9 +30,7 @@ async function enrichSnapshots(
   return Promise.all(
     snapshots.map(async (s) => {
       const adapter = adapterRegistry.get(s.channel);
-      const channelHandle = adapter
-        ? await resolveAdapterHandle(adapter)
-        : undefined;
+      const channelHandle = adapter ? resolveAdapterHandle(adapter) : undefined;
       return {
         channel: s.channel,
         ready: s.ready,

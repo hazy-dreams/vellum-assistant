@@ -24,7 +24,6 @@ import {
   type ManagedCredentialDescriptor,
 } from "../../credential-execution/managed-catalog.js";
 import { buildForChatSentinel } from "../../daemon/chat-credential-redaction.js";
-import { invalidateEmailReadinessForByoCredential } from "../../email/byo-email-credential.js";
 import { manualTokenProvider } from "../../oauth/manual-token-providers.js";
 import {
   disconnectOAuthProvider,
@@ -621,8 +620,6 @@ async function handleCredentialsDelete({ body }: RouteHandlerArgs) {
   }
 
   invalidateConnectionsAfterCredentialDelete(affectedConnections);
-
-  await invalidateEmailReadinessForByoCredential(service);
 
   return { service, field, affectedConnections };
 }

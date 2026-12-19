@@ -1,416 +1,308 @@
 /**
- * Route handlers for the email management API.
- *
- * Delegates to the Vellum platform API for register/unregister/send/list/status/download.
- * All handlers require a valid platform client (UnauthorizedError if not).
+ * Route handlers behind `assistant email`: the assistant's AgentMail inbox.
  */
 
+import {
+  decodeEmailId,
+  encodeEmailId,
+} from "@vellumai/service-contracts/channels";
 import { z } from "zod";
 
-import { getReadinessService } from "../../daemon/handlers/config-channels.js";
-import { markdownToEmailHtml } from "../../email/html-renderer.js";
+import { getGuardianDeliveryFresh } from "../../contacts/guardian-delivery-reader.js";
 import {
-  invalidateRegisteredInboxCache,
-  listEmailAddresses,
-  type RegisteredEmailAddress,
-} from "../../email/registered-inbox.js";
-import { VellumPlatformClient } from "../../platform/client.js";
+  AgentMailError,
+  type AgentMailMessage,
+  downloadAttachment,
+  getAgentMailInbox,
+  getEmail,
+  listEmails,
+  type OutgoingEmail,
+  replyToEmail,
+  sendEmail,
+  type SentEmail,
+} from "../../email/agentmail.js";
+import { markdownToEmailHtml } from "../../email/html-renderer.js";
+import { extractEmail } from "../../sequence/reply-matcher.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
 import {
+  BadGatewayError,
   BadRequestError,
+  ConflictError,
+  ForbiddenError,
   NotFoundError,
-  RouteError,
-  UnauthorizedError,
+  ServiceUnavailableError,
 } from "./errors.js";
+import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
+
+// ── Schemas ───────────────────────────────────────────────────────────
+
+const EmailContentSchema = z.object({
+  text: z.string().min(1).describe("Email body (plain text)"),
+  html: z
+    .string()
+    .optional()
+    .describe("HTML body (auto-generated from text if omitted)"),
+  attachments: z
+    .array(
+      z.object({
+        filename: z.string(),
+        content_type: z.string(),
+        content: z.string().describe("Base64-encoded file content"),
+      }),
+    )
+    .optional()
+    .describe("File attachments"),
+});
+
+const SendBodySchema = EmailContentSchema.extend({
+  to: z.array(z.string()).min(1).describe("Recipient email address(es)"),
+  subject: z.string().optional().describe("Subject line"),
+  cc: z.array(z.string()).optional().describe("CC recipients"),
+  bcc: z.array(z.string()).optional().describe("BCC recipients"),
+  reply_to: z
+    .string()
+    .optional()
+    .describe("ID of the email to reply to, which keeps the thread"),
+});
+
+const ReplyBodySchema = EmailContentSchema.extend({
+  message_id: z.string().min(1).describe("ID of the owner's email"),
+});
+
+const SentSchema = z.object({ message_id: z.string(), thread_id: z.string() });
+
+const EmailSummarySchema = z.object({
+  id: z.string(),
+  thread_id: z.string(),
+  direction: z.enum(["inbound", "outbound"]),
+  from_address: z.string(),
+  to_addresses: z.array(z.string()),
+  subject: z.string(),
+  created_at: z.string(),
+});
+
+const EmailSchema = EmailSummarySchema.extend({
+  cc_addresses: z.array(z.string()),
+  body_text: z.string(),
+  body_html: z.string(),
+  in_reply_to: z.string(),
+  references: z.array(z.string()),
+});
+
+const AttachmentMetaSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  content_type: z.string(),
+  size_bytes: z.number(),
+});
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-async function requireClient(): Promise<VellumPlatformClient> {
-  const client = await VellumPlatformClient.create();
-  if (!client) {
-    throw new UnauthorizedError(
-      "Platform credentials not configured. Run: assistant platform connect",
-    );
+/** Run an AgentMail call, turning its failure into a route error. */
+async function viaAgentMail<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (err) {
+    if (!(err instanceof AgentMailError)) {
+      throw err;
+    }
+    if (err.refused) {
+      throw new ForbiddenError(err.message);
+    }
+    switch (err.status) {
+      case 404:
+        throw new NotFoundError(err.message);
+      case 409:
+        throw new ConflictError(err.message);
+      case 400:
+      case 422:
+        throw new BadRequestError(err.message);
+      default:
+        throw new BadGatewayError(err.message);
+    }
   }
-  if (!client.platformAssistantId) {
-    throw new UnauthorizedError(
-      "Assistant ID not configured. Run: assistant platform connect",
-    );
+}
+
+function toMessageId(id: string | undefined): string {
+  const messageId = id && decodeEmailId(id);
+  if (!messageId) {
+    throw new BadRequestError("That is not an email message id");
   }
-  return client;
+  return messageId;
+}
+
+function toSent(sent: SentEmail): z.infer<typeof SentSchema> {
+  return { ...sent, message_id: encodeEmailId(sent.message_id) };
+}
+
+function toSummary(
+  message: AgentMailMessage,
+): z.infer<typeof EmailSummarySchema> {
+  return {
+    id: encodeEmailId(message.message_id),
+    thread_id: message.thread_id,
+    direction: message.labels.includes("received") ? "inbound" : "outbound",
+    from_address: message.from,
+    to_addresses: message.to,
+    subject: message.subject ?? "",
+    created_at: message.created_at,
+  };
+}
+
+/** The body fields of an outgoing email, with HTML rendered when omitted. */
+function toContent(
+  body: z.infer<typeof EmailContentSchema>,
+): Omit<OutgoingEmail, "to"> {
+  // LLMs often produce literal "\n" escape sequences instead of real newlines.
+  const text = body.text.replace(/\\n/g, "\n");
+  return {
+    text,
+    html: body.html ?? markdownToEmailHtml(text),
+    ...(body.attachments?.length ? { attachments: body.attachments } : {}),
+  };
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
-async function handleEmailRegister({ body = {} }: RouteHandlerArgs) {
-  const { username } = body as { username: string };
-  const client = await requireClient();
-
-  const response = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/email-addresses/`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username }),
-    },
-  );
-
-  if (!response.ok) {
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail =
-      respBody.detail ??
-      (Array.isArray(respBody.username) ? respBody.username[0] : undefined) ??
-      (Array.isArray(respBody.assistant_id)
-        ? respBody.assistant_id[0]
-        : undefined) ??
-      `HTTP ${response.status}`;
-    throw new BadRequestError(String(detail));
-  }
-
-  const data = (await response.json()) as {
-    id: string;
-    address: string;
-    created_at: string;
-  };
-  invalidateEmailReadinessState();
-  return data;
-}
-
-/**
- * A registration change must be visible on the next readiness read: both the
- * registered-inbox cache and the readiness service's cached email snapshot
- * would otherwise keep answering with the pre-change state for their TTL.
- */
-function invalidateEmailReadinessState(): void {
-  invalidateRegisteredInboxCache();
-  getReadinessService().invalidateChannel("email");
-}
-
-/**
- * The registered addresses, or the route-appropriate error: a listing
- * failure maps to LIST_FAILED with the platform's status when it sent one.
- */
-async function requireEmailAddressList(
-  client: VellumPlatformClient,
-): Promise<RegisteredEmailAddress[]> {
-  const list = await listEmailAddresses(client);
-  if (!list.ok) {
-    throw new RouteError(
-      `Failed to list email addresses: ${list.detail}`,
-      "LIST_FAILED",
-      list.status ?? 502,
-    );
-  }
-  return list.addresses;
-}
-
-async function handleEmailUnregister(_args: RouteHandlerArgs) {
-  const client = await requireClient();
-
-  const addresses = await requireEmailAddressList(client);
-  if (addresses.length === 0) {
-    throw new NotFoundError("No email address registered for this assistant.");
-  }
-
-  const target = addresses[0];
-
-  const deleteResponse = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/email-addresses/${target.id}/`,
-    { method: "DELETE" },
-  );
-
-  if (!deleteResponse.ok) {
-    const respBody = (await deleteResponse.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${deleteResponse.status}`;
-    throw new RouteError(
-      String(detail),
-      "DELETE_FAILED",
-      deleteResponse.status,
-    );
-  }
-
-  invalidateEmailReadinessState();
-  return { unregistered: target.address };
-}
-
-async function handleEmailStatus(_args: RouteHandlerArgs) {
-  const client = await requireClient();
-
-  const addresses = await requireEmailAddressList(client);
-  if (addresses.length === 0) {
+function handleEmailStatus() {
+  const inbox = getAgentMailInbox();
+  if (!inbox) {
     throw new NotFoundError(
-      "No email address registered for this assistant. Run: assistant email register <username>",
+      "No AgentMail inbox is connected. Connect one on the Email page under Channels.",
     );
   }
-
-  const target = addresses[0];
-
-  const statusResponse = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/email-addresses/${target.id}/status/`,
-  );
-
-  if (!statusResponse.ok) {
-    const respBody = (await statusResponse.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${statusResponse.status}`;
-    throw new RouteError(
-      String(detail),
-      "STATUS_FAILED",
-      statusResponse.status,
-    );
-  }
-
-  return (await statusResponse.json()) as {
-    address: string;
-    status: string;
-    created_at: string;
-    usage: {
-      sent_today: number;
-      daily_limit: number;
-      received_today: number;
-      sent_this_month: number;
-      received_this_month: number;
-    };
-  };
+  return { address: inbox.address };
 }
 
 async function handleEmailList({ queryParams = {} }: RouteHandlerArgs) {
-  const client = await requireClient();
-
-  const params = new URLSearchParams();
-  if (queryParams.direction && queryParams.direction !== "all") {
-    params.set("direction", queryParams.direction);
-  }
-  if (queryParams.limit) {
-    params.set("limit", queryParams.limit);
-  }
-  if (queryParams.since) {
-    params.set("since", queryParams.since);
-  }
-
-  const qs = params.toString();
-  const path = `/v1/assistants/${client.platformAssistantId}/emails/${qs ? `?${qs}` : ""}`;
-  const response = await client.fetch(path);
-
-  if (!response.ok) {
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${response.status}`;
-    throw new RouteError(String(detail), "LIST_FAILED", response.status);
-  }
-
-  const data = (await response.json()) as {
-    results: unknown[];
-    count: number;
-  };
-  return { results: data.results, count: data.count };
+  const { direction, limit, since } = queryParams;
+  const messages = await viaAgentMail(
+    listEmails({
+      ...(direction === "inbound" ? { label: "received" as const } : {}),
+      ...(direction === "outbound" ? { label: "sent" as const } : {}),
+      ...(limit ? { limit } : {}),
+      ...(since ? { after: toTimestamp(since) } : {}),
+    }),
+  );
+  return { results: messages.map(toSummary), count: messages.length };
 }
 
-async function handleEmailDownload({ queryParams = {} }: RouteHandlerArgs) {
-  const client = await requireClient();
-  const { messageId } = queryParams;
-
-  const response = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/emails/${messageId}/`,
-  );
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new NotFoundError(`Email message not found: ${messageId}`);
-    }
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${response.status}`;
-    throw new RouteError(String(detail), "DOWNLOAD_FAILED", response.status);
+function toTimestamp(since: string): string {
+  const ms = Date.parse(since);
+  if (!Number.isFinite(ms)) {
+    throw new BadRequestError(`Not a date: ${since}`);
   }
+  return new Date(ms).toISOString();
+}
 
-  return response.json();
+async function handleEmailDownload({
+  queryParams = {},
+}: RouteHandlerArgs): Promise<z.infer<typeof EmailSchema>> {
+  const message = await viaAgentMail(
+    getEmail(toMessageId(queryParams.messageId)),
+  );
+  return {
+    ...toSummary(message),
+    cc_addresses: message.cc ?? [],
+    body_text: message.text ?? "",
+    body_html: message.html ?? "",
+    in_reply_to: encodeEmailId(message.in_reply_to ?? ""),
+    references: (message.references ?? []).map(encodeEmailId),
+  };
 }
 
 async function handleEmailSend({ body = {} }: RouteHandlerArgs) {
-  const { to, text, subject, html, cc, bcc, attachments, reply_to } = body as {
-    to: string[];
-    text: string;
-    subject?: string;
-    html?: string;
-    cc?: string[];
-    bcc?: string[];
-    attachments?: {
-      filename: string;
-      content_type: string;
-      content: string;
-    }[];
-    reply_to?: string;
-  };
-
-  const client = await requireClient();
-
-  // Resolve "from" address
-  const addresses = await requireEmailAddressList(client);
-  if (addresses.length === 0) {
-    throw new NotFoundError(
-      "No email address registered for this assistant. Run: assistant email register <username>",
-    );
-  }
-
-  const fromAddress = addresses[0].address;
-
-  // LLMs often produce literal "\n" escape sequences instead of real newlines.
-  const normalizedText = text?.replace(/\\n/g, "\n") ?? "";
-
-  // Auto-generate HTML from text if not provided
-  const resolvedHtml = html ?? markdownToEmailHtml(normalizedText);
-
-  const payload: Record<string, unknown> = {
+  const { to, subject, cc, bcc, reply_to, ...content } = parseBody(
+    SendBodySchema,
+    body,
+  );
+  const email: OutgoingEmail = {
     to,
-    from_address: fromAddress,
-    text: normalizedText,
+    ...toContent(content),
+    ...(subject ? { subject } : {}),
+    ...(cc?.length ? { cc } : {}),
+    ...(bcc?.length ? { bcc } : {}),
   };
-  if (subject) {
-    payload.subject = subject;
-  }
-  if (resolvedHtml) {
-    payload.html = resolvedHtml;
-  }
-  if (cc && cc.length > 0) {
-    payload.cc = cc;
-  }
-  if (bcc && bcc.length > 0) {
-    payload.bcc = bcc;
-  }
-  if (attachments && attachments.length > 0) {
-    payload.attachments = attachments;
-  }
-  if (reply_to) {
-    payload.reply_to = reply_to;
-  }
-
-  const response = await client.fetch("/v1/runtime-proxy/email/send/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    if (response.status === 402) {
-      throw new RouteError(
-        "Insufficient balance to send email. Add credits at https://platform.vellum.ai/billing",
-        "PAYMENT_REQUIRED",
-        402,
-      );
-    }
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${response.status}`;
-    throw new BadRequestError(String(detail));
-  }
-
-  return (await response.json()) as {
-    delivery_id: string;
-    status: string;
-  };
+  return toSent(
+    await viaAgentMail(
+      reply_to ? replyToEmail(toMessageId(reply_to), email) : sendEmail(email),
+    ),
+  );
 }
 
-// ── Attachment handlers ───────────────────────────────────────────────
-
-interface AttachmentMeta {
-  id: string;
-  filename: string;
-  content_type: string;
-  size_bytes: number;
-  content_id: string;
-  created_at: string;
+/**
+ * Reply to the owner, and only the owner. This is the one send that skips
+ * approval, so the recipient is the owner's verified address on file rather
+ * than anything the caller or the email says.
+ */
+async function handleEmailReply({ body = {} }: RouteHandlerArgs) {
+  const { message_id, ...content } = parseBody(ReplyBodySchema, body);
+  const messageId = toMessageId(message_id);
+  const guardians = await getGuardianDeliveryFresh({ channelTypes: ["email"] });
+  if (guardians === null) {
+    throw new ServiceUnavailableError(
+      "The owner's email address could not be looked up",
+    );
+  }
+  const message = await viaAgentMail(getEmail(messageId));
+  const sender = extractEmail(message.from);
+  const owner = guardians.find(
+    (g) =>
+      g.channelType === "email" &&
+      g.status === "active" &&
+      g.address.toLowerCase() === sender,
+  );
+  if (!owner || !message.labels.includes("received")) {
+    throw new ForbiddenError(
+      "`assistant email reply` only answers the owner's own emails. For anyone else use `assistant email send`, which asks the owner first.",
+    );
+  }
+  return toSent(
+    await viaAgentMail(
+      replyToEmail(messageId, { to: [owner.address], ...toContent(content) }),
+    ),
+  );
 }
 
 async function handleEmailAttachmentList({
   queryParams = {},
 }: RouteHandlerArgs) {
-  const client = await requireClient();
-  const { messageId } = queryParams;
-
-  const response = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/emails/${messageId}/attachments/`,
+  const message = await viaAgentMail(
+    getEmail(toMessageId(queryParams.messageId)),
   );
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new NotFoundError(`Email message not found: ${messageId}`);
-    }
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${response.status}`;
-    throw new RouteError(String(detail), "LIST_FAILED", response.status);
-  }
-
-  const data = (await response.json()) as { results: AttachmentMeta[] };
-  return { results: data.results ?? [] };
+  return {
+    results: (message.attachments ?? []).map(
+      (file): z.infer<typeof AttachmentMetaSchema> => ({
+        id: file.attachment_id,
+        filename: file.filename || file.attachment_id,
+        content_type: file.content_type ?? "application/octet-stream",
+        size_bytes: file.size ?? 0,
+      }),
+    ),
+  };
 }
 
 async function handleEmailAttachmentGet({
   queryParams = {},
 }: RouteHandlerArgs) {
-  const client = await requireClient();
-  const { messageId, attachmentId } = queryParams;
-
-  const response = await client.fetch(
-    `/v1/assistants/${client.platformAssistantId}/emails/${messageId}/attachments/${attachmentId}/download/`,
+  const { response, filename, contentType } = await viaAgentMail(
+    downloadAttachment(
+      toMessageId(queryParams.messageId),
+      queryParams.attachmentId ?? "",
+    ),
   );
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new NotFoundError(`Attachment not found: ${attachmentId}`);
-    }
-    const respBody = (await response.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    const detail = respBody.detail ?? `HTTP ${response.status}`;
-    throw new RouteError(String(detail), "DOWNLOAD_FAILED", response.status);
-  }
-
   if (!response.body) {
-    throw new RouteError(
-      "Empty response body from download endpoint.",
-      "EMPTY_BODY",
-      502,
-    );
+    throw new BadGatewayError("The attachment download was empty");
   }
-
-  // Extract filename from content-disposition header, falling back to attachmentId
-  const contentDisposition = response.headers.get("content-disposition") ?? "";
-  const filenameMatch = contentDisposition.match(
-    /filename\*?=['"]?([^'";]+)['"]?/i,
-  );
-  const filename = filenameMatch?.[1]?.trim() ?? attachmentId;
-
-  const contentType =
-    response.headers.get("content-type") ?? "application/octet-stream";
-
-  // Return a streaming response — the IPC server pipes the ReadableStream as
-  // chunked binary frames to the client
+  // The IPC server pipes the stream to the client as chunked binary frames.
   return {
     stream: response.body as ReadableStream<Uint8Array>,
     headers: {
       "content-type": contentType,
       "transfer-encoding": "chunked",
-      "x-filename": filename,
+      // A header value cannot carry arbitrary characters.
+      "x-filename": encodeURIComponent(filename),
     },
   };
 }
@@ -418,48 +310,6 @@ async function handleEmailAttachmentGet({
 // ── Routes ────────────────────────────────────────────────────────────
 
 export const ROUTES: RouteDefinition[] = [
-  {
-    operationId: "email_register",
-    endpoint: "email/register",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
-    },
-    handler: handleEmailRegister,
-    summary: "Register an email address",
-    description:
-      "Register a new email address on the Vellum platform for the current assistant.",
-    tags: ["email"],
-    requestBody: z.object({
-      username: z
-        .string()
-        .min(1)
-        .describe("The local part of the email address"),
-    }),
-    responseBody: z.object({
-      id: z.string(),
-      address: z.string(),
-      created_at: z.string(),
-    }),
-  },
-  {
-    operationId: "email_unregister",
-    endpoint: "email/unregister",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
-    },
-    handler: handleEmailUnregister,
-    summary: "Unregister the email address",
-    description:
-      "Remove the email address currently registered for this assistant.",
-    tags: ["email"],
-    responseBody: z.object({
-      unregistered: z.string(),
-    }),
-  },
   {
     operationId: "email_status",
     endpoint: "email/status",
@@ -469,22 +319,10 @@ export const ROUTES: RouteDefinition[] = [
       allowedPrincipalTypes: LOCAL_PRINCIPALS,
     },
     handler: handleEmailStatus,
-    summary: "Get email address status and usage",
-    description:
-      "Show the email address registered for this assistant along with current usage and quota information.",
+    summary: "Get the assistant's email address",
+    description: "The address of the connected AgentMail inbox.",
     tags: ["email"],
-    responseBody: z.object({
-      address: z.string(),
-      status: z.string(),
-      created_at: z.string(),
-      usage: z.object({
-        sent_today: z.number(),
-        daily_limit: z.number(),
-        received_today: z.number(),
-        sent_this_month: z.number(),
-        received_this_month: z.number(),
-      }),
-    }),
+    responseBody: z.object({ address: z.string() }),
   },
   {
     operationId: "email_list",
@@ -520,7 +358,7 @@ export const ROUTES: RouteDefinition[] = [
       },
     ],
     responseBody: z.object({
-      results: z.array(z.unknown()),
+      results: z.array(EmailSummarySchema),
       count: z.number(),
     }),
   },
@@ -544,7 +382,7 @@ export const ROUTES: RouteDefinition[] = [
         description: "Email message ID",
       },
     ],
-    responseBody: z.unknown(),
+    responseBody: EmailSchema,
   },
   {
     operationId: "email_send",
@@ -557,34 +395,26 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleEmailSend,
     summary: "Send an email",
     description:
-      "Send an email from the assistant's registered email address via the Vellum runtime proxy.",
+      "Send an email from the assistant's AgentMail inbox, or reply in a thread with reply_to.",
     tags: ["email"],
-    requestBody: z.object({
-      to: z.array(z.string()).min(1).describe("Recipient email address(es)"),
-      text: z.string().min(1).describe("Email body (plain text)"),
-      subject: z.string().optional().describe("Subject line"),
-      html: z
-        .string()
-        .optional()
-        .describe("HTML body (auto-generated from text if omitted)"),
-      cc: z.array(z.string()).optional().describe("CC recipients"),
-      bcc: z.array(z.string()).optional().describe("BCC recipients"),
-      attachments: z
-        .array(
-          z.object({
-            filename: z.string(),
-            content_type: z.string(),
-            content: z.string().describe("Base64-encoded file content"),
-          }),
-        )
-        .optional()
-        .describe("File attachments"),
-      reply_to: z.string().optional().describe("Reply-to email ID"),
-    }),
-    responseBody: z.object({
-      delivery_id: z.string(),
-      status: z.string(),
-    }),
+    requestBody: SendBodySchema,
+    responseBody: SentSchema,
+  },
+  {
+    operationId: "email_reply",
+    endpoint: "email/reply",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+    },
+    handler: handleEmailReply,
+    summary: "Reply to the owner's email",
+    description:
+      "Reply in the thread of an email the owner sent. Refuses any other sender.",
+    tags: ["email"],
+    requestBody: ReplyBodySchema,
+    responseBody: SentSchema,
   },
   {
     operationId: "email_attachment_list",
@@ -596,8 +426,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleEmailAttachmentList,
     summary: "List attachments for an email message",
-    description:
-      "Return attachment metadata (id, filename, content_type, size_bytes, content_id, created_at) for all attachments on a given email message.",
+    description: "The files attached to an email message.",
     tags: ["email"],
     queryParams: [
       {
@@ -607,18 +436,7 @@ export const ROUTES: RouteDefinition[] = [
         description: "Email message ID",
       },
     ],
-    responseBody: z.object({
-      results: z.array(
-        z.object({
-          id: z.string(),
-          filename: z.string(),
-          content_type: z.string(),
-          size_bytes: z.number(),
-          content_id: z.string(),
-          created_at: z.string(),
-        }),
-      ),
-    }),
+    responseBody: z.object({ results: z.array(AttachmentMetaSchema) }),
   },
   {
     operationId: "email_attachment_get",
@@ -631,7 +449,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleEmailAttachmentGet,
     summary: "Stream-download an email attachment",
     description:
-      "Download the binary content of a specific email attachment as a chunked stream. Response headers include content-type from the upstream and x-filename derived from content-disposition.",
+      "Download one email attachment as a chunked stream. The x-filename header carries its percent-encoded name.",
     tags: ["email"],
     queryParams: [
       {
