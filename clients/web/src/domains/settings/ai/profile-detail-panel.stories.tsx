@@ -30,10 +30,9 @@ const CONFIG: ConfigGetResponse = {
     profiles: {
       balanced: {
         label: "Balanced",
-        provider: "vellum",
-        model: "glm-5.2",
-        source: "managed",
-        invariant: true,
+        provider: "anthropic",
+        model: "claude-opus-5",
+        source: "user",
       },
       "my-custom": {
         label: "My Custom",

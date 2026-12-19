@@ -24,7 +24,6 @@ import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
   OPENAI_COMPATIBLE_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import {
   CATALOG_PROVIDERS,
@@ -78,7 +77,6 @@ interface ProfileEditorProviderSectionProps {
   onModelChange: (newModel: string) => void;
   onConnectionChange: (newConnection: string) => void;
   connections: ProviderConnection[] | undefined;
-  isReadOnly: boolean;
   /** Connections matching the current provider, computed by the parent
    *  (the save handler also needs this for binding resolution). */
   availableConnectionsForProvider: ProviderConnection[];
@@ -120,7 +118,6 @@ export function ProfileEditorProviderSection({
   onModelChange,
   onConnectionChange,
   connections,
-  isReadOnly,
   availableConnectionsForProvider,
   connectionNotFound,
   hideProviderField = false,
@@ -175,9 +172,8 @@ export function ProfileEditorProviderSection({
 
   // Providers backed by at least one connection — picking a provider with zero
   // connections binds a profile to a route the daemon can't dispatch through.
-  // The Vellum-managed connection expands into every managed-routable provider
-  // (see `providersServedByConnections`). The currently-bound `provider` is
-  // always kept so editing a stale profile still renders a sensible trigger.
+  // The currently-bound `provider` is always kept so editing a stale profile
+  // still renders a sensible trigger.
   const visibleProviders = useMemo(() => {
     const served = providersServedByConnections(connections ?? []);
     if (provider && !served.includes(provider)) {
@@ -194,10 +190,8 @@ export function ProfileEditorProviderSection({
   const providerOptionsSource =
     connections === undefined ? CATALOG_PROVIDERS : visibleProviders;
 
-  // A confirmed-empty connection list. Read-only profiles cannot act on it,
-  // so they are not told to.
-  const noProviderConnections =
-    providerOptionsSource.length === 0 && !isReadOnly;
+  // A confirmed-empty connection list.
+  const noProviderConnections = providerOptionsSource.length === 0;
 
   // A stale openai profile in a workspace whose only OpenAI access is the
   // subscription: nothing can serve it, but the fix is one picker entry
@@ -206,7 +200,6 @@ export function ProfileEditorProviderSection({
   // "openai" with oauth_subscription auth).
   const subscriptionSteeringHint =
     provider === "openai" &&
-    !isReadOnly &&
     availableConnectionsForProvider.length === 0 &&
     (connections ?? []).some(
       (c) =>
@@ -456,8 +449,8 @@ export function ProfileEditorProviderSection({
     provider && providerConnection
       ? entryPickerValue(provider, providerConnection)
       : null;
-  // A binding to an identity row (a chatgpt row serving openai, a vellum
-  // row serving a managed-routable vendor) has no entry option of its own:
+  // A binding to an identity row (a chatgpt row serving openai) has no entry
+  // option of its own:
   // identity rows never expand. The identity's bare option names the route
   // the profile actually dispatches through, so the trigger shows it
   // rather than the vendor.
@@ -466,11 +459,7 @@ export function ProfileEditorProviderSection({
       return null;
     }
     const row = connections?.find((c) => c.name === providerConnection);
-    return row &&
-      (row.provider === VELLUM_CONNECTION_PROVIDER ||
-        row.provider === CHATGPT_CONNECTION_PROVIDER)
-      ? row.provider
-      : null;
+    return row?.provider === CHATGPT_CONNECTION_PROVIDER ? row.provider : null;
   })();
   const optionExists = (value: string) =>
     providerOptions.some((option) => option.value === value);
@@ -523,7 +512,6 @@ export function ProfileEditorProviderSection({
               onConnectionChange("");
             }
           }}
-          disabled={isReadOnly}
           placeholder={t(
             "profileEditorProviderSection.selectProviderPlaceholder",
           )}
@@ -536,7 +524,7 @@ export function ProfileEditorProviderSection({
           provider-picker entries. A stored reference to a deleted
           credential must still fail loudly: saving clears it and dispatch
           falls back to the provider's available key. */}
-      {connectionNotFound && !isReadOnly && (
+      {connectionNotFound && (
         <Typography
           variant="body-small-default"
           as="p"
@@ -558,7 +546,6 @@ export function ProfileEditorProviderSection({
             <Input
               value={model}
               onChange={(e) => onModelChange(e.target.value)}
-              disabled={isReadOnly}
               placeholder={t(
                 "profileEditorProviderSection.customModelPlaceholder",
               )}
@@ -571,7 +558,6 @@ export function ProfileEditorProviderSection({
             <Button
               variant="link"
               size="compact"
-              disabled={isReadOnly}
               onClick={() => setIsEnteringCustomModel(false)}
             >
               {t("profileEditorProviderSection.chooseFromList")}
@@ -585,7 +571,7 @@ export function ProfileEditorProviderSection({
           <SearchableSelect
             value={model}
             onChange={handleModelSelection}
-            disabled={isReadOnly || !provider}
+            disabled={!provider}
             aria-label={t("profileEditorProviderSection.modelAriaLabel")}
             placeholder={
               modelEmptyStateCopy?.placeholder ??
@@ -639,9 +625,7 @@ export function ProfileEditorProviderSection({
           >
             {t("profileEditorProviderSection.enterCustomModelIdHint")}
           </Typography>
-        ) : providerWithoutModel &&
-          !isReadOnly &&
-          provider !== CLAUDE_AGENT_SDK_PROVIDER ? (
+        ) : providerWithoutModel && provider !== CLAUDE_AGENT_SDK_PROVIDER ? (
           <Typography
             variant="body-small-default"
             as="p"

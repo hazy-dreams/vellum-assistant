@@ -23,7 +23,6 @@ const connection: ProviderConnection = {
   baseUrl: null,
   createdAt: 0,
   updatedAt: 0,
-  isManaged: false,
 };
 let writes: Array<{ kind: string; body: unknown }> = [];
 let secretsCalls = 0;

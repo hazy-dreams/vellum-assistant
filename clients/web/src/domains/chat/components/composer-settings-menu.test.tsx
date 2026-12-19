@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   ComposerConfigurationContent,
   ComposerSettingsSurface,
@@ -83,7 +77,7 @@ describe("composer configuration menu", () => {
       ).toBeNull();
     },
   );
-  test("All models groups Open Beta as built-in and returns to the expanded model group", () => {
+  test("choosing from All models returns to the expanded model group", () => {
     const configuration = composerConfigurationFixture();
     configuration.selectMode = mock(async () => true);
     configuration.setOpen = mock(() => {});
@@ -96,8 +90,7 @@ describe("composer configuration menu", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Model" }));
     fireEvent.click(screen.getByRole("button", { name: "All models (6)" }));
-    const builtIn = screen.getByRole("region", { name: "Built-in" });
-    fireEvent.click(within(builtIn).getByRole("button", { name: /Open Beta/ }));
+    fireEvent.click(screen.getByRole("button", { name: /OS Beta/ }));
     expect(configuration.selectMode).toHaveBeenCalledWith("os-beta");
     expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy();
     expect(
@@ -107,7 +100,7 @@ describe("composer configuration menu", () => {
     ).toBe("false");
     expect(configuration.setOpen).not.toHaveBeenCalled();
   });
-  test("All models groups custom profiles and reuses the creation action", () => {
+  test("All models lists every profile and reuses the creation action", () => {
     const configuration = composerConfigurationFixture();
     configuration.profiles.push(
       ...[1, 2, 3].map((i) => ({
@@ -128,7 +121,7 @@ describe("composer configuration menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Model" }));
     fireEvent.click(screen.getByRole("button", { name: "More (4)" }));
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getByRole("region", { name: "Custom" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Custom 3/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     expect(configuration.newMode).toHaveBeenCalledTimes(1);
   });

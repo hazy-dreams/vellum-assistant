@@ -27,16 +27,15 @@ function summary(
   };
 }
 
-// The list as the settings page renders it: a managed default, a healthy
+// The list as the settings page renders it: the default, a healthy
 // custom profile, one the user switched off, one whose credential is gone,
 // and one that was never finished.
 const PROFILES: InferenceProfileSummary[] = [
   summary({
     name: "balanced",
     label: "Balanced",
-    provider: "vellum",
-    model: "glm-5.2",
-    source: "managed",
+    provider: "anthropic",
+    model: "claude-opus-5",
   }),
   summary({ name: "my-custom", label: "My Custom" }),
   summary({ name: "retired", label: "Retired", status: "disabled" }),
@@ -66,7 +65,11 @@ const PROFILES: InferenceProfileSummary[] = [
 const CONFIG: ConfigGetResponse = {
   llm: {
     profiles: {
-      balanced: { label: "Balanced", provider: "vellum", model: "glm-5.2" },
+      balanced: {
+        label: "Balanced",
+        provider: "anthropic",
+        model: "claude-opus-5",
+      },
       "my-custom": {
         label: "My Custom",
         provider: "anthropic",

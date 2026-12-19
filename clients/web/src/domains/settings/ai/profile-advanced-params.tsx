@@ -53,7 +53,6 @@ const DEFAULT_MAX_OUTPUT_TOKENS = 64_000;
 
 interface ProfileAdvancedParamsProps {
   visibility: ProfileParamVisibility;
-  isReadOnly: boolean;
   model: string;
   /** Resolved catalog entry for the selected model (null if not in catalog). */
   selectedModel: {
@@ -112,7 +111,6 @@ interface TokenBudgetFieldProps {
   defaultValue: number;
   /** Upper bound the model supports — the slider max and clamp ceiling. */
   max: number;
-  disabled: boolean;
 }
 
 /**
@@ -128,7 +126,6 @@ function TokenBudgetField({
   onChange,
   defaultValue,
   max,
-  disabled,
 }: TokenBudgetFieldProps) {
   const { t } = useTranslation("settings");
   const isDefault = value === null;
@@ -205,7 +202,6 @@ function TokenBudgetField({
             min={TOKEN_SLIDER_MIN_TOKENS}
             max={max}
             step={TOKEN_SLIDER_STEP_TOKENS}
-            disabled={disabled}
             aria-label={label}
           />
         </div>
@@ -224,7 +220,6 @@ function TokenBudgetField({
           min={TOKEN_SLIDER_MIN_TOKENS}
           max={max}
           step={TOKEN_SLIDER_STEP_TOKENS}
-          disabled={disabled}
           aria-label={t("profileAdvancedParams.tokensAriaLabel", { label })}
           wrapperClassName="w-32 shrink-0"
           className="text-right tabular-nums"
@@ -233,7 +228,7 @@ function TokenBudgetField({
           variant="ghost"
           size="compact"
           onClick={() => onChange(null)}
-          disabled={disabled || isDefault}
+          disabled={isDefault}
         >
           {t("profileAdvancedParams.reset")}
         </Button>
@@ -250,7 +245,6 @@ function TokenBudgetField({
  */
 export function ProfileAdvancedParams({
   visibility,
-  isReadOnly,
   model,
   selectedModel,
   defaultMaxOutputTokens,
@@ -316,7 +310,6 @@ export function ProfileAdvancedParams({
           onChange={onMaxTokensChange}
           defaultValue={resolvedMaxOutputDefault}
           max={maxOutputCeiling}
-          disabled={isReadOnly}
         />
       )}
 
@@ -327,7 +320,6 @@ export function ProfileAdvancedParams({
           onChange={onContextWindowChange}
           defaultValue={resolvedContextWindowDefault}
           max={contextWindowCeiling}
-          disabled={isReadOnly}
         />
       )}
 
@@ -349,7 +341,7 @@ export function ProfileAdvancedParams({
                 v === "inherit"
                   ? t("profileAdvancedParams.effortSegmentDefault")
                   : v,
-              disabled: isReadOnly || !effortOptions.includes(v),
+              disabled: !effortOptions.includes(v),
             }))}
             value={effort}
             onChange={(v) => onEffortChange(v)}
@@ -368,7 +360,6 @@ export function ProfileAdvancedParams({
             items={SPEED_OPTIONS.map((v) => ({
               value: v,
               label: v,
-              disabled: isReadOnly,
             }))}
             value={speed}
             onChange={(v) => onSpeedChange(v)}
@@ -387,7 +378,6 @@ export function ProfileAdvancedParams({
             items={VERBOSITY_OPTIONS.map((v) => ({
               value: v,
               label: v,
-              disabled: isReadOnly,
             }))}
             value={verbosity}
             onChange={(v) => onVerbosityChange(v)}
@@ -403,7 +393,6 @@ export function ProfileAdvancedParams({
             checked={temperatureEnabled}
             onChange={(v) => onTemperatureEnabledChange(v)}
             label={t("profileAdvancedParams.temperatureLabel")}
-            disabled={isReadOnly}
           />
           {temperatureEnabled && (
             <div className="flex items-center justify-between">
@@ -416,7 +405,6 @@ export function ProfileAdvancedParams({
                   min={0}
                   max={2}
                   step={0.01}
-                  disabled={isReadOnly}
                   showValue
                   formatValue={(v) =>
                     typeof v === "number" ? v.toFixed(2) : String(v)
@@ -435,7 +423,6 @@ export function ProfileAdvancedParams({
             checked={topPEnabled}
             onChange={(v) => onTopPEnabledChange(v)}
             label={t("profileAdvancedParams.topPLabel")}
-            disabled={isReadOnly}
           />
           {topPEnabled && (
             <div className="flex items-center justify-between">
@@ -448,7 +435,6 @@ export function ProfileAdvancedParams({
                   min={0}
                   max={1}
                   step={0.01}
-                  disabled={isReadOnly}
                   showValue
                   formatValue={(v) =>
                     typeof v === "number" ? v.toFixed(2) : String(v)
@@ -472,7 +458,6 @@ export function ProfileAdvancedParams({
               }
             }}
             label={t("profileAdvancedParams.enableExtendedThinkingLabel")}
-            disabled={isReadOnly}
           />
           {thinkingEnabled && (
             <div className="pl-4">
@@ -480,7 +465,6 @@ export function ProfileAdvancedParams({
                 checked={thinkingStreamThinking}
                 onChange={(v) => onThinkingStreamThinkingChange(v)}
                 label={t("profileAdvancedParams.streamThinkingTokensLabel")}
-                disabled={isReadOnly}
               />
             </div>
           )}
@@ -502,7 +486,6 @@ export function ProfileAdvancedParams({
             ).map((v) => ({
               value: v,
               label: `${v}`,
-              disabled: isReadOnly,
             }))}
             value={thinkingLevel}
             onChange={onThinkingLevelChange}

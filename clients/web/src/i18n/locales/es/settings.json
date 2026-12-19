@@ -1411,7 +1411,6 @@
     "modelPlaceholder": "Busca modelos…",
     "modelResultsAnnouncement": "{count, plural, one {# modelo disponible} other {# modelos disponibles}}. Usa las flechas arriba y abajo para recorrerlos y Intro para elegir uno.",
     "providerLabel": "Proveedor",
-    "recommendedMeta": "Recomendado",
     "seeLess": "Ver menos",
     "seeMore": "Ver más",
     "setUpTag": "Configurar",
@@ -1424,9 +1423,6 @@
     "defaultTitle": "Perfil",
     "delete": "Eliminar",
     "deleting": "Eliminando…",
-    "managedTag": "Administrado por Vellum",
-    "save": "Guardar",
-    "saveAsNew": "Guardar como nuevo",
     "saveChanges": "Guardar cambios",
     "saving": "Guardando…"
   },
@@ -1439,7 +1435,6 @@
     "subscriptionSteeringHint": "Tu suscripción a ChatGPT está disponible como el proveedor ChatGPT."
   },
   "profileEditorFields": {
-    "activeLabel": "Activo",
     "addApiKey": "Añadir clave API",
     "advanced": "Avanzado",
     "createNewProvider": "+ Crear proveedor nuevo",
@@ -1455,13 +1450,9 @@
   },
   "profileEditorModal": {
     "cancel": "Cancelar",
-    "close": "Cerrar",
     "createTitle": "Nuevo modelo",
     "editProfileTitle": "Editar perfil",
-    "platformTag": "Plataforma",
-    "profileFallbackTitle": "Perfil",
     "save": "Guardar",
-    "saveAsNew": "Guardar como nuevo",
     "saving": "Guardando…"
   },
   "profileEditorProviderSection": {
@@ -1500,7 +1491,6 @@
     "title": "Modalidades"
   },
   "profileRow": {
-    "autoRouting": "Dirige cada mensaje a Balanced, Quality, Budget o Fast con Jev, un modelo de decisión de TypeSafe",
     "actionsAriaLabel": "Acciones para {displayName}",
     "defaultTag": "Predeterminado",
     "delete": "Eliminar",
@@ -1509,14 +1499,12 @@
     "edit": "Editar",
     "enable": "Activar",
     "makeDefault": "Hacer predeterminado",
-    "managedByVellum": "Gestionado por Vellum",
     "openProfileAriaLabel": "Abrir perfil {displayName}",
     "configIssueModelUnknown": "El modelo de este perfil no está disponible en su proveedor.",
     "configIssueNoInputRoom": "El máximo de tokens de salida de este perfil no deja espacio para la entrada en la ventana de contexto del modelo.",
     "configIssueOverOutputCap": "El máximo de tokens de salida de este perfil supera lo que admite su modelo.",
     "providerUnavailableDefault": "El proveedor de este perfil no está disponible.",
-    "providerUnavailableFixable": "{message} Haz clic para corregirlo.",
-    "view": "Ver"
+    "providerUnavailableFixable": "{message} Haz clic para corregirlo."
   },
   "profilesSection": {
     "createProfile": "Crear perfil",
@@ -1614,8 +1602,6 @@
     "edit": "Editar",
     "localTag": "Local",
     "localTagTitle": "Ejecuta modelos en esta máquina.",
-    "managedTag": "Administrado",
-    "managedTagTitle": "Se ejecuta con las credenciales administradas de Vellum.",
     "openProviderAriaLabel": "Abrir proveedor {displayName}",
     "setAsDefault": "Establecer como predeterminado"
   },

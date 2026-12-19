@@ -37,12 +37,6 @@ describe("profileUsesFreeTextModel", () => {
   test("is true for a custom id on a catalog provider", () => {
     expect(profileUsesFreeTextModel("openrouter", "tencent/hy3")).toBe(true);
   });
-
-  test("is false for a Vellum routed catalog model", () => {
-    expect(
-      profileUsesFreeTextModel("vellum", "anthropic/claude-opus-4-8"),
-    ).toBe(false);
-  });
 });
 
 describe("serializeInputModalities", () => {

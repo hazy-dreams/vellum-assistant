@@ -18,7 +18,6 @@ import { ChatgptOAuthSection } from "@/domains/settings/ai/chatgpt-oauth-section
 import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import {
   collapseSectionRows,
@@ -754,7 +753,7 @@ function ProviderStep({
           >
             {candidates.map((candidate) => {
               const selected = candidate.value === selectedCandidate?.value;
-              const meta = candidateMeta(candidate, t);
+              const { meta } = candidate;
               const radioId = `${radioIdPrefix}-${candidate.value}`;
               const setup = selected ? setupAction(candidate) : null;
               const connect = selected ? connectSection : null;
@@ -824,23 +823,6 @@ function ProviderStep({
       ) : null}
     </div>
   );
-}
-
-/**
- * The row's annotation as this flow says it. The shared picker encoding calls
- * the Vellum route "Managed", which is what the provider-first picker and the
- * Providers section keep saying; a person choosing a model first is being
- * pointed at a route rather than told how it is run, so here the same row
- * reads "Recommended". Every other annotation passes through untouched.
- */
-function candidateMeta(
-  candidate: ProviderCandidate,
-  t: TFunction<"settings">,
-): string | undefined {
-  if (candidate.meta && candidate.provider === VELLUM_CONNECTION_PROVIDER) {
-    return t("profileCreateModelFirst.recommendedMeta");
-  }
-  return candidate.meta;
 }
 
 /** What an unconnected route still needs, as the tag and the action say it. */

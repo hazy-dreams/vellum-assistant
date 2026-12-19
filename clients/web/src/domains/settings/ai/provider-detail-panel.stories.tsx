@@ -28,7 +28,6 @@ const CONNECTIONS: ProviderConnection[] = [
     baseUrl: null,
     createdAt: 0,
     updatedAt: 0,
-    isManaged: false,
   },
   {
     name: "anthropic-personal",

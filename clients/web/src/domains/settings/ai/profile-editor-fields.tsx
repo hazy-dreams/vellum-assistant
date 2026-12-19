@@ -3,7 +3,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Disclosure } from "@vellumai/design-library/components/disclosure";
 import { Select } from "@vellumai/design-library/components/select";
 import { Input, Textarea } from "@vellumai/design-library/components/input";
-import { Toggle } from "@vellumai/design-library/components/toggle";
 import { Typography } from "@vellumai/design-library/components/typography";
 
 import { PROVIDER_DISPLAY_NAMES } from "@/assistant/llm-model-catalog";
@@ -84,7 +83,7 @@ export function ProfileEditorFields({
   const { t } = useTranslation("settings");
   const providerAvailability = useProviderPickerAvailability();
   const modelFirstCreate = useModelFirstProfileCreate();
-  const isCreate = editor.effectiveMode === "create";
+  const isCreate = editor.mode === "create";
   const flat = variant === "panel";
   const supportsInputModalities = useSupportsProfileInputModalities();
 
@@ -103,7 +102,6 @@ export function ProfileEditorFields({
     <ProfileModalitiesSection
       value={editor.inputModalities}
       onChange={editor.setInputModalities}
-      isReadOnly={editor.isReadOnly}
       expanded={flat || modalitiesExpanded}
       onExpandedChange={setModalitiesExpanded}
       collapsible={!flat}
@@ -123,8 +121,7 @@ export function ProfileEditorFields({
         onChange={(e) => editor.handleLabelChange(e.target.value)}
         onBlur={editor.handleLabelBlur}
         placeholder={t("profileEditorFields.displayNamePlaceholder")}
-        disabled={editor.isReadOnly}
-        errorText={editor.isReadOnly ? undefined : editor.nameError}
+        errorText={editor.nameError}
         fullWidth
       />
     </div>
@@ -144,36 +141,15 @@ export function ProfileEditorFields({
       value={editor.description}
       onChange={(e) => editor.setDescription(e.target.value)}
       placeholder={t("profileEditorFields.descriptionPlaceholder")}
-      disabled={editor.isReadOnly}
       rows={2}
       fullWidth
       className="resize-none"
     />
   );
 
-  // Enabling and disabling a profile the user owns lives on its row's kebab
-  // menu, so the editor does not ask: a new profile is active, and an existing
-  // one keeps whatever the row set. The one case the row cannot serve is a
-  // managed profile opened read-only and already disabled, where this
-  // enable-only toggle is the whole reason the form can be saved at all. The
-  // panel variant never shows it - it reaches managed profiles through
-  // "Save As New".
-  const activeToggle =
-    !flat && editor.isReadOnly && editor.status === "disabled" ? (
-      <Toggle
-        // Enable-only: the flip is what arms Save, and it unmounts the toggle
-        // with it, because a managed profile cannot be disabled from here.
-        checked={false}
-        onChange={() => editor.setStatus("active")}
-        label={t("profileEditorFields.activeLabel")}
-        className="touch-mobile:mt-2 touch-mobile:[&_button]:h-7 touch-mobile:[&_button]:w-10 touch-mobile:[&_button>span]:h-6 touch-mobile:[&_button>span]:w-6"
-      />
-    ) : null;
-
   const advancedParamsNode = (
     <ProfileAdvancedParams
       visibility={editor.visibility}
-      isReadOnly={editor.isReadOnly}
       model={editor.model}
       selectedModel={editor.selectedModel}
       defaultMaxOutputTokens={editor.defaultMaxOutputTokens}
@@ -395,7 +371,6 @@ export function ProfileEditorFields({
           onModelChange={editor.handleModelChange}
           onConnectionChange={editor.handleConnectionChange}
           connections={editor.effectiveConnections}
-          isReadOnly={editor.isReadOnly}
           availableConnectionsForProvider={
             editor.availableConnectionsForProvider
           }
@@ -461,13 +436,12 @@ export function ProfileEditorFields({
     );
   }
 
-  // Edit / view: Display Name -> Description -> Provider -> Model ->
+  // Edit: Display Name -> Description -> Provider -> Model ->
   // always-visible advanced params.
   return (
     <div className="space-y-4">
       {displayNameField}
       {descriptionField}
-      {activeToggle}
 
       <ProfileEditorProviderSection
         claudeModels={editor.claudeModels}
@@ -479,7 +453,6 @@ export function ProfileEditorFields({
         onModelChange={editor.handleModelChange}
         onConnectionChange={editor.handleConnectionChange}
         connections={connections}
-        isReadOnly={editor.isReadOnly}
         availableConnectionsForProvider={editor.availableConnectionsForProvider}
         connectionNotFound={editor.connectionNotFound}
         providerError={editor.providerError}

@@ -5,8 +5,7 @@
  * The Default chip tracks the resolved default connection and its kebab
  * hides Delete; Set as default PUTs the explicit provider + connectionName;
  * assistants without the default-provider routes get no marker UI and no
- * status query; the managed Vellum row pins first with a Managed chip and
- * no edit affordance; delete guards (409) surface as user-facing toasts.
+ * status query; delete guards (409) surface as user-facing toasts.
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -181,10 +180,8 @@ function seedConnections() {
       provider: "anthropic",
     }),
     connection({
-      name: "vellum",
-      provider: "vellum",
-      isManaged: true,
-      auth: { type: "platform" } as ProviderConnection["auth"],
+      name: "openai-personal",
+      provider: "openai",
     }),
     connection({
       name: "local-ollama",
@@ -220,20 +217,6 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("ProvidersSection - rows and chips", () => {
-  test("renders Vellum first with a Managed chip and no open affordance", async () => {
-    renderSection();
-    await waitFor(() => {
-      expect(rows().length).toBe(3);
-    });
-    const first = rows()[0];
-    expect(first.textContent).toContain("Vellum");
-    expect(first.textContent).toContain("Managed");
-    expect(first.textContent).toContain("Included with your plan");
-    expect(
-      document.querySelector('button[aria-label="Open provider Vellum"]'),
-    ).toBeNull();
-  });
-
   test("the Default chip sits on the resolved connection; Local marks Ollama", async () => {
     renderSection();
     await waitFor(() => {
@@ -266,8 +249,8 @@ describe("ProvidersSection - rows and chips", () => {
 describe("ProvidersSection - kebab actions", () => {
   test("Set as default PUTs the explicit provider + connectionName", async () => {
     defaultProviderState = {
-      provider: "vellum",
-      resolvedConnectionName: "vellum",
+      provider: "openai",
+      resolvedConnectionName: "openai-personal",
       availability: { status: "ok" },
     };
     renderSection();
@@ -304,15 +287,6 @@ describe("ProvidersSection - kebab actions", () => {
     const items = menuItems(menu);
     expect(items).toContain("Edit");
     expect(items).not.toContain("Delete");
-  });
-
-  test("the managed row's kebab carries only Set as default", async () => {
-    renderSection();
-    await waitFor(() => {
-      expect(rows().length).toBe(3);
-    });
-    const menu = await openKebab("Vellum");
-    expect(menuItems(menu)).toEqual(["Set as default"]);
   });
 
   test("delete calls the DELETE route for the connection", async () => {

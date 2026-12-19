@@ -28,7 +28,6 @@ const meta = {
     value: {},
     onChange: fn(),
     onExpandedChange: fn(),
-    isReadOnly: false,
     expanded: true,
     collapsible: false,
   },
@@ -79,14 +78,6 @@ export const Mixed: Story = {
       image: { enabled: true, supported: true },
       audio: { enabled: true, supported: false },
     },
-  },
-};
-
-/** A managed profile: the same rows with every toggle disabled. */
-export const ReadOnly: Story = {
-  args: {
-    ...Mixed.args,
-    isReadOnly: true,
   },
 };
 

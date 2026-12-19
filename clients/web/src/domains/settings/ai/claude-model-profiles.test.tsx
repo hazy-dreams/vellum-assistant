@@ -55,7 +55,6 @@ const CONNECTION: ProviderConnection = {
   models: null,
   createdAt: 0,
   updatedAt: 0,
-  isManaged: false,
 };
 const initialLifecycle = useAssistantLifecycleStore.getState();
 const post = spyOn(client, "post");

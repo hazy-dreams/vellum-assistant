@@ -31,6 +31,7 @@ import {
 
 import {
   isDispatchableProfile,
+  profilePickerLabel,
   type ProfilePickerEntry,
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
@@ -38,9 +39,7 @@ import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-co
 import {
   AUTONOMY_LEVELS,
   AUTONOMY_COPY,
-  isBuiltinMode,
   modeHint,
-  modeLabel,
   type Autonomy,
 } from "@/domains/chat/utils/composer-configuration";
 import { useTouchMobile } from "@/hooks/use-touch-mobile";
@@ -70,14 +69,6 @@ function AutonomyDescription({ value }: { value: Autonomy | null }) {
         : t("composerConfiguration.loading")}
     </>
   );
-}
-
-function modelHintTone(entry: ProfilePickerEntry | undefined) {
-  return entry &&
-    isBuiltinMode(entry) &&
-    ["quality-optimized", "cost-optimized"].includes(entry.name)
-    ? "warning"
-    : undefined;
 }
 
 export function ComposerConfigurationContent({
@@ -200,70 +191,34 @@ export function ComposerConfigurationContent({
             role="region"
             aria-label={t("composerConfiguration.allModelsList")}
           >
-            {([true, false] as const).map((builtin) => {
-              const entries = configuration.profiles.filter(
-                (entry) => isBuiltinMode(entry) === builtin,
-              );
-              if (!entries.length) {
-                return null;
-              }
-              return (
-                <section
-                  key={String(builtin)}
-                  aria-label={t(
-                    builtin
-                      ? "composerConfiguration.builtIn"
-                      : "composerConfiguration.yours",
+            {configuration.profiles.map((entry) => (
+              <Button
+                key={entry.name}
+                variant="ghost"
+                className="composer-config-model-row"
+                disabled={!available(entry)}
+                onClick={() => selectMode(entry.name)}
+                aria-pressed={configuration.mode === entry.name}
+                data-selected={configuration.mode === entry.name || undefined}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="composer-config-model-name">
+                    {profilePickerLabel(entry)}
+                  </span>
+                  <span className="composer-config-model-description">
+                    {modeHint(entry)}
+                  </span>
+                </span>
+                <span className="size-[18px] shrink-0">
+                  {configuration.mode === entry.name && (
+                    <Check
+                      aria-hidden
+                      className="composer-config-check size-[18px]"
+                    />
                   )}
-                >
-                  <div className="composer-config-list-section">
-                    {t(
-                      builtin
-                        ? "composerConfiguration.builtIn"
-                        : "composerConfiguration.yours",
-                    )}
-                  </div>
-                  {entries.map((entry) => (
-                    <Button
-                      key={entry.name}
-                      variant="ghost"
-                      className="composer-config-model-row"
-                      disabled={!available(entry)}
-                      onClick={() => selectMode(entry.name)}
-                      aria-pressed={configuration.mode === entry.name}
-                      data-selected={
-                        configuration.mode === entry.name || undefined
-                      }
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="composer-config-model-name">
-                          {modeLabel(entry)}
-                          {isBuiltinMode(entry) && entry.name === "os-beta" && (
-                            <span className="composer-config-beta">
-                              {t("composerConfiguration.beta")}
-                            </span>
-                          )}
-                        </span>
-                        <span
-                          className="composer-config-model-description"
-                          data-tone={modelHintTone(entry)}
-                        >
-                          {modeHint(entry)}
-                        </span>
-                      </span>
-                      <span className="size-[18px] shrink-0">
-                        {configuration.mode === entry.name && (
-                          <Check
-                            aria-hidden
-                            className="composer-config-check size-[18px]"
-                          />
-                        )}
-                      </span>
-                    </Button>
-                  ))}
-                </section>
-              );
-            })}
+                </span>
+              </Button>
+            ))}
             {!configuration.profiles.length && (
               <p className="composer-config-hint">
                 {t("composerConfiguration.noModes")}
@@ -362,15 +317,12 @@ export function ComposerConfigurationContent({
                         {" "}
                         ·{" "}
                         {active
-                          ? modeLabel(active)
+                          ? profilePickerLabel(active)
                           : t("composerConfiguration.loading")}
                       </span>
                     </span>
                     {view !== "model" && (
-                      <span
-                        className="composer-config-summary-hint"
-                        data-tone={modelHintTone(active)}
-                      >
+                      <span className="composer-config-summary-hint">
                         {active
                           ? modeHint(active)
                           : t("composerConfiguration.loading")}
@@ -400,7 +352,7 @@ export function ComposerConfigurationContent({
                       }
                       items={favorites.map((entry) => ({
                         value: entry.name,
-                        label: modeLabel(entry),
+                        label: profilePickerLabel(entry),
                         disabled: !available(entry),
                       }))}
                       value={configuration.mode}
@@ -408,11 +360,7 @@ export function ComposerConfigurationContent({
                     />
                     {mobile && moreButton}
                   </div>
-                  <p
-                    className="composer-config-hint"
-                    data-tone={modelHintTone(active)}
-                    aria-live="polite"
-                  >
+                  <p className="composer-config-hint" aria-live="polite">
                     {active
                       ? modeHint(active)
                       : t("composerConfiguration.loading")}

@@ -17,12 +17,11 @@
  * without the commit does not (see BACKWARDS_COMPAT.md, "Prefer a dev
  * floor to a predicted release number").
  *
- * Async and owner-scoped for the same reasons as
- * `vellum-profile-provider.ts` (the PR 14 precedent): this gates a WRITE
- * path whose legacy fallback newer daemons merely tolerate, so the check
- * awaits a hydrated version, and a supplied `ownerAssistantId` must match
- * the hydrated identity exactly; an un-owned or mismatched identity gates
- * to the legacy payload, the only shape safe on every daemon.
+ * Async and owner-scoped: this gates a WRITE path whose legacy fallback
+ * newer daemons merely tolerate, so the check awaits a hydrated version, and
+ * a supplied `ownerAssistantId` must match the hydrated identity exactly; an
+ * un-owned or mismatched identity gates to the legacy payload, the only shape
+ * safe on every daemon.
  */
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 

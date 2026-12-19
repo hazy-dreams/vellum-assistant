@@ -53,9 +53,8 @@ export const IsDefault: Story = {
     profile: summary({
       name: "balanced",
       label: "Balanced",
-      provider: "vellum",
-      model: "glm-5.2",
-      source: "managed",
+      provider: "anthropic",
+      model: "claude-opus-5",
     }),
     isActiveProfile: true,
   },

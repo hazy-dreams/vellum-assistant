@@ -196,15 +196,13 @@ function seedProfiles() {
   profilesState = {
     balanced: {
       label: "Balanced",
-      source: "managed",
-      invariant: true,
+      source: "user",
       provider: "anthropic",
       model: "claude-opus-4-8",
     },
     "speed-tier": {
       label: "Speed",
-      source: "managed",
-      invariant: true,
+      source: "user",
       status: "disabled",
       provider: "anthropic",
       model: "claude-haiku-4-5",
@@ -281,50 +279,26 @@ describe("ProfilesSection - chips", () => {
     const speedRow = rows.find((r) => r.textContent?.includes("Speed"));
     expect(speedRow?.textContent).toContain("Disabled");
   });
-
-  test("managed rows carry the inline Managed by Vellum line", () => {
-    renderSection();
-    const rows = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-slot="list-row"]'),
-    );
-    const balancedRow = rows.find((r) => r.textContent?.includes("Balanced"));
-    const customRow = rows.find((r) => r.textContent?.includes("My Custom"));
-    expect(balancedRow?.textContent).toContain("Managed by Vellum");
-    expect(customRow?.textContent).not.toContain("Managed by Vellum");
-  });
 });
 
 describe("ProfilesSection - kebab menus", () => {
-  test("an active managed profile offers View/Make Default but no Disable or Delete", async () => {
-    renderSection();
-    const menu = await openKebab("Balanced");
-    const items = menuItems(menu);
-    expect(items).toContain("View");
-    expect(items).toContain("Make Default");
-    expect(items).not.toContain("Make Advisor");
-    expect(items).not.toContain("Disable");
-    expect(items).not.toContain("Delete");
-    expect(items).not.toContain("Edit");
-  });
-
-  test("a disabled managed profile offers Enable and hides Make Default", async () => {
+  test("a disabled profile offers Enable and hides Make Default", async () => {
     renderSection();
     const menu = await openKebab("Speed");
     const items = menuItems(menu);
     expect(items).toContain("Enable");
     expect(items).not.toContain("Disable");
     expect(items).not.toContain("Make Default");
-    expect(items).not.toContain("Delete");
+    expect(items).toContain("Delete");
   });
 
-  test("a user profile offers Edit/Disable/Delete", async () => {
+  test("an active profile offers Edit/Disable/Delete", async () => {
     renderSection();
     const menu = await openKebab("My Custom");
     const items = menuItems(menu);
     expect(items).toContain("Edit");
     expect(items).toContain("Disable");
     expect(items).toContain("Delete");
-    expect(items).not.toContain("View");
   });
 
   test("the current default profile hides Make Default and offers no advisor actions", async () => {
@@ -355,7 +329,7 @@ describe("ProfilesSection - kebab menus", () => {
     expect(items).toContain("Edit");
   });
 
-  test("re-enabling a disabled invariant profile PATCHes status:'active' and nothing else", async () => {
+  test("re-enabling a disabled profile PATCHes status:'active' and nothing else", async () => {
     renderSection();
     const menu = await openKebab("Speed");
     clickMenuItem(menu, "Enable");

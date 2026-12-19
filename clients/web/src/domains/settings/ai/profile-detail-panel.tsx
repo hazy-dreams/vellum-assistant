@@ -4,7 +4,6 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "@vellumai/design-library/components/button";
-import { Tag } from "@vellumai/design-library/components/tag";
 
 import { DetailShell } from "@/components/detail-shell";
 import { BlockedDeleteModal } from "@/domains/settings/ai/manage-profiles-blocked-delete-modal";
@@ -29,8 +28,7 @@ interface ProfileDetailPanelProps {
 /**
  * Sidepanel host for the profile editor (Figma 7412:134159): DetailShell
  * chrome with the profile name, a Delete header action for user profiles,
- * the flat field stack, and a pinned "Save Changes" footer. Managed
- * profiles open read-only with "Save As New" as the escape hatch.
+ * the flat field stack, and a pinned "Save Changes" footer.
  *
  * Hosts must remount the panel per selection (key by `profileName`) - the
  * editor snapshots its initial values on mount. For the same reason the
@@ -69,17 +67,7 @@ export function ProfileDetailPanel({
     return entry ? { name: profileName, ...entry } : undefined;
   }, [profileName, profiles]);
 
-  // Managed profiles AND invariant-flagged profiles open in view mode. The
-  // daemon stamps `invariant` only on managed-source entries, so the two
-  // checks normally coincide; keeping both is defensive. A user-owned
-  // profile sharing a managed name carries neither marker and opens fully
-  // editable - the daemon accepts every write to it.
-  const mode =
-    profileName == null
-      ? "create"
-      : initialValues?.source === "managed" || initialValues?.invariant === true
-        ? "view"
-        : "edit";
+  const mode = profileName == null ? "create" : "edit";
 
   const { saveProfile, isPending: savePending } = useProfileSave(assistantId, {
     onSaved: onClose,
@@ -113,9 +101,8 @@ export function ProfileDetailPanel({
     }
   }, [profileMissing, editor.saving, savePending, onClose]);
 
-  const isManaged = mode === "view";
   const title =
-    editor.effectiveMode === "create"
+    mode === "create"
       ? t("profileDetailPanel.createTitle")
       : (initialValues?.label ??
         profileName ??
@@ -127,13 +114,8 @@ export function ProfileDetailPanel({
         title={title}
         closeVariant="outlined"
         onClose={onClose}
-        headerTrailing={
-          isManaged && editor.effectiveMode !== "create" ? (
-            <Tag tone="neutral">{t("profileDetailPanel.managedTag")}</Tag>
-          ) : null
-        }
         headerActions={
-          editor.effectiveMode !== "create" && !editor.isReadOnly ? (
+          mode === "edit" ? (
             <Button
               variant="dangerOutline"
               // Icon-only, so the in-flight state rides the glyph and the
@@ -156,42 +138,19 @@ export function ProfileDetailPanel({
           ) : null
         }
         footer={
-          editor.isReadOnly ? (
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outlined"
-                onClick={editor.switchToSaveAsNew}
-                disabled={editor.saving}
-              >
-                {t("profileDetailPanel.saveAsNew")}
-              </Button>
-              {editor.hasViewModeChanges ? (
-                <Button
-                  variant="primary"
-                  onClick={() => void editor.handleSave()}
-                  disabled={editor.saving}
-                >
-                  {editor.saving
-                    ? t("profileDetailPanel.saving")
-                    : t("profileDetailPanel.save")}
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <div className="flex justify-end">
-              <Button
-                variant="primary"
-                onClick={() => void editor.handleSave()}
-                disabled={editor.isInvalid || editor.saving}
-              >
-                {editor.saving
-                  ? t("profileDetailPanel.saving")
-                  : editor.effectiveMode === "create"
-                    ? t("profileDetailPanel.create")
-                    : t("profileDetailPanel.saveChanges")}
-              </Button>
-            </div>
-          )
+          <div className="flex justify-end">
+            <Button
+              variant="primary"
+              onClick={() => void editor.handleSave()}
+              disabled={editor.isInvalid || editor.saving}
+            >
+              {editor.saving
+                ? t("profileDetailPanel.saving")
+                : mode === "create"
+                  ? t("profileDetailPanel.create")
+                  : t("profileDetailPanel.saveChanges")}
+            </Button>
+          </div>
         }
       >
         <ProfileEditorFields

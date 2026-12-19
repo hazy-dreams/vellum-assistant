@@ -33,7 +33,6 @@ function renderSection(overrides: Record<string, unknown>) {
       onModelChange={() => {}}
       onConnectionChange={() => {}}
       connections={connections}
-      isReadOnly={false}
       availableConnectionsForProvider={[] as never}
       connectionNotFound={false}
       {...(overrides as object)}

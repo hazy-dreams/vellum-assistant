@@ -1402,9 +1402,6 @@
     "defaultTitle": "設定檔",
     "delete": "刪除",
     "deleting": "正在刪除…",
-    "managedTag": "由 Vellum 管理",
-    "save": "儲存",
-    "saveAsNew": "另存為新設定檔",
     "saveChanges": "儲存變更",
     "saving": "正在儲存…"
   },
@@ -1417,7 +1414,6 @@
     "subscriptionSteeringHint": "您的 ChatGPT 訂閱可作為 ChatGPT 供應商使用。"
   },
   "profileEditorFields": {
-    "activeLabel": "啟用",
     "addApiKey": "新增 API 金鑰",
     "advanced": "進階",
     "createNewProvider": "+ 建立新供應商",
@@ -1433,13 +1429,9 @@
   },
   "profileEditorModal": {
     "cancel": "取消",
-    "close": "關閉",
     "createTitle": "新增模型",
     "editProfileTitle": "編輯設定檔",
-    "platformTag": "平台",
-    "profileFallbackTitle": "設定檔",
     "save": "儲存",
-    "saveAsNew": "另存為新設定檔",
     "saving": "正在儲存…"
   },
   "profileEditorProviderSection": {
@@ -1478,7 +1470,6 @@
     "title": "模態"
   },
   "profileRow": {
-    "autoRouting": "透過 TypeSafe 的決策模型 Jev，將每則訊息路由到 Balanced、Quality、Budget 或 Fast",
     "actionsAriaLabel": "{displayName} 的動作",
     "defaultTag": "預設",
     "delete": "刪除",
@@ -1487,14 +1478,12 @@
     "edit": "編輯",
     "enable": "啟用",
     "makeDefault": "設為預設",
-    "managedByVellum": "由 Vellum 管理",
     "openProfileAriaLabel": "開啟設定檔 {displayName}",
     "configIssueModelUnknown": "此設定檔的模型無法從其供應商取得。",
     "configIssueNoInputRoom": "此設定檔的最大輸出權杖數在模型的上下文視窗中沒有為輸入留下空間。",
     "configIssueOverOutputCap": "此設定檔的最大輸出權杖數超出其模型支援的範圍。",
     "providerUnavailableDefault": "此設定檔的供應商不可用。",
-    "providerUnavailableFixable": "{message} 點擊以修正。",
-    "view": "檢視"
+    "providerUnavailableFixable": "{message} 點擊以修正。"
   },
   "profilesSection": {
     "createProfile": "建立個人檔案",
@@ -1592,8 +1581,6 @@
     "edit": "編輯",
     "localTag": "本機",
     "localTagTitle": "在此機器上執行模型。",
-    "managedTag": "託管",
-    "managedTagTitle": "在 Vellum 的託管憑證上執行。",
     "openProviderAriaLabel": "開啟供應商 {displayName}",
     "setAsDefault": "設為預設"
   },
@@ -2378,7 +2365,6 @@
     "modelPlaceholder": "搜尋模型…",
     "modelResultsAnnouncement": "{count, plural, one {# 個可用模型} other {# 個可用模型}}。使用上下方向鍵瀏覽，按 Enter 鍵選取。",
     "providerLabel": "提供商",
-    "recommendedMeta": "推薦",
     "seeLess": "收起",
     "seeMore": "查看更多",
     "setUpTag": "設定",

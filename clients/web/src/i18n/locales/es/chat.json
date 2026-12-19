@@ -2205,9 +2205,6 @@
     "back": "Atrás",
     "allModes": "Todos los modelos · {count}",
     "newMode": "Nuevo",
-    "builtIn": "Integrados",
-    "yours": "Personalizados",
-    "beta": "Beta",
     "noModes": "No hay modelos disponibles.",
     "autonomyTitle": "Autonomía",
     "modeTitle": "Modelo",
@@ -2238,27 +2235,6 @@
       "high": {
         "label": "Sin supervisión",
         "hint": "Aprueba dentro de los límites de acceso."
-      }
-    },
-    "modes": {
-      "auto": {
-        "hint": "Elige un modelo para cada tarea."
-      },
-      "balanced": {
-        "hint": "Equilibra velocidad, profundidad y costo."
-      },
-      "quality": {
-        "hint": "Más profundidad. Más lento y costoso."
-      },
-      "fast": {
-        "hint": "Más rápido y barato. Menor profundidad."
-      },
-      "budget": {
-        "hint": "El menor costo. Puede pasar por alto detalles."
-      },
-      "experimental": {
-        "label": "Beta abierta",
-        "hint": "Beta de código abierto. Resultados variables."
       }
     },
     "allModelsLink": "Todos los modelos ({count})",

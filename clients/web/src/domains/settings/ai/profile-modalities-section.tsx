@@ -1,4 +1,3 @@
-
 import { Disclosure } from "@vellumai/design-library/components/disclosure";
 import { Toggle } from "@vellumai/design-library/components/toggle";
 import { Typography } from "@vellumai/design-library/components/typography";
@@ -17,7 +16,6 @@ import { useTranslation } from "@/i18n";
 export interface ProfileModalitiesSectionProps {
   value: InputModalities;
   onChange: (next: InputModalities) => void;
-  isReadOnly: boolean;
   /** Panel layout keeps the table visible; modal layout starts collapsed. */
   expanded: boolean;
   onExpandedChange?: (open: boolean) => void;
@@ -46,7 +44,6 @@ function setOverride(
 export function ProfileModalitiesSection({
   value,
   onChange,
-  isReadOnly,
   expanded,
   onExpandedChange,
   collapsible,
@@ -105,7 +102,6 @@ export function ProfileModalitiesSection({
                   <Toggle
                     size="sm"
                     checked={enabled}
-                    disabled={isReadOnly}
                     aria-label={t("profileModalitiesSection.enableAria", {
                       modality: label,
                     })}
@@ -127,7 +123,7 @@ export function ProfileModalitiesSection({
                   <Toggle
                     size="sm"
                     checked={supported}
-                    disabled={isReadOnly || !enabled}
+                    disabled={!enabled}
                     aria-label={t("profileModalitiesSection.supportedAria", {
                       modality: label,
                     })}

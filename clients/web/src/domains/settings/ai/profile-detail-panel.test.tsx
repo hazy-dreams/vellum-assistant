@@ -232,33 +232,6 @@ describe("ProfileDetailPanel - create flow", () => {
   });
 });
 
-describe("ProfileDetailPanel - managed profiles", () => {
-  test("opens read-only with Save As New and no Delete", async () => {
-    profilesState = {
-      balanced: {
-        label: "Balanced",
-        source: "managed",
-        invariant: true,
-        provider: "anthropic",
-        model: "claude-opus-4-8",
-      },
-    };
-    renderPanel("balanced");
-
-    await waitFor(() => {
-      expect(getInputByPlaceholder("e.g. Claude Opus 4.8").disabled).toBe(true);
-    });
-    expect(document.body.textContent).toContain("Managed by Vellum");
-    expect(
-      Array.from(document.querySelectorAll("button")).some(
-        (b) => b.textContent?.trim() === "Save As New",
-      ),
-    ).toBe(true);
-    // The header Delete is icon-only, so it is addressed by accessible name.
-    expect(document.querySelector('button[aria-label="Delete"]')).toBeNull();
-  });
-});
-
 describe("ProfileDetailPanel - edit flow", () => {
   test("a complete custom profile opens in edit with its stored values, not blanks", async () => {
     profilesState = {

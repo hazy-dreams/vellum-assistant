@@ -17,8 +17,8 @@ export interface InferenceProfileList {
   /**
    * True when `entries` came from `GET /inference/profiles` - the effective
    * catalog with server-resolved models and per-profile availability. False
-   * on the legacy fallback derived from the raw config map, where managed
-   * rows show their stored (not resolved) model and availability is unknown.
+   * on the legacy fallback derived from the raw config map, where
+   * availability is unknown.
    */
   isEffectiveCatalog: boolean;
 }
@@ -40,8 +40,7 @@ export function useInferenceProfileList(
   });
 
   // Retain the last non-empty profile map so a transient empty config payload
-  // can't blank the fallback list (managed profiles are always seeded, so an
-  // empty map is never a steady state).
+  // can't blank the fallback list.
   const { profiles, profileOrder } = useStickyProfiles(
     config?.llm,
     assistantId,
@@ -61,7 +60,7 @@ export function useInferenceProfileList(
         provider: profile.provider ?? null,
         model: profile.model ?? null,
         status: profile.status === "disabled" ? "disabled" : "active",
-        source: profile.source === "managed" ? "managed" : "user",
+        source: "user",
         provider_connection: profile.provider_connection,
         availability: null,
       }),

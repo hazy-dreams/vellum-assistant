@@ -65,7 +65,7 @@ export interface ProviderCandidate {
   readonly connectionName: string;
   /** Provider display name, or the connection's own label when it is named. */
   readonly label: string;
-  /** Right-aligned annotation on the row ("Default", "Managed", "Custom"). */
+  /** Right-aligned annotation on the row ("Default", "Custom"). */
   readonly meta?: string;
   /** The model id this route stores, which differs per provider. */
   readonly modelId: string;

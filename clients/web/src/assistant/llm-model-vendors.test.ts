@@ -39,7 +39,6 @@ const AGGREGATOR_PROVIDERS = new Set([
   "litellm",
   "opencode",
   "baseten",
-  "vellum",
   "openai-compatible",
   "ionet",
 ]);

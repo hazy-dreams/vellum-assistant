@@ -369,32 +369,6 @@ function renderEdit(
   );
 }
 
-/** Render the editor in view mode for a managed (platform-seeded) profile. */
-function renderView(
-  initialValues: Record<string, unknown>,
-  onSave: (
-    name: string,
-    entry: unknown,
-    options?: { mode?: "merge" | "replace" },
-  ) => Promise<void> = () => Promise.resolve(),
-) {
-  return render(
-    <Wrapper>
-      <ProfileEditorModal
-        isOpen
-        mode="view"
-        profileName={(initialValues.name as string) ?? "balanced"}
-        initialValues={initialValues as never}
-        existingNames={[(initialValues.name as string) ?? "balanced"]}
-        connections={[makeConnection("anthropic-personal")]}
-        assistantId={ASSISTANT_ID}
-        onSave={onSave}
-        onCancel={() => {}}
-      />
-    </Wrapper>,
-  );
-}
-
 /** Finds a Toggle switch by its visible label (wired via aria-labelledby). */
 function findSwitchByLabel(label: string): HTMLButtonElement | null {
   return (
@@ -641,67 +615,6 @@ describe("ProfileEditorModal create mode — provider-first", () => {
     });
   });
 
-  test("the Vellum-managed connection leads, with the unconnected providers behind it", () => {
-    // A platform-hosted user's only connection is the single provider-agnostic
-    // `vellum` connection. It leads the list as one entry (never the managed
-    // upstreams it routes to); BYOK providers follow as connect-me entries.
-    renderCreate([makeConnection("vellum-managed", "vellum")]);
-    fireEvent.click(providerTrigger());
-    expect(optionRows()[0]).toEqual({ label: "Vellum", meta: "Managed" });
-    expect(optionLabels()).toEqual([
-      "Vellum",
-      ...UNCONNECTED_PROVIDER_LABELS,
-      "+ Create new provider",
-    ]);
-  });
-
-  test("selecting Vellum saves the model's managed upstream bound to the vellum connection", async () => {
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-    renderCreate([makeConnection("vellum-managed", "vellum")], onSave);
-
-    selectProvider("Vellum");
-    selectModel("Claude Opus 4.8");
-
-    await waitFor(() => {
-      expect(getSaveBtn().disabled).toBe(false);
-    });
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    // Legacy wire shape: upstream derived from the model, vellum binding.
-    expect(saveCalls[0].entry.provider).toBe("anthropic");
-    expect(saveCalls[0].entry.provider_connection).toBe("vellum-managed");
-  });
-
-  test("a Vellum fireworks-hosted model derives the fireworks upstream", async () => {
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-    renderCreate([makeConnection("vellum-managed", "vellum")], onSave);
-
-    selectProvider("Vellum");
-    selectModel("GLM 5.3");
-
-    await waitFor(() => {
-      expect(getSaveBtn().disabled).toBe(false);
-    });
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    expect(saveCalls[0].entry.provider).toBe("fireworks");
-    expect(saveCalls[0].entry.provider_connection).toBe("vellum-managed");
-  });
-
   test("catalog providers show no connection field, even with multiple keys", async () => {
     renderCreate([
       makeConnection("anthropic-personal"),
@@ -765,70 +678,6 @@ describe("ProfileEditorModal create mode — provider-first", () => {
     expect(saveCalls[0].entry.model).toBe("model-1");
   });
 
-  test("a new-enough assistant gets the identity payload: provider vellum, no binding", async () => {
-    const { useAssistantIdentityStore } =
-      await import("@/stores/assistant-identity-store");
-    useAssistantIdentityStore
-      .getState()
-      .setIdentity("test-asst", "0.10.12", ASSISTANT_ID);
-    try {
-      const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-      const onSave = (name: string, entry: unknown) => {
-        saveCalls.push({ name, entry: entry as Record<string, unknown> });
-        return Promise.resolve();
-      };
-      renderCreate([makeConnection("vellum-managed", "vellum")], onSave);
-
-      selectProvider("Vellum");
-      selectModel("Claude Opus 4.8");
-
-      await waitFor(() => {
-        expect(getSaveBtn().disabled).toBe(false);
-      });
-      fireEvent.click(getSaveBtn());
-
-      await waitFor(() => {
-        expect(saveCalls.length).toBe(1);
-      });
-      expect(saveCalls[0].entry.provider).toBe("vellum");
-      expect(saveCalls[0].entry.model).toBe("claude-opus-4-8");
-      expect(saveCalls[0].entry.provider_connection).toBeUndefined();
-    } finally {
-      useAssistantIdentityStore.getState().clearIdentity();
-    }
-  });
-
-  test("an older assistant keeps the legacy payload byte-identical", async () => {
-    const { useAssistantIdentityStore } =
-      await import("@/stores/assistant-identity-store");
-    useAssistantIdentityStore.getState().setIdentity("test-asst", "0.10.11");
-    try {
-      const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-      const onSave = (name: string, entry: unknown) => {
-        saveCalls.push({ name, entry: entry as Record<string, unknown> });
-        return Promise.resolve();
-      };
-      renderCreate([makeConnection("vellum-managed", "vellum")], onSave);
-
-      selectProvider("Vellum");
-      selectModel("Claude Opus 4.8");
-
-      await waitFor(() => {
-        expect(getSaveBtn().disabled).toBe(false);
-      });
-      fireEvent.click(getSaveBtn());
-
-      await waitFor(() => {
-        expect(saveCalls.length).toBe(1);
-      });
-      expect(saveCalls[0].entry.provider).toBe("anthropic");
-      expect(saveCalls[0].entry.model).toBe("claude-opus-4-8");
-      expect(saveCalls[0].entry.provider_connection).toBe("vellum-managed");
-    } finally {
-      useAssistantIdentityStore.getState().clearIdentity();
-    }
-  });
-
   test("an unbound openai-compatible profile keeps its provider label in edit mode", async () => {
     render(
       <Wrapper>
@@ -866,222 +715,6 @@ describe("ProfileEditorModal create mode — provider-first", () => {
     await waitFor(() => {
       expect(providerTrigger().textContent?.trim()).toBe("OpenAI-compatible");
     });
-  });
-
-  test("a legacy-shape managed profile presents as Vellum in edit mode", async () => {
-    // Managed profiles store their real upstream (anthropic) bound to the
-    // vellum connection; the editor must present them as "Vellum".
-    render(
-      <Wrapper>
-        <ProfileEditorModal
-          isOpen
-          mode="edit"
-          profileName="my-managed"
-          initialValues={
-            {
-              name: "my-managed",
-              provider: "anthropic",
-              model: "claude-opus-4-8",
-              provider_connection: "vellum",
-            } as never
-          }
-          existingNames={["my-managed"]}
-          connections={[makeConnection("vellum", "vellum")]}
-          assistantId={ASSISTANT_ID}
-          onSave={() => Promise.resolve()}
-          onCancel={() => {}}
-        />
-      </Wrapper>,
-    );
-
-    await waitFor(() => {
-      expect(optionLabel(providerTrigger())).toBe("Vellum");
-    });
-    expect(document.body.textContent).not.toContain("Connection (optional)");
-  });
-
-  test("editing a Vellum profile with a catalog-unknown model preserves the stored upstream", async () => {
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-    render(
-      <Wrapper>
-        <ProfileEditorModal
-          isOpen
-          mode="edit"
-          profileName="my-managed"
-          initialValues={
-            {
-              name: "my-managed",
-              provider: "fireworks",
-              model: "accounts/fireworks/models/some-future-model",
-              provider_connection: "vellum",
-            } as never
-          }
-          existingNames={["my-managed"]}
-          connections={[makeConnection("vellum", "vellum")]}
-          assistantId={ASSISTANT_ID}
-          onSave={onSave}
-          onCancel={() => {}}
-        />
-      </Wrapper>,
-    );
-
-    await waitFor(() => {
-      expect(getSaveBtn().disabled).toBe(false);
-    });
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    // A harmless save must not clear the stored upstream.
-    expect(saveCalls[0].entry.provider).toBe("fireworks");
-    expect(saveCalls[0].entry.provider_connection).toBe("vellum");
-  });
-
-  test("a user-owned connection merely named 'vellum' does not trigger Vellum mode", async () => {
-    // The daemon's seeder preserves a user row named "vellum" whose provider
-    // is not the sentinel; editing a profile bound to it must keep the real
-    // provider and not corrupt the binding.
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-    render(
-      <Wrapper>
-        <ProfileEditorModal
-          isOpen
-          mode="edit"
-          profileName="my-local"
-          initialValues={
-            {
-              name: "my-local",
-              provider: "openai-compatible",
-              model: "my-model",
-              provider_connection: "vellum",
-            } as never
-          }
-          existingNames={["my-local"]}
-          connections={[
-            {
-              ...makeConnection("vellum", "openai-compatible"),
-              models: [{ id: "my-model" }],
-            },
-          ]}
-          assistantId={ASSISTANT_ID}
-          onSave={onSave}
-          onCancel={() => {}}
-        />
-      </Wrapper>,
-    );
-
-    // The trigger renders the ENDPOINT entry (labeled by the row name) —
-    // not Vellum picker mode; the wire payload proves the distinction.
-    await waitFor(() => {
-      expect(optionLabel(providerTrigger())).toBe("vellum");
-    });
-
-    await waitFor(() => {
-      expect(getSaveBtn().disabled).toBe(false);
-    });
-    fireEvent.click(getSaveBtn());
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    expect(saveCalls[0].entry.provider).toBe("openai-compatible");
-    expect(saveCalls[0].entry.provider_connection).toBe("vellum");
-  });
-
-  test("a routed model string is stripped to the upstream's native id on save", async () => {
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-    render(
-      <Wrapper>
-        <ProfileEditorModal
-          isOpen
-          mode="edit"
-          profileName="my-managed"
-          initialValues={
-            {
-              name: "my-managed",
-              provider: "fireworks",
-              model: "fireworks/accounts/fireworks/models/kimi-k2p5",
-              provider_connection: "vellum",
-            } as never
-          }
-          existingNames={["my-managed"]}
-          connections={[makeConnection("vellum", "vellum")]}
-          assistantId={ASSISTANT_ID}
-          onSave={onSave}
-          onCancel={() => {}}
-        />
-      </Wrapper>,
-    );
-
-    await waitFor(() => {
-      expect(getSaveBtn().disabled).toBe(false);
-    });
-    fireEvent.click(getSaveBtn());
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    expect(saveCalls[0].entry.provider).toBe("fireworks");
-    expect(saveCalls[0].entry.model).toBe(
-      "accounts/fireworks/models/kimi-k2p5",
-    );
-    expect(saveCalls[0].entry.provider_connection).toBe("vellum");
-  });
-
-  test("a routed model resolves advanced controls from its native id", async () => {
-    // Visibility heuristics expect native ids; a routed string must not hide
-    // the upstream's controls (a replace-mode save would then clear them).
-    render(
-      <Wrapper>
-        <ProfileEditorModal
-          isOpen
-          mode="edit"
-          profileName="my-managed"
-          initialValues={
-            {
-              name: "my-managed",
-              provider: "openai",
-              model: "openai/gpt-5.5",
-              provider_connection: "vellum",
-              effort: "high",
-            } as never
-          }
-          existingNames={["my-managed"]}
-          connections={[makeConnection("vellum", "vellum")]}
-          assistantId={ASSISTANT_ID}
-          onSave={() => Promise.resolve()}
-          onCancel={() => {}}
-        />
-      </Wrapper>,
-    );
-
-    // gpt-5.5's controls include Verbosity (an openai-family field) — it
-    // only renders when visibility resolved against the native id.
-    await waitFor(() => {
-      expect(document.body.textContent).toContain("Verbosity");
-    });
-  });
-
-  test("Vellum hides the Connection sub-dropdown", () => {
-    renderCreate([makeConnection("vellum-managed", "vellum")]);
-    selectProvider("Vellum");
-    expect(document.body.textContent).not.toContain("Connection (optional)");
-    expect(
-      Array.from(document.querySelectorAll("label")).some((l) =>
-        l.textContent?.trim().startsWith("Connection"),
-      ),
-    ).toBe(false);
   });
 
   test("a BYOK connection surfaces its own provider, unchipped and listed once", () => {
@@ -1505,28 +1138,6 @@ describe("ProfileEditorModal edit mode — catalog-absent bound model", () => {
     expect(getSaveBtn().disabled).toBe(false);
   });
 
-  test("treats the vellum connection as available for a managed-routable provider (no stale-clear)", () => {
-    // A managed profile keeps its real provider (fireworks) but binds to the
-    // provider-agnostic `vellum` connection, whose own provider is the `vellum`
-    // sentinel. The editor must recognize that binding for managed-routable
-    // providers instead of flagging it "not found" and auto-clearing it on save.
-    renderEdit(
-      {
-        name: "balanced",
-        label: "Balanced",
-        provider: "fireworks",
-        model: "accounts/fireworks/models/kimi-k2p5",
-        provider_connection: "vellum",
-        status: "active",
-      },
-      makeConnection("vellum", "vellum"),
-    );
-
-    // The binding resolves — the stale "(not found)" marker is absent.
-    expect(document.body.textContent).not.toContain("vellum (not found)");
-    expect(getSaveBtn().disabled).toBe(false);
-  });
-
   test("offers the bound model as a selectable option in the Model dropdown", () => {
     renderEdit(
       {
@@ -1912,133 +1523,15 @@ describe("ProfileEditorModal — Top P wiring", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Invariant (managed) profiles — server-stamped `invariant: true`
-// ---------------------------------------------------------------------------
-
-describe("ProfileEditorModal — invariant managed profiles in view mode", () => {
-  // A server-stamped managed profile. Anthropic opus → visibility.topP is
-  // true, so the Top P control renders and we can assert it is locked.
-  const invariantProfile = {
-    name: "default-a",
-    label: "Default A",
+describe("ProfileEditorModal: save failures", () => {
+  const profile = {
+    name: "balanced",
     provider: "anthropic",
     model: "claude-opus-4-8",
-    source: "managed",
-    invariant: true,
-    topP: 0.9,
   };
 
-  test("an active invariant profile is fully read-only: no status toggle, disabled label and Top P, Save never armed", () => {
-    renderView(invariantProfile);
-
-    // No disable affordance: the Active toggle is not rendered at all.
-    expect(findSwitchByLabel("Active")).toBeNull();
-
-    // Label and Top P are locked.
-    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").disabled).toBe(true);
-    expect(topPSwitch().disabled).toBe(true);
-
-    // Save opens disabled and clicking the locked Top P toggle can't arm it.
-    expect(getSaveBtn().disabled).toBe(true);
-    fireEvent.click(topPSwitch());
-    expect(getSaveBtn().disabled).toBe(true);
-  });
-
-  test("a disabled invariant profile keeps an enable-only toggle; saving PATCHes exactly {status:'active'} as a merge", async () => {
-    const saveCalls: {
-      name: string;
-      entry: Record<string, unknown>;
-      options?: { mode?: "merge" | "replace" };
-    }[] = [];
-    const onSave = (
-      name: string,
-      entry: unknown,
-      options?: { mode?: "merge" | "replace" },
-    ) => {
-      saveCalls.push({
-        name,
-        entry: entry as Record<string, unknown>,
-        options,
-      });
-      return Promise.resolve();
-    };
-
-    renderView({ ...invariantProfile, status: "disabled" }, onSave);
-
-    // The re-enable affordance is present and Save starts disarmed.
-    const activeSwitch = findSwitchByLabel("Active");
-    expect(activeSwitch).not.toBeNull();
-    expect(getSaveBtn().disabled).toBe(true);
-
-    // Flip to active: Save arms, and the toggle disappears (the flip is
-    // one-directional — an active invariant profile can't be disabled).
-    fireEvent.click(activeSwitch!);
-    expect(getSaveBtn().disabled).toBe(false);
-    expect(findSwitchByLabel("Active")).toBeNull();
-
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    // The body is exactly {status:"active"} — no label, no topP.
-    expect(saveCalls[0].entry).toEqual({ status: "active" });
-    expect(saveCalls[0].options?.mode).toBe("merge");
-  });
-
-  test("an invariant profile opened in edit mode keeps the lock (defense-in-depth)", () => {
-    // The lock keys off the server-stamped wire flag alone, so even if a
-    // parent opens an invariant profile in edit mode the lock must hold:
-    // locked label and Top P, no delete/recreate save path.
-    renderEdit(invariantProfile);
-
-    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").disabled).toBe(true);
-    expect(topPSwitch().disabled).toBe(true);
-
-    // The footer is the safe read-only footer: Save As New is offered and
-    // Save stays disarmed (no status change to flip on an active profile).
-    expect(getButton("Save As New")).not.toBeNull();
-    expect(getSaveBtn().disabled).toBe(true);
-  });
-
-  test("an invariant profile in edit mode saves an enable flip as a {status:'active'} merge, never delete/recreate", async () => {
-    const saveCalls: {
-      name: string;
-      entry: Record<string, unknown>;
-      options?: { mode?: "merge" | "replace" };
-    }[] = [];
-    const onSave = (
-      name: string,
-      entry: unknown,
-      options?: { mode?: "merge" | "replace" },
-    ) => {
-      saveCalls.push({
-        name,
-        entry: entry as Record<string, unknown>,
-        options,
-      });
-      return Promise.resolve();
-    };
-
-    renderEdit({ ...invariantProfile, status: "disabled" }, onSave);
-
-    const activeSwitch = findSwitchByLabel("Active");
-    expect(activeSwitch).not.toBeNull();
-    fireEvent.click(activeSwitch!);
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    // The body is exactly {status:"active"} as a merge — the replace path
-    // (delete/recreate) is never taken for invariant profiles.
-    expect(saveCalls[0].entry).toEqual({ status: "active" });
-    expect(saveCalls[0].options?.mode).toBe("merge");
-  });
-
-  test("a rejected re-enable surfaces the server's reason verbatim", async () => {
-    // The daemon rejects activating a profile it can't dispatch through with a
+  test("a rejected save surfaces the server's reason verbatim", async () => {
+    // The daemon rejects a profile it can't dispatch through with a
     // 400 naming what's missing. Generic retry copy would send the user round
     // the same failing loop, so the server's message wins.
     const onSave = () =>
@@ -2046,9 +1539,8 @@ describe("ProfileEditorModal — invariant managed profiles in view mode", () =>
         new ApiError(400, 'No API key for provider "gemini". Add one first.'),
       );
 
-    renderView({ ...invariantProfile, status: "disabled" }, onSave);
+    renderEdit(profile, onSave);
 
-    fireEvent.click(findSwitchByLabel("Active")!);
     fireEvent.click(getSaveBtn());
 
     await waitFor(() => {
@@ -2065,9 +1557,8 @@ describe("ProfileEditorModal — invariant managed profiles in view mode", () =>
     // A 500 carries internal detail — the modal must not leak it.
     const onSave = () => Promise.reject(new ApiError(500, "boom: db offline"));
 
-    renderView({ ...invariantProfile, status: "disabled" }, onSave);
+    renderEdit(profile, onSave);
 
-    fireEvent.click(findSwitchByLabel("Active")!);
     fireEvent.click(getSaveBtn());
 
     await waitFor(() => {
@@ -2076,55 +1567,6 @@ describe("ProfileEditorModal — invariant managed profiles in view mode", () =>
       );
     });
     expect(document.body.textContent).not.toContain("boom: db offline");
-  });
-
-  test("Save As New from an invariant profile yields a fully editable create form", () => {
-    renderView(invariantProfile);
-
-    fireEvent.click(getButton("Save As New"));
-
-    // The duplicate opens on a Name and key it can be saved under, so nothing
-    // is wrong yet and the collapsed identity fields stay collapsed.
-    expect(getButton("Advanced").getAttribute("aria-expanded")).toBe("false");
-    expect(document.body.textContent).not.toContain("Name is required");
-    fireEvent.click(getButton("Advanced"));
-
-    // The duplicate drops the invariant lock: the Name is editable again.
-    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").disabled).toBe(false);
-  });
-
-  test("Save As New arms Save on a deduped name and the key it slugifies to", async () => {
-    // The Key field is gone and the retained Name emits neither change nor
-    // blur, so a duplicate that opened with an empty key would sit behind a
-    // disabled Save with nothing on screen saying why. The source profile's
-    // own key is taken, so the copy gains "(2)".
-    const saveCalls: { name: string; entry: Record<string, unknown> }[] = [];
-    const onSave = (name: string, entry: unknown) => {
-      saveCalls.push({ name, entry: entry as Record<string, unknown> });
-      return Promise.resolve();
-    };
-
-    renderView(invariantProfile, onSave);
-
-    fireEvent.click(getButton("Save As New"));
-
-    // Armed with no further input, and no blocking error to hide.
-    expect(getSaveBtn().disabled).toBe(false);
-    expect(document.querySelectorAll('[role="alert"]').length).toBe(0);
-
-    fireEvent.click(getButton("Advanced"));
-    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").value).toBe(
-      "Default A (2)",
-    );
-
-    fireEvent.click(getSaveBtn());
-
-    await waitFor(() => {
-      expect(saveCalls.length).toBe(1);
-    });
-    // Saved under the slug of the deduped Name, not the source profile's key.
-    expect(saveCalls[0].name).toBe("default-a-2");
-    expect(saveCalls[0].entry.label).toBe("Default A (2)");
   });
 });
 
@@ -2175,15 +1617,6 @@ describe("ProfileEditorModal: explains why Save is blocked", () => {
       "No provider connections. Open Providers to add one.",
     );
     expect(fieldErrors()).not.toContain("Select a provider");
-  });
-
-  test("a locked profile is not told to fix a field it cannot edit", () => {
-    // `invariant` forces read-only even in edit mode, so `effectiveMode` is
-    // still "edit" and the error would otherwise render above a disabled
-    // picker. Matches how `keyError` is already suppressed for these.
-    renderEdit({ name: "my-managed", invariant: true });
-
-    expect(fieldErrors()).toEqual([]);
   });
 
   test("an untouched create form does not scold the user for empty fields", () => {
@@ -2334,36 +1767,6 @@ describe("entries wire shape", () => {
       });
       expect(saveCalls[0].entry.provider).toBe("lm-studio");
       expect(saveCalls[0].entry.provider_connection).toBeUndefined();
-    } finally {
-      store.getState().clearIdentity();
-    }
-  });
-
-  test("a user row merely named vellum keeps the legacy shape under the gate", async () => {
-    const store = await gateOn();
-    try {
-      const userVellum = {
-        ...makeConnection("vellum"),
-        provider: "anthropic",
-      } as unknown as ProviderConnection;
-      const { saveCalls, onSave } = collectSaves();
-      renderCreate([userVellum], onSave);
-
-      selectProvider("Anthropic");
-      selectModel("Claude Opus 4.8");
-
-      await waitFor(() => {
-        expect(getSaveBtn().disabled).toBe(false);
-      });
-      fireEvent.click(getSaveBtn());
-
-      await waitFor(() => {
-        expect(saveCalls.length).toBe(1);
-      });
-      // "vellum" as a provider value would flip the profile to the managed
-      // identity, so the binding stays in the legacy field.
-      expect(saveCalls[0].entry.provider).toBe("anthropic");
-      expect(saveCalls[0].entry.provider_connection).toBe("vellum");
     } finally {
       store.getState().clearIdentity();
     }

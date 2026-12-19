@@ -1,7 +1,4 @@
-import {
-  profilePickerLabel,
-  type ProfilePickerEntry,
-} from "@/assistant/profile-pickers";
+import type { ProfilePickerEntry } from "@/assistant/profile-pickers";
 import { t } from "@/i18n";
 import type { ProfileMap } from "@/assistant/use-sticky-profiles";
 
@@ -41,39 +38,9 @@ export const DEFAULT_FAVORITES = [
   "latency-optimized",
   "cost-optimized",
 ];
-const BUILTIN_KEYS: Record<
-  string,
-  `chat:composerConfiguration.modes.${"auto" | "balanced" | "quality" | "fast" | "budget" | "experimental"}.hint`
-> = {
-  auto: "chat:composerConfiguration.modes.auto.hint",
-  balanced: "chat:composerConfiguration.modes.balanced.hint",
-  "quality-optimized": "chat:composerConfiguration.modes.quality.hint",
-  "latency-optimized": "chat:composerConfiguration.modes.fast.hint",
-  "cost-optimized": "chat:composerConfiguration.modes.budget.hint",
-  "os-beta": "chat:composerConfiguration.modes.experimental.hint",
-};
-
-export function isBuiltinMode(entry: ProfilePickerEntry): boolean {
-  return entry.source === "managed" && entry.name in BUILTIN_KEYS;
-}
-
-export function modeLabel(entry: ProfilePickerEntry): string {
-  if (
-    isBuiltinMode(entry) &&
-    entry.name === "os-beta" &&
-    (!entry.label || entry.label === "OS Beta")
-  ) {
-    return t("chat:composerConfiguration.modes.experimental.label");
-  }
-  return profilePickerLabel(entry);
-}
-
 export function modeHint(entry: ProfilePickerEntry): string {
   if (entry.provider === "claude-agent-sdk") {
     return t("chat:composerConfiguration.claudeSubscriptionHint");
-  }
-  if (isBuiltinMode(entry)) {
-    return t(BUILTIN_KEYS[entry.name]);
   }
   return (
     entry.description ||

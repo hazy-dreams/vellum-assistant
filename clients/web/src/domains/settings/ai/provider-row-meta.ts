@@ -4,7 +4,6 @@ import { codexServableModels } from "@/domains/settings/ai/codex-subscription-mo
 import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
-  VELLUM_CONNECTION_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import type {
   DefaultProviderStatus,
@@ -23,7 +22,6 @@ const DEFAULT_PROVIDER_ELIGIBLE: Record<DefaultProviderId, true> = {
   fireworks: true,
   openrouter: true,
   chatgpt: true,
-  vellum: true,
   together: true,
   "vercel-ai-gateway": true,
   minimax: true,
@@ -86,16 +84,12 @@ function authMeta(conn: ProviderConnection): string | null {
 
 /**
  * Subtitle for a Providers row (Figma 7412:133539): what the connection
- * serves and how it authenticates, e.g. "8 models  •  Own API key",
- * "Included with your plan" for the managed Vellum row, or the endpoint
- * meta for a custom provider.
+ * serves and how it authenticates, e.g. "8 models  •  Own API key", or the
+ * endpoint meta for a custom provider.
  */
 export function providerRowMeta(conn: ProviderConnection): string {
   if (conn.provider === CLAUDE_AGENT_SDK_PROVIDER) {
     return t("settings:claudeAgentSdkSettings.rowMeta");
-  }
-  if (conn.provider === VELLUM_CONNECTION_PROVIDER) {
-    return "Included with your plan";
   }
   if (conn.provider === "openai-compatible") {
     return customProviderMeta(conn);
