@@ -48,12 +48,19 @@ if (fixturesDir) {
 }
 
 // Prevent tests from routing credential writes through the real CES
-// (Credential Execution Service). Without this, setSecureKeyAsync() in
-// containerized environments writes to the live credential store.
+// (Credential Execution Service), over its socket or over HTTP. The assistant
+// hands its shells the live socket dir, and an unset dir falls back to
+// `/run/ces-bootstrap`, so point it at a directory that is never created.
+process.env.CES_BOOTSTRAP_SOCKET_DIR = join(tmpRoot, "ces");
 const savedIsContainerized = process.env.IS_CONTAINERIZED;
 const savedCesCredentialUrl = process.env.CES_CREDENTIAL_URL;
 delete process.env.IS_CONTAINERIZED;
 delete process.env.CES_CREDENTIAL_URL;
+
+// Config defaults to Qdrant's standard port, where a locally running assistant
+// keeps its real search index. This variable outranks the config and
+// `QDRANT_URL`, and nothing listens on port 1.
+process.env.QDRANT_HTTP_PORT = "1";
 
 // A test runs daemon code in-process, so it acts as the main daemon for the
 // event hub's publish routing (a non-daemon forwards publishes over IPC to a
@@ -76,6 +83,8 @@ afterAll(() => {
   process.exitCode = 0;
   delete process.env.VELLUM_WORKSPACE_DIR;
   delete process.env.VELLUM_PLATFORM_URL;
+  delete process.env.CES_BOOTSTRAP_SOCKET_DIR;
+  delete process.env.QDRANT_HTTP_PORT;
   if (savedIsContainerized !== undefined) {
     process.env.IS_CONTAINERIZED = savedIsContainerized;
   }
