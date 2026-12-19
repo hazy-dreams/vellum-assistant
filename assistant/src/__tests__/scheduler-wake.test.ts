@@ -30,7 +30,18 @@ import {
   createSchedule,
 } from "../schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "../schedule/scheduler.js";
+import { setConfig } from "./helpers/set-config.js";
 
+setConfig("llm", {
+  activeProfile: "profile-a",
+  profiles: {
+    "profile-a": {
+      source: "user",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    },
+  },
+});
 await initializeDb();
 
 /** Access the underlying bun:sqlite Database for raw parameterized queries. */
@@ -84,8 +95,8 @@ describe("scheduler wake mode", () => {
       source: "defer",
       persistTriggerAsEvent: true,
       trustContext: INTERNAL_GUARDIAN_TRUST_CONTEXT,
-      // Every schedule is pinned at creation, so the row always carries a
-      // profile for the woken turn to run under.
+      // Schedules pin the default profile at creation, and the woken turn runs
+      // under it.
       forceOverrideProfile: resolveDefaultScheduleInferenceProfile()!,
     });
 

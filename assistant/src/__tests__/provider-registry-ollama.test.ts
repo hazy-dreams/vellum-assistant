@@ -52,7 +52,7 @@ describe("provider registry (ollama)", () => {
 
     const provider = getProvider("ollama");
     expect(provider.name).toBe("ollama");
-    expect(listProviders()).toEqual(["ollama"]);
+    expect(listProviders()).toEqual(["claude-agent-sdk", "ollama"]);
   });
 
   test("managed native web search preference does not make ollama a managed web-search provider", async () => {
@@ -64,6 +64,6 @@ describe("provider registry (ollama)", () => {
 
     const provider = getProvider("ollama");
     expect(provider.name).toBe("ollama");
-    expect(listProviders()).toEqual(["ollama"]);
+    expect(listProviders()).toEqual(["claude-agent-sdk", "ollama"]);
   });
 });

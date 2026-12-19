@@ -93,6 +93,7 @@ import {
   runScheduleDueWorkOnce,
 } from "../schedule/scheduler.js";
 import type { ScheduleMessageProcessor } from "../schedule/scheduler-types.js";
+import { setConfig } from "./helpers/set-config.js";
 
 /**
  * Wire a single per-test `processMessage` callback into both schedule dispatch
@@ -126,6 +127,21 @@ function startScheduler(
   };
 }
 
+setConfig("llm", {
+  activeProfile: "profile-a",
+  profiles: {
+    "profile-a": {
+      source: "user",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    },
+    "profile-b": {
+      source: "user",
+      provider: "openai",
+      model: "gpt-5.4",
+    },
+  },
+});
 await initializeDb();
 
 /** Access the underlying bun:sqlite Database for raw parameterized queries. */
@@ -579,7 +595,7 @@ describe("execute-mode failure notifications", () => {
       syntax: "cron",
       maxRetries: 1,
       retryBackoffMs: 1000,
-      inferenceProfile: "cost-optimized",
+      inferenceProfile: "profile-a",
     });
     const scheduleB = await createSchedule({
       name: "Profile B victim",
@@ -588,7 +604,7 @@ describe("execute-mode failure notifications", () => {
       syntax: "cron",
       maxRetries: 1,
       retryBackoffMs: 1000,
-      inferenceProfile: "balanced",
+      inferenceProfile: "profile-b",
     });
     forceScheduleDue(scheduleA.id);
     forceScheduleDue(scheduleB.id);
@@ -605,10 +621,10 @@ describe("execute-mode failure notifications", () => {
     expect(emitted).toHaveLength(2);
     const keys = emitted.map((signal) => signal.dedupeKey as string).sort();
     expect(keys[0]).toMatch(
-      /^activity-failed:cause:PROVIDER_INVALID_KEY:balanced:\d{4}-\d{2}-\d{2}$/,
+      /^activity-failed:cause:PROVIDER_INVALID_KEY:profile-a:\d{4}-\d{2}-\d{2}$/,
     );
     expect(keys[1]).toMatch(
-      /^activity-failed:cause:PROVIDER_INVALID_KEY:cost-optimized:\d{4}-\d{2}-\d{2}$/,
+      /^activity-failed:cause:PROVIDER_INVALID_KEY:profile-b:\d{4}-\d{2}-\d{2}$/,
     );
   });
 

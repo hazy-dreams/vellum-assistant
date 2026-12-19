@@ -128,7 +128,12 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  mock.restore();
+  mock.module("../lib/assistant-config", () => realAssistantConfig);
+  mock.module(
+    "../lib/local-runtime-releases.js",
+    () => realLocalRuntimeReleases,
+  );
+  mock.module("../lib/upgrade-lifecycle.js", () => realUpgradeLifecycle);
 });
 
 describe("vellum rollback local", () => {
