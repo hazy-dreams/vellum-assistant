@@ -2,6 +2,7 @@ import {
   type AdmissionPolicy,
   makeResolutionFailedVerdict,
   makeUnauthenticatedSenderVerdict,
+  meetsAdmissionFloor,
   type SourceMetadata,
   type TrustVerdict,
   resolveInboundEventKind,
@@ -39,6 +40,8 @@ export type InboundResult = {
   inviteReplyText?: string;
   runtimeResponse?: RuntimeInboundResponse;
   rejectionReason?: string;
+  /** Rejected by `holdBelowFloor`: expected, and left with the provider. */
+  held?: boolean;
 };
 
 /**
@@ -83,6 +86,14 @@ export type HandleInboundOptions = {
    * result, and preserves the resolved verdict.
    */
   senderAuthenticated?: boolean;
+  /**
+   * Stop a sender below the channel's admission floor here instead of
+   * forwarding, so the runtime opens no access request or verification
+   * challenge for them. For a channel whose provider keeps the message (a
+   * mailbox), where holding it costs nothing. Verification codes and invites
+   * are matched first and still work.
+   */
+  holdBelowFloor?: boolean;
 };
 
 function normalizeTransportHints(hints: string[] | undefined): string[] {
@@ -334,6 +345,31 @@ export async function handleInbound(
     return admission.result;
   }
   const { routing, trustVerdict, admissionPolicy, displayName } = admission;
+
+  // No policy means ranked floors are switched off. Holding still applies, at
+  // the default floor, or every stranger would reach the runtime.
+  if (
+    options?.holdBelowFloor &&
+    !meetsAdmissionFloor(
+      admissionPolicy ?? "trusted_contacts",
+      trustVerdict?.trustClass ?? "unknown",
+    )
+  ) {
+    // "Could not look the sender up" is not "a stranger": report it as
+    // undelivered so the caller retries instead of shelving a contact's mail.
+    if (
+      trustVerdict?.resolutionFailed &&
+      options.senderAuthenticated !== false
+    ) {
+      return { forwarded: false, rejected: false };
+    }
+    return {
+      forwarded: false,
+      rejected: true,
+      held: true,
+      rejectionReason: "held_below_admission_floor",
+    };
+  }
 
   const transportHints = normalizeTransportHints(
     options?.transportMetadata?.hints,

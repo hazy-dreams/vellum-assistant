@@ -123,8 +123,8 @@ The `slack/` module is the worked example of this shape.
 
 ## Long-Lived Channel Transports Own Their Liveness
 
-A channel that holds a persistent socket (Discord Gateway, Slack Socket Mode)
-must be able to conclude on its own that its connection is dead, and recover,
+A channel that holds a persistent socket (Discord Gateway, Slack Socket Mode,
+AgentMail) must be able to conclude on its own that its connection is dead, and recover,
 without waiting for a close event. A half-open socket, the shape a NAT rebind
 or a vanished peer leaves behind, reports itself `OPEN` indefinitely and fires
 nothing at all: no message, no error, no close. Recovery that waits to be told
@@ -136,10 +136,10 @@ silent multi-hour outage in it:
 - **A liveness signal the transport generates itself.** Inbound quiet proves
   nothing, because a quiet workspace and a dead socket are indistinguishable.
   Discord rides its protocol heartbeat and tracks the ACK
-  (`discord/heartbeat.ts`). Slack Socket Mode has no application-level
-  heartbeat, so it probes the transport directly with a WebSocket ping frame
-  and requires a pong (`slack/socket-liveness.ts`). Prefer a probe you send
-  over a timeout you wait out.
+  (`discord/heartbeat.ts`). Slack Socket Mode and AgentMail have no
+  application-level heartbeat, so they probe the transport directly with a
+  WebSocket ping frame and require a pong (`channels/socket-liveness.ts`).
+  Prefer a probe you send over a timeout you wait out.
 - **A bound on the pre-established window.** A handshake that stalls produces
   neither `open` nor `close`, so it falls outside any watchdog that arms on a
   live connection. See `HELLO_DEADLINE_MS` (Discord) and

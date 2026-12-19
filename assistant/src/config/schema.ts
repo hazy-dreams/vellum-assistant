@@ -1,4 +1,7 @@
-import { IMessageConfigSchema } from "@vellumai/service-contracts/channels";
+import {
+  EmailConfigSchema,
+  IMessageConfigSchema,
+} from "@vellumai/service-contracts/channels";
 import { z } from "zod";
 
 import { getDataDir } from "../util/platform.js";
@@ -124,6 +127,7 @@ export const AssistantConfigSchema = z.object({
   sight: SightConfigSchema.default(SightConfigSchema.parse({})),
   media: MediaConfigSchema.default(MediaConfigSchema.parse({})),
   imessage: IMessageConfigSchema.optional(),
+  email: EmailConfigSchema.optional(),
   whatsapp: WhatsAppConfigSchema.default(WhatsAppConfigSchema.parse({})),
   telegram: TelegramConfigSchema.default(TelegramConfigSchema.parse({})),
   slack: SlackConfigSchema.default(SlackConfigSchema.parse({})),

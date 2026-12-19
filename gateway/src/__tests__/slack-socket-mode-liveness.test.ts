@@ -17,7 +17,7 @@ import type { NormalizedSlackEvent } from "../slack/message-schemas.js";
 import {
   DEFAULT_PONG_DEADLINE_MS,
   DEFAULT_PROBE_INTERVAL_MS,
-} from "../slack/socket-liveness.js";
+} from "../channels/socket-liveness.js";
 import type { CancelTimer, ScheduleFn } from "../util/schedule.js";
 
 type FetchFn = (
