@@ -15,7 +15,7 @@
     },
     "contacts": {
       "docsSlug": "contacts",
-      "sha256": "b14691d2e8bb9cd0fc477f8de762b314aa48c7002e9351798d9576686479b7f7"
+      "sha256": "9ca6501400bb75a29140e794b7811ab16e480812a806464254e732b0457311ab"
     },
     "document-editor": {
       "docsSlug": "document",
@@ -35,7 +35,7 @@
     },
     "messaging": {
       "docsSlug": "messaging",
-      "sha256": "5303770a66d0b52704ce6d7393f2c21704146b34c9f91b5d441a87479bd81cb3"
+      "sha256": "5a3c224a4dddd922a602383eb5e78ef35c8bfcef8fedc77493bcfb63e1067316"
     },
     "phone-calls": {
       "docsSlug": "phone-calls",
