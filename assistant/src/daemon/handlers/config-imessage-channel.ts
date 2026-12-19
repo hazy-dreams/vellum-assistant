@@ -6,6 +6,7 @@
  * finishing setup needs no restart.
  */
 
+import { MarkChannelRevokedIpcResponseSchema } from "@vellumai/gateway-client";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 import { canonicalHandle } from "@vellumai/service-contracts/linq";
 import { z } from "zod";
@@ -16,10 +17,6 @@ import {
   saveRawConfig,
 } from "../../config/loader.js";
 import { getGuardianContactIds } from "../../contacts/guardian-contact-reader.js";
-import {
-  getGuardianDeliveryFresh,
-  guardianForChannel,
-} from "../../contacts/guardian-delivery-reader.js";
 import { activateMemberChannel } from "../../contacts/member-write-relay.js";
 import { notifyContactsChanged } from "../../contacts/notify-contacts-changed.js";
 import { ipcCallPersistent } from "../../ipc/gateway-client.js";
@@ -43,10 +40,18 @@ import {
   deleteCredentialMetadata,
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
-import { revokeVerificationForChannel } from "./config-channels.js";
 import { log } from "./shared.js";
 
 const TOKEN_KEY = credentialKey("linq", "api_token");
+
+const GuardianChannelsSchema = z.array(
+  z.object({
+    id: z.string(),
+    type: z.string(),
+    address: z.string(),
+    status: z.string(),
+  }),
+);
 
 export const IMessageChannelConfigSchema = z.object({
   hasToken: z.boolean(),
@@ -177,17 +182,32 @@ async function bindGuardianAddress(
     return "address_in_use";
   }
 
-  const guardians = await getGuardianDeliveryFresh({
-    channelTypes: ["imessage"],
-  });
-  if (!guardians) {
-    throw new ServiceUnavailableError("The guardian contact is unavailable");
-  }
   // The gateway refuses to start with two active addresses, so a replaced one
-  // has to go first.
-  const current = guardianForChannel(guardians, "imessage");
-  if (current && canonicalHandle(current.address) !== address) {
-    await revokeVerificationForChannel("imessage");
+  // has to go first. Read from the gateway because the assistant's copy of a
+  // contact can lag behind it.
+  const channels = GuardianChannelsSchema.parse(
+    await ipcCallPersistent("get_channels_for_contact", {
+      contactId: guardianId,
+    }),
+  );
+  for (const channel of channels) {
+    if (
+      channel.type === "imessage" &&
+      channel.status === "active" &&
+      canonicalHandle(channel.address) !== address
+    ) {
+      const { ok } = MarkChannelRevokedIpcResponseSchema.parse(
+        await ipcCallPersistent("mark_channel_revoked", {
+          contactChannelId: channel.id,
+          reason: "guardian_binding_revoked",
+        }),
+      );
+      if (!ok) {
+        throw new ServiceUnavailableError(
+          "The previous address could not be replaced",
+        );
+      }
+    }
   }
 
   const outcome = await activateMemberChannel({
@@ -195,7 +215,6 @@ async function bindGuardianAddress(
     externalUserId: address,
     externalChatId: chatId,
     contactId: guardianId,
-    displayName: guardians[0]?.displayName ?? undefined,
     verifiedVia: "manual",
   });
   notifyContactsChanged();

@@ -7,7 +7,6 @@ import {
   describe,
   expect,
   mock,
-  spyOn,
   test,
 } from "bun:test";
 
@@ -21,6 +20,14 @@ let addressOwner: string | null = null;
 let activeAddress: string | null = null;
 let gatewayVerifies = true;
 
+const channelRow = (address: string, status: string) => ({
+  id: "current-channel",
+  contactId: "guardian",
+  type: "imessage",
+  address,
+  status,
+});
+
 async function fakeIpc(method: string, params: Record<string, unknown> = {}) {
   ipcCalls.push({ method, params });
   switch (method) {
@@ -28,18 +35,16 @@ async function fakeIpc(method: string, params: Record<string, unknown> = {}) {
       return { ok: true, guardianIds: ["guardian"] };
     case "get_contact_by_channel":
       return addressOwner ? { id: addressOwner } : null;
-    case "resolve_guardian_delivery":
+    case "get_channels_for_contact":
+      return activeAddress ? [channelRow(activeAddress, "active")] : [];
+    case "mark_channel_revoked":
       return {
-        guardians: activeAddress
-          ? [
-              {
-                channelType: "imessage",
-                contactId: "guardian",
-                address: activeAddress,
-                status: "active",
-              },
-            ]
-          : [],
+        ok: true,
+        didWrite: true,
+        channel: {
+          ...channelRow(activeAddress!, "revoked"),
+          revokedReason: params.reason,
+        },
       };
     case "upsert_verified_channel":
       return gatewayVerifies
@@ -69,7 +74,6 @@ mock.module("../ipc/gateway-client.js", () => ({
 }));
 
 import { loadRawConfig } from "../config/loader.js";
-import * as configChannels from "../daemon/handlers/config-channels.js";
 import {
   clearIMessageChannelConfig,
   connectIMessageChannel,
@@ -82,6 +86,7 @@ import { ROUTES } from "../runtime/routes/integrations/imessage.js";
 import { credentialKey } from "../security/credential-key.js";
 import { _resetBackend, getSecureKeyAsync } from "../security/secure-keys.js";
 import { _setMetadataPath } from "../tools/credentials/metadata-store.js";
+import { assertNotLiveDb } from "./assert-not-live-db.js";
 import { setStorePathForTesting } from "./encrypted-store-test-helpers.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -108,7 +113,6 @@ function chat(overrides: Record<string, unknown> = {}) {
 const testDir = process.env.VELLUM_WORKSPACE_DIR!;
 const storePath = join(testDir, "imessage-config-keys.enc");
 const metadataPath = join(testDir, "imessage-config-metadata.json");
-const revoke = spyOn(configChannels, "revokeVerificationForChannel");
 
 beforeEach(() => {
   ipcCalls.length = 0;
@@ -119,10 +123,10 @@ beforeEach(() => {
   linqStatus = 200;
   lines = [LINE];
   chatPages = [[chat()]];
-  revoke.mockReset();
-  revoke.mockResolvedValue({ success: true, bound: false });
   setConfig("imessage", undefined);
+  assertNotLiveDb(storePath);
   rmSync(storePath, { force: true });
+  assertNotLiveDb(metadataPath);
   rmSync(metadataPath, { force: true });
   setStorePathForTesting(storePath);
   _resetBackend();
@@ -156,13 +160,16 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  revoke.mockRestore();
   _setMetadataPath(null);
   setStorePathForTesting(null);
   _resetBackend();
 });
 
 const storedToken = () => getSecureKeyAsync(credentialKey("linq", "api_token"));
+const writes = () =>
+  ipcCalls
+    .map((call) => call.method)
+    .filter((method) => !method.startsWith("get_"));
 const connect = (guardianHandle = OWNER) =>
   connectIMessageChannel({ line: LINE, guardianHandle });
 
@@ -224,7 +231,7 @@ describe("connecting the owner's chat", () => {
       line: LINE,
       guardianHandle: OWNER,
     });
-    expect(revoke).not.toHaveBeenCalled();
+    expect(writes()).toEqual(["upsert_verified_channel"]);
   });
 
   test("picks the newest matching chat across pages", async () => {
@@ -274,11 +281,21 @@ describe("connecting the owner's chat", () => {
     addressOwner = "guardian";
     activeAddress = OWNER;
     await connect();
-    expect(revoke).not.toHaveBeenCalled();
+    expect(writes()).toEqual(["upsert_verified_channel"]);
 
+    ipcCalls.length = 0;
     activeAddress = "+12025550177";
     await connect();
-    expect(revoke).toHaveBeenCalledWith("imessage");
+    expect(writes()).toEqual([
+      "mark_channel_revoked",
+      "upsert_verified_channel",
+    ]);
+    expect(
+      ipcCalls.find((call) => call.method === "mark_channel_revoked")?.params,
+    ).toEqual({
+      contactChannelId: "current-channel",
+      reason: "guardian_binding_revoked",
+    });
   });
 
   test("stays off when the gateway does not accept the address", async () => {
