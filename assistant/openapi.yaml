@@ -4836,7 +4836,7 @@ paths:
       summary: Get available channels
       description:
         Return the channels this assistant can surface to clients, with display metadata (label, icon, verification
-        capability, setup copy). A fixed base list plus `email` when an inbox is registered, plus the channels installed
+        capability, setup copy). A fixed base list plus `email` when it is configured, plus the channels installed
         plugins bring by declaring ingress routes. Each carries a `source` saying which of those it is.
       tags:
         - channels
@@ -13421,9 +13421,7 @@ paths:
     get:
       operationId: email_attachmentget_get
       summary: Stream-download an email attachment
-      description:
-        Download the binary content of a specific email attachment as a chunked stream. Response headers include
-        content-type from the upstream and x-filename derived from content-disposition.
+      description: Download one email attachment as a chunked stream. The x-filename header carries its percent-encoded name.
       tags:
         - email
       parameters:
@@ -13446,9 +13444,7 @@ paths:
     get:
       operationId: email_attachmentlist_get
       summary: List attachments for an email message
-      description:
-        Return attachment metadata (id, filename, content_type, size_bytes, content_id, created_at) for all
-        attachments on a given email message.
+      description: The files attached to an email message.
       tags:
         - email
       parameters:
@@ -13479,17 +13475,11 @@ paths:
                           type: string
                         size_bytes:
                           type: number
-                        content_id:
-                          type: string
-                        created_at:
-                          type: string
                       required:
                         - id
                         - filename
                         - content_type
                         - size_bytes
-                        - content_id
-                        - created_at
                       additionalProperties: false
                 required:
                   - results
@@ -13513,7 +13503,56 @@ paths:
           description: Successful response
           content:
             application/json:
-              schema: {}
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  thread_id:
+                    type: string
+                  direction:
+                    type: string
+                    enum:
+                      - inbound
+                      - outbound
+                  from_address:
+                    type: string
+                  to_addresses:
+                    type: array
+                    items:
+                      type: string
+                  subject:
+                    type: string
+                  created_at:
+                    type: string
+                  cc_addresses:
+                    type: array
+                    items:
+                      type: string
+                  body_text:
+                    type: string
+                  body_html:
+                    type: string
+                  in_reply_to:
+                    type: string
+                  references:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - id
+                  - thread_id
+                  - direction
+                  - from_address
+                  - to_addresses
+                  - subject
+                  - created_at
+                  - cc_addresses
+                  - body_text
+                  - body_html
+                  - in_reply_to
+                  - references
+                additionalProperties: false
   /v1/email/list:
     get:
       operationId: email_list_get
@@ -13550,18 +13589,48 @@ paths:
                 properties:
                   results:
                     type: array
-                    items: {}
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        thread_id:
+                          type: string
+                        direction:
+                          type: string
+                          enum:
+                            - inbound
+                            - outbound
+                        from_address:
+                          type: string
+                        to_addresses:
+                          type: array
+                          items:
+                            type: string
+                        subject:
+                          type: string
+                        created_at:
+                          type: string
+                      required:
+                        - id
+                        - thread_id
+                        - direction
+                        - from_address
+                        - to_addresses
+                        - subject
+                        - created_at
+                      additionalProperties: false
                   count:
                     type: number
                 required:
                   - results
                   - count
                 additionalProperties: false
-  /v1/email/register:
+  /v1/email/reply:
     post:
-      operationId: email_register_post
-      summary: Register an email address
-      description: Register a new email address on the Vellum platform for the current assistant.
+      operationId: email_reply_post
+      summary: Reply to the owner's email
+      description: Reply in the thread of an email the owner sent. Refuses any other sender.
       tags:
         - email
       requestBody:
@@ -13571,71 +13640,13 @@ paths:
             schema:
               type: object
               properties:
-                username:
-                  type: string
-                  minLength: 1
-                  description: The local part of the email address
-              required:
-                - username
-      responses:
-        "200":
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id:
-                    type: string
-                  address:
-                    type: string
-                  created_at:
-                    type: string
-                required:
-                  - id
-                  - address
-                  - created_at
-                additionalProperties: false
-  /v1/email/send:
-    post:
-      operationId: email_send_post
-      summary: Send an email
-      description: Send an email from the assistant's registered email address via the Vellum runtime proxy.
-      tags:
-        - email
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                to:
-                  minItems: 1
-                  type: array
-                  items:
-                    type: string
-                  description: Recipient email address(es)
                 text:
                   type: string
                   minLength: 1
                   description: Email body (plain text)
-                subject:
-                  description: Subject line
-                  type: string
                 html:
                   description: HTML body (auto-generated from text if omitted)
                   type: string
-                cc:
-                  description: CC recipients
-                  type: array
-                  items:
-                    type: string
-                bcc:
-                  description: BCC recipients
-                  type: array
-                  items:
-                    type: string
                 attachments:
                   description: File attachments
                   type: array
@@ -13653,12 +13664,13 @@ paths:
                       - filename
                       - content_type
                       - content
-                reply_to:
-                  description: Reply-to email ID
+                message_id:
                   type: string
+                  minLength: 1
+                  description: ID of the owner's email
               required:
-                - to
                 - text
+                - message_id
       responses:
         "200":
           description: Successful response
@@ -13667,19 +13679,98 @@ paths:
               schema:
                 type: object
                 properties:
-                  delivery_id:
+                  message_id:
                     type: string
-                  status:
+                  thread_id:
                     type: string
                 required:
-                  - delivery_id
-                  - status
+                  - message_id
+                  - thread_id
+                additionalProperties: false
+  /v1/email/send:
+    post:
+      operationId: email_send_post
+      summary: Send an email
+      description: Send an email from the assistant's AgentMail inbox, or reply in a thread with reply_to.
+      tags:
+        - email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  description: Email body (plain text)
+                html:
+                  description: HTML body (auto-generated from text if omitted)
+                  type: string
+                attachments:
+                  description: File attachments
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      filename:
+                        type: string
+                      content_type:
+                        type: string
+                      content:
+                        type: string
+                        description: Base64-encoded file content
+                    required:
+                      - filename
+                      - content_type
+                      - content
+                to:
+                  minItems: 1
+                  type: array
+                  items:
+                    type: string
+                  description: Recipient email address(es)
+                subject:
+                  description: Subject line
+                  type: string
+                cc:
+                  description: CC recipients
+                  type: array
+                  items:
+                    type: string
+                bcc:
+                  description: BCC recipients
+                  type: array
+                  items:
+                    type: string
+                reply_to:
+                  description: ID of the email to reply to, which keeps the thread
+                  type: string
+              required:
+                - text
+                - to
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                  thread_id:
+                    type: string
+                required:
+                  - message_id
+                  - thread_id
                 additionalProperties: false
   /v1/email/status:
     get:
       operationId: email_status_get
-      summary: Get email address status and usage
-      description: Show the email address registered for this assistant along with current usage and quota information.
+      summary: Get the assistant's email address
+      description: The address of the connected AgentMail inbox.
       tags:
         - email
       responses:
@@ -13692,55 +13783,8 @@ paths:
                 properties:
                   address:
                     type: string
-                  status:
-                    type: string
-                  created_at:
-                    type: string
-                  usage:
-                    type: object
-                    properties:
-                      sent_today:
-                        type: number
-                      daily_limit:
-                        type: number
-                      received_today:
-                        type: number
-                      sent_this_month:
-                        type: number
-                      received_this_month:
-                        type: number
-                    required:
-                      - sent_today
-                      - daily_limit
-                      - received_today
-                      - sent_this_month
-                      - received_this_month
-                    additionalProperties: false
                 required:
                   - address
-                  - status
-                  - created_at
-                  - usage
-                additionalProperties: false
-  /v1/email/unregister:
-    post:
-      operationId: email_unregister_post
-      summary: Unregister the email address
-      description: Remove the email address currently registered for this assistant.
-      tags:
-        - email
-      responses:
-        "200":
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  unregistered:
-                    type: string
-                required:
-                  - unregistered
                 additionalProperties: false
   /v1/events:
     get:

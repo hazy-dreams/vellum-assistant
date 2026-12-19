@@ -75,7 +75,7 @@ export const SUB_CATEGORY_MAP: Record<string, SubCategoryDef[]> = {
     {
       label: "Sending",
       emoji: "\u{1F4E8}",
-      skillIds: new Set(["agentmail", "email-setup"]),
+      skillIds: new Set(["agentmail"]),
     },
     {
       label: "Reading",

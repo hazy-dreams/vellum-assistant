@@ -194,6 +194,7 @@ export async function runEmailInboundPipeline(
         recipientAddress,
         subject: vellumPayload.subject,
         inReplyTo: vellumPayload.inReplyTo,
+        messageId: vellumPayload.messageId,
       }),
       replyCallbackUrl: undefined,
       traceId,

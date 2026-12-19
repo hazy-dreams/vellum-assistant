@@ -370,11 +370,10 @@ describe("ChannelReadinessService", () => {
   });
 
   test("email readiness accepts a platform-connected assistant with no ingress", async () => {
-    // Inbound email arrives through the platform callback route the gateway
-    // registers (`registerEmailCallbackRoute`, the same pattern as Telegram),
-    // so a platform-connected assistant with no public ingress URL still
-    // receives email and must not report missing ingress.
+    // A webhook provider can deliver to a platform callback URL, so a
+    // connected assistant needs no public address of its own.
     mockPlatformConnected = true;
+    mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("email");
@@ -388,6 +387,7 @@ describe("ChannelReadinessService", () => {
 
   test("email readiness reports missing ingress when nothing can route inbound", async () => {
     mockPlatformConnected = false;
+    mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("email");

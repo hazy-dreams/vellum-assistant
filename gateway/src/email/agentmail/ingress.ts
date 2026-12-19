@@ -29,7 +29,7 @@ export type InboundOutcome = "handled" | "retry";
 export interface AgentMailIngressOptions {
   readonly config: GatewayConfig;
   readonly log: Logger;
-  readonly client: Pick<AgentMailClient, "getMessage">;
+  readonly client: Pick<AgentMailClient, "getMessage" | "reply">;
   readonly inboxId: string;
   readonly address: string;
   /** Mail stored before this is history, not new mail. */
@@ -78,7 +78,20 @@ export function createAgentMailIngress(
       dedupKey: "",
       vellumPayload,
       traceId: undefined,
-      sendReply: undefined,
+      sendReply: async ({ kind, to, text }) => {
+        // A stranger's mail sits quietly, so it is never told it was refused.
+        if (kind === "denial") {
+          return;
+        }
+        try {
+          await client.reply(messageId, { to, text });
+          log.info({ messageId }, `Sent ${kind} reply via AgentMail`);
+        } catch (err) {
+          // The code is already spent. Failing here would redeliver the email
+          // and have it judged a second time as an ordinary message.
+          log.error({ err, messageId }, `Failed to send ${kind} reply`);
+        }
+      },
       holdBelowFloor: true,
     });
     return response.ok ? "handled" : "retry";

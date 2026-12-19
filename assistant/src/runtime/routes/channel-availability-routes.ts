@@ -4,8 +4,8 @@
  * GET /v1/channels/available — return the channels this assistant can
  * surface to clients (Contacts / GuardianChannels views, etc.) along with
  * their display metadata (label, subtitle, icon, verification capability,
- * setup-message copy). A fixed base list, plus `email` when an inbox is
- * registered, plus the channels installed plugins bring by declaring
+ * setup-message copy). A fixed base list, plus `email` when it is
+ * configured, plus the channels installed plugins bring by declaring
  * ingress. One list, because a plugin channel is a channel; each row's
  * `source` says who contributes it. Clients should treat the response as
  * authoritative and stop carrying their own per-channel switches.
@@ -26,8 +26,8 @@ import {
   type ChannelInfo,
 } from "../../channels/types.js";
 import { getConfig } from "../../config/loader.js";
+import { getAgentMailInbox } from "../../email/agentmail.js";
 import { resolveConfiguredByoEmailService } from "../../email/byo-email-credential.js";
-import { resolveRegisteredInbox } from "../../email/registered-inbox.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -41,23 +41,14 @@ const BASE_AVAILABLE_CHANNELS: readonly ChannelId[] = [
 ] as const;
 
 /**
- * Best-effort check that email is configured for this assistant: a managed
- * inbox registered on the platform, or a "your own" provider credential
- * (whose gateway webhook routes carry inbound just as the managed pipeline
- * does). An unavailable platform is treated as "no inbox": we prefer to
- * under-report than block the entire Contacts page when the platform is
- * briefly unreachable.
- *
- * Fresh, preserving this route's long-standing live-read-per-request
- * behavior: availability is fetched on surface loads, not on a poll, so it
- * does not need the resolver's cache and should not inherit its staleness.
+ * Whether email is configured for this assistant: a connected AgentMail inbox,
+ * or the API key of a provider that delivers through a webhook.
  */
 async function hasConfiguredEmail(): Promise<boolean> {
-  const inbox = await resolveRegisteredInbox({ fresh: true });
-  if (inbox.status === "registered") {
-    return true;
-  }
-  return (await resolveConfiguredByoEmailService()) !== undefined;
+  return (
+    getAgentMailInbox() !== undefined ||
+    (await resolveConfiguredByoEmailService()) !== undefined
+  );
 }
 
 async function handleGetChannelAvailability(
@@ -118,7 +109,7 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Return the channels this assistant can surface to clients, with " +
       "display metadata (label, icon, verification capability, setup " +
-      "copy). A fixed base list plus `email` when an inbox is registered, " +
+      "copy). A fixed base list plus `email` when it is configured, " +
       "plus the channels installed plugins bring by declaring ingress " +
       "routes. Each carries a `source` saying which of those it is.",
     tags: ["channels"],

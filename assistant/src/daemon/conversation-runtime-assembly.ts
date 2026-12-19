@@ -907,7 +907,7 @@ export function buildChannelCapabilityBlock(
     }
     if (caps.channel === "email") {
       lines.push(
-        "- Conversation text is not emailed. To reply, run `assistant email send` (see `assistant email send --help`). Use `--reply-to` to keep the thread. Skip a reply only when none is needed.",
+        "- Conversation text is not emailed. To reply to your owner, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the owner first. Skip a reply only when none is needed.",
       );
     }
   }

@@ -340,11 +340,10 @@ const ASSISTANT_SUPPORTED_COMMAND_PATHS = [
   "domain register",
   "domain status",
   "email",
-  "email register",
-  "email unregister",
   "email status",
   "email list",
   "email download",
+  "email reply",
   "email send",
   "email attachment",
   "plugins",
@@ -517,8 +516,8 @@ const riskOverrides: AssistantRiskOverride[] = [
       "Runs the database repair sequence. First step is a read-only integrity check; future steps will mutate the SQLite database to recover state.",
   },
   { path: "domain register", risk: "medium" },
-  { path: "email register", risk: "medium" },
-  { path: "email unregister", risk: "medium" },
+  // Goes only to the owner's verified address; the route refuses the rest.
+  { path: "email reply", risk: "low" },
   { path: "email send", risk: "high" },
   { path: "image-generation generate", risk: "medium" },
   {

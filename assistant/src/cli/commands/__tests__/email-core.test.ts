@@ -2,11 +2,9 @@
  * Tests for the email CLI subcommands that use the IPC transport.
  *
  * Validates:
- *   - register calls email_register with username param
  *   - send calls email_send with correct params (to/text/subject/cc/bcc/reply_to)
  *   - list calls email_list with correct filter params
  *   - status calls email_status
- *   - unregister calls email_unregister with --confirm
  *   - download calls email_download with messageId
  */
 
@@ -65,153 +63,6 @@ beforeEach(() => {
 
 afterEach(() => {
   process.exitCode = 0;
-});
-
-// ---------------------------------------------------------------------------
-// register
-// ---------------------------------------------------------------------------
-
-describe("email register", () => {
-  test("calls email_register with username param", async () => {
-    mockIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: { address: "bot@vellum.me", id: "1", created_at: "2026-01-01" },
-      }),
-    );
-
-    // Re-mock the module with new fn — bun mock.module is module-level so we
-    // just verify the call via the captured mock
-    mock.module("../../../ipc/cli-client.js", () => ({
-      cliIpcCall: mockIpcCallFn,
-      cliIpcCallStream: mock(() =>
-        Promise.resolve({ ok: false, error: "not used" }),
-      ),
-      exitFromIpcResult: mock((r: { error?: string }) => {
-        process.stderr.write((r.error ?? "Unknown error") + "\n");
-        process.exitCode = 10;
-      }),
-    }));
-
-    const { registerEmailCommand: registerEmailCmd } =
-      await import("../email.js");
-
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
-    registerEmailCmd(program);
-    await program.parseAsync([
-      "node",
-      "assistant",
-      "email",
-      "register",
-      "mybot",
-    ]);
-
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_register", {
-      body: { username: "mybot" },
-    });
-  });
-
-  test("--json outputs structured response", async () => {
-    mockIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: { address: "bot@vellum.me", id: "1", created_at: "2026-01-01" },
-      }),
-    );
-
-    mock.module("../../../ipc/cli-client.js", () => ({
-      cliIpcCall: mockIpcCallFn,
-      cliIpcCallStream: mock(() =>
-        Promise.resolve({ ok: false, error: "not used" }),
-      ),
-      exitFromIpcResult: mock((r: { error?: string }) => {
-        process.stderr.write((r.error ?? "Unknown error") + "\n");
-        process.exitCode = 10;
-      }),
-    }));
-
-    const { registerEmailCommand: registerEmailCmd } =
-      await import("../email.js");
-
-    const stdoutChunks: string[] = [];
-    const origWrite = process.stdout.write.bind(process.stdout);
-    process.stdout.write = ((chunk: unknown) => {
-      stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-      return true;
-    }) as typeof process.stdout.write;
-
-    try {
-      const program = new Command();
-      program.exitOverride();
-      program.configureOutput({
-        writeErr: () => {},
-        writeOut: (str: string) => stdoutChunks.push(str),
-      });
-      registerEmailCmd(program);
-      await program.parseAsync([
-        "node",
-        "assistant",
-        "email",
-        "--json",
-        "register",
-        "mybot",
-      ]);
-    } catch {
-      // commander may throw on exitOverride
-    } finally {
-      process.stdout.write = origWrite;
-    }
-
-    const stdout = stdoutChunks.join("");
-    expect(stdout).toContain("bot@vellum.me");
-  });
-
-  test("propagates IPC error", async () => {
-    const exitFromIpcResultMock = mock((r: { error?: string }) => {
-      process.stderr.write((r.error ?? "Unknown error") + "\n");
-      process.exitCode = 10;
-    });
-
-    mockIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Daemon down",
-        statusCode: undefined,
-      }),
-    ) as any;
-
-    mock.module("../../../ipc/cli-client.js", () => ({
-      cliIpcCall: mockIpcCallFn,
-      cliIpcCallStream: mock(() =>
-        Promise.resolve({ ok: false, error: "not used" }),
-      ),
-      exitFromIpcResult: exitFromIpcResultMock,
-    }));
-
-    const { registerEmailCommand: registerEmailCmd } =
-      await import("../email.js");
-
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
-    registerEmailCmd(program);
-
-    try {
-      await program.parseAsync([
-        "node",
-        "assistant",
-        "email",
-        "register",
-        "mybot",
-      ]);
-    } catch {
-      // may throw
-    }
-
-    expect(exitFromIpcResultMock).toHaveBeenCalled();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -539,48 +390,6 @@ describe("email status", () => {
     await program.parseAsync(["node", "assistant", "email", "status"]);
 
     expect(mockIpcCallFn).toHaveBeenCalledWith("email_status", {});
-  });
-});
-
-// ---------------------------------------------------------------------------
-// unregister
-// ---------------------------------------------------------------------------
-
-describe("email unregister", () => {
-  test("--confirm calls email_unregister", async () => {
-    mockIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: { unregistered: "bot@vellum.me" },
-      }),
-    );
-
-    mock.module("../../../ipc/cli-client.js", () => ({
-      cliIpcCall: mockIpcCallFn,
-      cliIpcCallStream: mock(() =>
-        Promise.resolve({ ok: false, error: "not used" }),
-      ),
-      exitFromIpcResult: mock((_r: { error?: string }) => {
-        process.exitCode = 10;
-      }),
-    }));
-
-    const { registerEmailCommand: registerEmailCmd } =
-      await import("../email.js");
-
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
-    registerEmailCmd(program);
-    await program.parseAsync([
-      "node",
-      "assistant",
-      "email",
-      "unregister",
-      "--confirm",
-    ]);
-
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_unregister", {});
   });
 });
 

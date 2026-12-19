@@ -555,7 +555,7 @@ export function deliverVerificationDiscord(
 // ---------------------------------------------------------------------------
 
 /**
- * Deliver a verification email via the platform email send API.
+ * Deliver a verification email from the assistant's own inbox.
  * Fire-and-forget wrapper for use in the daemon process (HTTP route handlers).
  */
 export function deliverVerificationEmail(
@@ -566,57 +566,15 @@ export function deliverVerificationEmail(
 ): void {
   (async () => {
     try {
-      const { VellumPlatformClient } = await import("../platform/client.js");
-      const client = await VellumPlatformClient.create();
-      if (!client?.platformAssistantId) {
-        log.error(
-          "Cannot deliver verification email: platform client not configured",
-        );
-        return;
-      }
-
-      const { listEmailAddresses } =
-        await import("../email/registered-inbox.js");
-      const list = await listEmailAddresses(client);
-      if (!list.ok) {
-        log.error(
-          { status: list.status, detail: list.detail },
-          "Failed to list email addresses for verification",
-        );
-        return;
-      }
-      const fromAddress = list.addresses[0]?.address;
-      if (!fromAddress) {
-        log.error(
-          "No email address registered; cannot deliver verification email",
-        );
-        return;
-      }
-
+      const { sendEmail } = await import("../email/agentmail.js");
       const { markdownToEmailHtml } = await import("../email/html-renderer.js");
-      const html = markdownToEmailHtml(text);
-
-      const response = await client.fetch("/v1/runtime-proxy/email/send/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to: [to],
-          from_address: fromAddress,
-          text,
-          subject,
-          html,
-        }),
+      await sendEmail({
+        to: [to],
+        subject,
+        text,
+        html: markdownToEmailHtml(text),
       });
-
-      if (response.ok) {
-        log.info({ to }, "Verification email delivered");
-      } else {
-        const respBody = await response.json().catch(() => ({}));
-        log.error(
-          { to, status: response.status, respBody },
-          "Failed to deliver verification email",
-        );
-      }
+      log.info({ to }, "Verification email delivered");
     } catch (err) {
       log.error({ err, to }, "Failed to deliver verification email");
     }

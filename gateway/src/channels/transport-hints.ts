@@ -1,3 +1,5 @@
+import { encodeEmailId } from "@vellumai/service-contracts/channels";
+
 export const TELEGRAM_CHANNEL_TRANSPORT_HINTS = [
   "chat-first-medium",
   "channel-safe-onboarding",
@@ -43,14 +45,14 @@ export const EMAIL_CHANNEL_TRANSPORT_HINTS = [
 ] as const;
 
 export const EMAIL_REPLY_VIA_CLI_HINT =
-  "email-reply: Conversation text is not emailed. Reply with `assistant email send` to the sender (run `assistant email send --help`). Use `--reply-to` to keep the thread. Skip a reply only when none is needed.";
+  "email-reply: Conversation text is not emailed. To reply to your owner, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the owner first. Skip a reply only when none is needed.";
 
 export const EMAIL_CHANNEL_TRANSPORT_UX_BRIEF =
-  "Email is an asynchronous medium. Responses can be longer and more detailed than chat. Use proper formatting. The user may not see the response immediately. Conversation text is not emailed. To reply, use `assistant email send` (run `assistant email send --help`). Use `--reply-to` to keep the thread. Skip a reply only when none is needed.";
+  "Email is an asynchronous medium. Responses can be longer and more detailed than chat. Use proper formatting. The user may not see the response immediately. Conversation text is not emailed. To reply to your owner, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the owner first. Skip a reply only when none is needed.";
 
 /**
- * Context from the inbound email that the assistant needs to construct a
- * reply via the `assistant email send` CLI command.
+ * Context from the inbound email that the assistant needs to answer it with
+ * the `assistant email` CLI commands.
  */
 export interface EmailReplyContext {
   /** The sender's email address (who the reply should go to). */
@@ -59,8 +61,10 @@ export interface EmailReplyContext {
   recipientAddress: string;
   /** Original email subject line, if present. */
   subject?: string;
-  /** Message-ID of the inbound email for In-Reply-To threading. */
+  /** Message-ID of the email this one answers. */
   inReplyTo?: string;
+  /** Message-ID of the inbound email itself. */
+  messageId?: string;
 }
 
 export function buildEmailTransportMetadata(replyContext?: EmailReplyContext): {
@@ -77,6 +81,9 @@ export function buildEmailTransportMetadata(replyContext?: EmailReplyContext): {
       `email-sender: ${replyContext.senderAddress}`,
       `email-recipient: ${replyContext.recipientAddress}`,
     );
+    if (replyContext.messageId) {
+      hints.push(`email-message-id: ${encodeEmailId(replyContext.messageId)}`);
+    }
     if (replyContext.subject) {
       hints.push(`email-subject: ${replyContext.subject}`);
     }

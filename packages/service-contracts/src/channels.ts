@@ -183,3 +183,26 @@ export function isChannelUserIntegration(providerKey: string): boolean {
       channelId === providerKey && botProviderKey !== providerKey,
   );
 }
+
+/**
+ * An email's Message-ID in a form that is safe to place in a shell command.
+ *
+ * The id is chosen by whoever sent the email and normally contains `<` and
+ * `>`. It is handed to the assistant, which passes it back as a command
+ * argument, so every character a shell could interpret is percent-encoded.
+ */
+export function encodeEmailId(messageId: string): string {
+  return encodeURIComponent(messageId).replace(
+    /[!'()*~]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/** The Message-ID behind {@link encodeEmailId}, or undefined when malformed. */
+export function decodeEmailId(id: string): string | undefined {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
+}

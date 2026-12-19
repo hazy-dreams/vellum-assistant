@@ -1051,6 +1051,14 @@ describe("assistant subcommand classification", () => {
     expect(result.riskLevel).toBe("medium");
   });
 
+  test("assistant email reply → low", async () => {
+    const result = await classifier.classify({
+      command: 'assistant email reply %3Cabc%40mail.example.com%3E -b "On it"',
+      toolName: "bash",
+    });
+    expect(result.riskLevel).toBe("low");
+  });
+
   test("assistant email send → high", async () => {
     const result = await classifier.classify({
       command: "assistant email send user@example.com -s hi -b hello",

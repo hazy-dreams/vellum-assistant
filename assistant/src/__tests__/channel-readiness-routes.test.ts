@@ -10,11 +10,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 // ---------------------------------------------------------------------------
 // Mocks — must be set up before importing the service
 // ---------------------------------------------------------------------------
-import type { RegisteredInboxState } from "../email/registered-inbox.js";
-
 let mockSecureKeys: Record<string, string>;
 let mockHasTwilioCredentials: boolean;
-let mockRegisteredInbox: RegisteredInboxState;
+let socketStatus: "connected" | "disconnected";
 
 mock.module("../calls/twilio-rest.js", () => ({
   hasTwilioCredentials: () => mockHasTwilioCredentials,
@@ -27,9 +25,11 @@ mock.module("../security/secure-keys.js", () => ({
   getSecureKeyAsync: async (key: string) => mockSecureKeys[key] ?? null,
 }));
 
-mock.module("../email/registered-inbox.js", () => ({
-  resolveRegisteredInbox: async () => mockRegisteredInbox,
-  invalidateRegisteredInboxCache: () => {},
+mock.module("../channels/gateway-channel-socket-health.js", () => ({
+  readChannelSocketHealth: async (channel: string) => ({
+    channel,
+    status: socketStatus,
+  }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
     setConfig("email", {});
     mockSecureKeys = {};
     mockHasTwilioCredentials = false;
-    mockRegisteredInbox = { status: "none" };
+    socketStatus = "connected";
   });
 
   // -------------------------------------------------------------------------
@@ -72,167 +72,69 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
       ).toBe(false);
     });
 
-    test("reports platform email check as passing", async () => {
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email");
+    test("an untouched install is not configured", async () => {
+      const [snapshot] = await createReadinessService().getReadiness("email");
 
-      const platformCheck = snapshot.localChecks.find(
-        (c) => c.name === "platform_email",
-      );
-      expect(platformCheck).toBeDefined();
-      expect(platformCheck!.passed).toBe(true);
+      expect(snapshot.setupStatus).toBe("not_configured");
+      expect(snapshot.reasons.map((r) => r.code)).toEqual(["inbox_configured"]);
     });
 
-    test("checks invite policy", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
+    describe("with an AgentMail inbox", () => {
+      beforeEach(() => {
+        setConfig("email", {
+          agentmail: { inboxId: "inbox-1", address: "assistant@example.com" },
+        });
+        mockSecureKeys[credentialKey("agentmail", "api_key")] = "stored";
       });
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email");
 
-      const inviteCheck = snapshot.localChecks.find(
-        (c) => c.name === "invite_policy",
-      );
-      expect(inviteCheck).toBeDefined();
-      // Email has codeRedemptionEnabled: true in the channel policy registry
-      expect(inviteCheck!.passed).toBe(true);
-    });
+      test("is ready without a public address for webhooks", async () => {
+        const [snapshot] = await createReadinessService().getReadiness("email");
 
-    test("checks ingress configuration", async () => {
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email");
-
-      const ingressCheck = snapshot.localChecks.find(
-        (c) => c.name === "ingress",
-      );
-      expect(ingressCheck).toBeDefined();
-      expect(ingressCheck!.passed).toBe(false);
-    });
-
-    test("ready when the platform reports a registered inbox", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
+        expect(snapshot.ready).toBe(true);
+        expect(snapshot.reasons).toEqual([]);
       });
-      mockRegisteredInbox = {
-        status: "registered",
-        address: "assistant@example.com",
-      };
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
 
-      expect(snapshot.ready).toBe(true);
-      expect(snapshot.reasons).toHaveLength(0);
+      test("is half set up when the key is gone", async () => {
+        mockSecureKeys = {};
+
+        const [snapshot] = await createReadinessService().getReadiness("email");
+
+        expect(snapshot.setupStatus).toBe("incomplete");
+        expect(snapshot.reasons.map((r) => r.code)).toEqual(["api_key"]);
+      });
+
+      test("is failing while the live connection is down", async () => {
+        socketStatus = "disconnected";
+
+        const [snapshot] = await createReadinessService().getReadiness("email");
+
+        expect(snapshot.setupStatus).toBe("ready");
+        expect(snapshot.health).toBe("failing");
+      });
     });
 
-    test("platform registration decides the check; local config cannot", async () => {
-      // Registration lives on the platform. A stray local `email.address`
-      // config value (a key nothing writes) must not make an unregistered
-      // inbox pass.
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
+    describe.each(["resend", "mailgun"])("with a %s key", (service) => {
+      beforeEach(() => {
+        mockSecureKeys[credentialKey(service, "api_key")] = "stored";
       });
-      setConfig("email", { address: "stale@example.com" });
-      mockRegisteredInbox = { status: "none" };
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
 
-      expect(snapshot.ready).toBe(false);
-      expect(snapshot.reasons.some((r) => r.code === "inbox_configured")).toBe(
-        true,
-      );
-    });
+      test("is ready once webhooks can reach the assistant", async () => {
+        setConfig("ingress", {
+          publicBaseUrl: "https://example.com",
+          enabled: true,
+        });
 
-    test("not ready when the platform reports no inbox (remote check)", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
+        const [snapshot] = await createReadinessService().getReadiness("email");
+
+        expect(snapshot.ready).toBe(true);
       });
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
 
-      expect(snapshot.ready).toBe(false);
-      expect(snapshot.reasons.some((r) => r.code === "inbox_configured")).toBe(
-        true,
-      );
-    });
+      test("is half set up without a public address", async () => {
+        const [snapshot] = await createReadinessService().getReadiness("email");
 
-    test("missing platform credentials fail the inbox check", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
+        expect(snapshot.setupStatus).toBe("incomplete");
+        expect(snapshot.reasons.map((r) => r.code)).toEqual(["ingress"]);
       });
-      mockRegisteredInbox = { status: "no_platform" };
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
-
-      expect(snapshot.ready).toBe(false);
-      expect(snapshot.reasons.some((r) => r.code === "inbox_configured")).toBe(
-        true,
-      );
-    });
-
-    test("a your-own provider credential passes the inbox check", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
-      });
-      mockRegisteredInbox = { status: "none" };
-      mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
-
-      expect(snapshot.ready).toBe(true);
-      expect(snapshot.reasons).toHaveLength(0);
-    });
-
-    test("a your-own credential decides even when the platform is unreachable", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
-      });
-      mockRegisteredInbox = { status: "unavailable", detail: "HTTP 503" };
-      mockSecureKeys[credentialKey("mailgun", "api_key")] = "stored";
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
-
-      expect(snapshot.ready).toBe(true);
-    });
-
-    test("unreachable platform is indeterminate, not a fault", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
-      });
-      mockRegisteredInbox = { status: "unavailable", detail: "HTTP 503" };
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", true);
-
-      // No positive confirmation, so the channel cannot report ready, but an
-      // unanswerable question is not a fault and must not be listed as one.
-      expect(snapshot.ready).toBe(false);
-      expect(snapshot.reasons.some((r) => r.code === "inbox_configured")).toBe(
-        false,
-      );
-      const remoteCheck = snapshot.remoteChecks?.find(
-        (c) => c.name === "inbox_configured",
-      );
-      expect(remoteCheck?.indeterminate).toBe(true);
-    });
-
-    test("local-only readiness still passes without inbox check", async () => {
-      setConfig("ingress", {
-        publicBaseUrl: "https://example.com",
-        enabled: true,
-      });
-      // No inbox configured — explicitly opt out of remote checks
-      const service = createReadinessService();
-      const [snapshot] = await service.getReadiness("email", false);
-
-      // Local checks pass — remote inbox check is not included
-      expect(snapshot.ready).toBe(true);
     });
   });
 

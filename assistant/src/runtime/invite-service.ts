@@ -128,9 +128,7 @@ export async function composeInvitePresentation(params: {
       await import("./channel-invite-transports/telegram.js");
     await ensureTelegramBotUsernameResolved();
   }
-  const channelHandle = adapter
-    ? await resolveAdapterHandle(adapter)
-    : undefined;
+  const channelHandle = adapter ? resolveAdapterHandle(adapter) : undefined;
   const share = buildSharePayload(sourceChannel, params.rawToken);
   const guardianInstruction = await generateInviteInstruction({
     contactName: resolvedContactName,

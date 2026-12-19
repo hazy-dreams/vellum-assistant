@@ -3,8 +3,7 @@
  *
  * The handler returns a fixed base list (`slack`, `telegram`, `discord`,
  * `phone`) and
- * appends `email` when the platform reports at least one registered email
- * address for this assistant. Platform failures fall back to base-only.
+ * appends `email` when an email provider is configured.
  *
  * Each entry is hydrated with display metadata from `CHANNEL_METADATA`
  * (label, subtitle, icon, supportsVerification, setupMessages) so clients
@@ -19,39 +18,10 @@ import { credentialKey } from "../security/credential-key.js";
 // Mock state — flipped per-test
 // ---------------------------------------------------------------------------
 
-let mockPlatformAssistantId: string | null = "assistant-test-id";
-let mockEmailAddressesResponse: {
-  ok: boolean;
-  status: number;
-  body: unknown;
-} = {
-  ok: true,
-  status: 200,
-  body: { count: 0, results: [] },
-};
-let mockFetchThrows = false;
 let mockSecureKeys: Record<string, string> = {};
 
 mock.module("../security/secure-keys.js", () => ({
   getSecureKeyAsync: async (key: string) => mockSecureKeys[key] ?? null,
-}));
-
-mock.module("../platform/client.js", () => ({
-  VellumPlatformClient: {
-    create: async () => ({
-      platformAssistantId: mockPlatformAssistantId,
-      fetch: async (_path: string) => {
-        if (mockFetchThrows) {
-          throw new Error("platform unreachable");
-        }
-        return {
-          ok: mockEmailAddressesResponse.ok,
-          status: mockEmailAddressesResponse.status,
-          json: async () => mockEmailAddressesResponse.body,
-        };
-      },
-    }),
-  },
 }));
 
 // ---------------------------------------------------------------------------
@@ -59,6 +29,7 @@ mock.module("../platform/client.js", () => ({
 // ---------------------------------------------------------------------------
 
 import { ROUTES } from "../runtime/routes/channel-availability-routes.js";
+import { setConfig } from "./helpers/set-config.js";
 
 const handler = ROUTES[0]!.handler;
 
@@ -82,17 +53,11 @@ interface HandlerResult {
 
 describe("channels/available", () => {
   beforeEach(() => {
-    mockPlatformAssistantId = "assistant-test-id";
-    mockEmailAddressesResponse = {
-      ok: true,
-      status: 200,
-      body: { count: 0, results: [] },
-    };
-    mockFetchThrows = false;
+    setConfig("email", {});
     mockSecureKeys = {};
   });
 
-  test("base list only when no email address registered", async () => {
+  test("base list only when email is not configured", async () => {
     const result = (await handler({})) as HandlerResult;
 
     expect(result.channels.map((c) => c.id)).toEqual([
@@ -103,12 +68,10 @@ describe("channels/available", () => {
     ]);
   });
 
-  test("appends email when at least one address registered (count field)", async () => {
-    mockEmailAddressesResponse = {
-      ok: true,
-      status: 200,
-      body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
-    };
+  test("appends email when an AgentMail inbox is connected", async () => {
+    setConfig("email", {
+      agentmail: { inboxId: "inbox-1", address: "assistant@example.com" },
+    });
 
     const result = (await handler({})) as HandlerResult;
 
@@ -121,18 +84,6 @@ describe("channels/available", () => {
     ]);
   });
 
-  test("appends email when results non-empty even without count field", async () => {
-    mockEmailAddressesResponse = {
-      ok: true,
-      status: 200,
-      body: { results: [{ id: "addr-1", address: "hi@bot" }] },
-    };
-
-    const result = (await handler({})) as HandlerResult;
-
-    expect(result.channels.map((c) => c.id)).toContain("email");
-  });
-
   test("appends email when a your-own provider credential is stored", async () => {
     mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
@@ -141,55 +92,8 @@ describe("channels/available", () => {
     expect(result.channels.map((c) => c.id)).toContain("email");
   });
 
-  test("base list only when platform returns non-ok", async () => {
-    mockEmailAddressesResponse = {
-      ok: false,
-      status: 500,
-      body: { detail: "boom" },
-    };
-
-    const result = (await handler({})) as HandlerResult;
-
-    expect(result.channels.map((c) => c.id)).toEqual([
-      "slack",
-      "telegram",
-      "discord",
-      "phone",
-    ]);
-  });
-
-  test("base list only when platform fetch throws (best-effort)", async () => {
-    mockFetchThrows = true;
-
-    const result = (await handler({})) as HandlerResult;
-
-    expect(result.channels.map((c) => c.id)).toEqual([
-      "slack",
-      "telegram",
-      "discord",
-      "phone",
-    ]);
-  });
-
-  test("base list only when no platformAssistantId on client", async () => {
-    mockPlatformAssistantId = null;
-
-    const result = (await handler({})) as HandlerResult;
-
-    expect(result.channels.map((c) => c.id)).toEqual([
-      "slack",
-      "telegram",
-      "discord",
-      "phone",
-    ]);
-  });
-
   test("each channel entry carries display metadata from CHANNEL_METADATA", async () => {
-    mockEmailAddressesResponse = {
-      ok: true,
-      status: 200,
-      body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
-    };
+    mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
     const result = (await handler({})) as HandlerResult;
 
@@ -212,11 +116,7 @@ describe("channels/available", () => {
   });
 
   test("email metadata: not verification-capable, mail icon", async () => {
-    mockEmailAddressesResponse = {
-      ok: true,
-      status: 200,
-      body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
-    };
+    mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
 
     const result = (await handler({})) as HandlerResult;
     const email = result.channels.find((c) => c.id === "email");

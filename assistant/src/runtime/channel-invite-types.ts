@@ -46,11 +46,4 @@ export interface ChannelInviteAdapter {
    * credentials not yet configured).
    */
   resolveChannelHandle?(): string | undefined;
-
-  /**
-   * Async variant of `resolveChannelHandle` for adapters that need to
-   * perform I/O (e.g. querying a provider API for the assigned address).
-   * When both are present, `resolveAdapterHandle()` prefers this method.
-   */
-  resolveChannelHandleAsync?(): Promise<string | undefined>;
 }
