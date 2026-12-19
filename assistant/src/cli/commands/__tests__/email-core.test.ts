@@ -116,6 +116,7 @@ describe("email send", () => {
           text: "Hi there",
         }),
       }),
+      { timeoutMs: expect.any(Number) },
     );
   });
 
@@ -168,6 +169,7 @@ describe("email send", () => {
           bcc: ["bcc@example.com"],
         }),
       }),
+      { timeoutMs: expect.any(Number) },
     );
   });
 
@@ -215,6 +217,7 @@ describe("email send", () => {
       expect.objectContaining({
         body: expect.objectContaining({ reply_to: "msg_abc" }),
       }),
+      { timeoutMs: expect.any(Number) },
     );
   });
 });
