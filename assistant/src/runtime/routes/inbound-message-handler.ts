@@ -52,10 +52,7 @@ import {
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
 import type { ProviderMessageMetadata } from "../../messaging/provider-message-metadata.js";
 import type { Message as ProviderMessage } from "../../messaging/provider-types.js";
-import {
-  isPollVote,
-  resolvePollVote,
-} from "../../messaging/providers/imessage/polls.js";
+import { resolvePollVote } from "../../messaging/providers/imessage/polls.js";
 import { editChannelMessage } from "../../messaging/providers/index.js";
 import {
   resolveSlackBotUserId,
@@ -335,16 +332,6 @@ export async function handleChannelInbound({
     callbackData?: string;
     clientTimezone?: unknown;
   };
-
-  if (body.callbackData && isPollVote(body.callbackData)) {
-    const picked = resolvePollVote(body.callbackData);
-    if (!picked) {
-      log.info("Ignoring a vote in a poll that asks for no decision");
-      return { accepted: true, vote: "unknown_poll" };
-    }
-    body.callbackData = picked;
-    body.content = picked;
-  }
 
   const {
     conversationExternalId,
@@ -1212,12 +1199,18 @@ export async function handleChannelInbound({
   // (routeGuardianReply), which handles request code matching, callback
   // parsing, and NL classification against the gateway's guardian_requests.
 
+  // A poll vote is the button press its option stands for. One in a poll that
+  // asked for no decision stays as it is and ends as a stale press.
+  const callbackData = body.callbackData
+    ? (resolvePollVote(body.callbackData) ?? body.callbackData)
+    : undefined;
+
   // ── Guardian reply router ──
   const guardianReplyResult = await handleGuardianReplyIntercept({
     isDuplicate: result.duplicate,
     trimmedContent,
     hasCallbackData,
-    callbackData: body.callbackData,
+    callbackData,
     rawSenderId,
     canonicalSenderId,
     sourceChannel,
@@ -1255,7 +1248,7 @@ export async function handleChannelInbound({
 
     const approvalResult = await handleApprovalInterception({
       conversationId: result.conversationId,
-      callbackData: body.callbackData,
+      callbackData,
       content: trimmedContent,
       conversationExternalId,
       sourceChannel,

@@ -95,9 +95,17 @@ export function isPollVote(callbackData: string): boolean {
   return callbackData.startsWith(VOTE_PREFIX);
 }
 
-/** The callback data a vote stands for, or undefined for a poll not sent here. */
+/**
+ * The button press a vote stands for, or undefined for callback data that is
+ * no vote or a vote in a poll not sent here.
+ */
 export function resolvePollVote(callbackData: string): string | undefined {
-  const [, messageId, optionId] = callbackData.split(":");
+  if (!isPollVote(callbackData)) {
+    return undefined;
+  }
+  const [messageId, optionId] = callbackData
+    .slice(VOTE_PREFIX.length)
+    .split(":");
   return messageId && optionId
     ? readPolls().find((p) => p.messageId === messageId)?.options[optionId]
     : undefined;

@@ -515,6 +515,7 @@ describe("poll votes", () => {
     }
     expect(result.event.message).toMatchObject({
       eventKind: "button",
+      content: "",
       callbackData: "poll:poll-1:opt-a",
       externalMessageId: "vote-event-1",
       conversationExternalId: "chat-1",

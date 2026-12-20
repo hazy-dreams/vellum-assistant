@@ -435,7 +435,8 @@ export function normalizeLinqInbound(
         ...base,
         message: {
           eventKind: "button",
-          content: callbackData,
+          // Empty, so a vote can never be read as a typed answer.
+          content: "",
           conversationExternalId: inbound.chatId,
           externalMessageId: inbound.messageId,
           callbackData,

@@ -28,7 +28,7 @@ mock.module("../../../runtime/local-actor-identity.js", () => ({
   findLocalGuardianPrincipalId: async () => "principal-1",
 }));
 
-const { handleChannelInbound } =
+const { handleChannelInbound, setAdapterProcessMessage } =
   await import("../../../__tests__/helpers/channel-test-adapter.js");
 const gatewayIpc = await import("../../../ipc/gateway-client.js");
 const { getDb } = await import("../../../persistence/db-connection.js");
@@ -239,7 +239,7 @@ const vote = (option: string, trustClass?: string) =>
   inbound(
     {
       eventKind: "button",
-      content: `poll:poll-1:${option}`,
+      content: "",
       callbackData: `poll:poll-1:${option}`,
     },
     trustClass,
@@ -300,12 +300,20 @@ describe("a vote", () => {
     expect(respond.mock.calls[0]!.slice(0, 2)).toEqual(["req-1", "deny"]);
   });
 
-  test("in a poll that wasn't an approval is ignored", async () => {
+  test("in a poll that asked nothing decides nothing and wakes no turn", async () => {
     const respond = await pendingApproval();
-    expect(await vote("opt-z")).toEqual({
-      accepted: true,
-      vote: "unknown_poll",
-    });
+    const turn = mock(async () => ({ messageId: "row-1" }));
+    setAdapterProcessMessage(turn);
+    try {
+      expect(await vote("opt-z")).toMatchObject({ approval: "stale_ignored" });
+      // Nor does one left over from an approval that is no longer open.
+      await vote("opt-a");
+      respond.mockClear();
+      expect(await vote("opt-b")).toMatchObject({ approval: "stale_ignored" });
+    } finally {
+      setAdapterProcessMessage(undefined);
+    }
     expect(respond).not.toHaveBeenCalled();
+    expect(turn).not.toHaveBeenCalled();
   });
 });
