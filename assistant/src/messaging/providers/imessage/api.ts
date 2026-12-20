@@ -19,6 +19,9 @@ export const BASE = "https://api.linqapp.com/api/partner/v3";
 /** Roughly 1s, 2s and 4s apart, before the retry sweep takes over. */
 const SEND_RETRIES = 3;
 const SEND_INITIAL_BACKOFF_MS = 1_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+/** Linq's limit for one file. */
+export const LINQ_MAX_FILE_BYTES = 100 * 1024 * 1024;
 const sendResultSchema = z.object({
   chat_id: z.string(),
   message: z.object({
@@ -27,6 +30,15 @@ const sendResultSchema = z.object({
     delivery_status: z.string().optional(),
   }),
 });
+const uploadSlotSchema = z.object({
+  attachment_id: z.string().min(1),
+  upload_url: z.url({ protocol: /^https$/ }),
+  required_headers: z.record(z.string(), z.string()),
+});
+
+type LinqPart =
+  | { type: "text"; value: string }
+  | { type: "media"; attachment_id: string };
 
 async function linqToken(): Promise<string> {
   const token = await getSecureKeyAsync(credentialKey("linq", "api_token"));
@@ -66,10 +78,97 @@ export async function sendLinqText(
   idempotencyKey: string,
   guardianHandle: string,
 ): Promise<string> {
-  const token = await linqToken();
   if (!text.trim() || text.length > 10_000) {
     throw new ChannelDeliveryError(400, "Unsupported iMessage text length");
   }
+  return sendLinqPart(
+    chatId,
+    { type: "text", value: text },
+    idempotencyKey,
+    guardianHandle,
+  );
+}
+
+/** Upload a file to Linq and send it as its own message. */
+export async function sendLinqFile(
+  chatId: string,
+  file: { filename: string; mimeType: string; bytes: Uint8Array<ArrayBuffer> },
+  idempotencyKey: string,
+  guardianHandle: string,
+): Promise<string> {
+  await requireGuardianBinding(chatId, guardianHandle);
+  const attachmentId = await uploadLinqFile(file);
+  return sendLinqPart(
+    chatId,
+    { type: "media", attachment_id: attachmentId },
+    idempotencyKey,
+    guardianHandle,
+  );
+}
+
+async function uploadLinqFile(file: {
+  filename: string;
+  mimeType: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}): Promise<string> {
+  const token = await linqToken();
+  const slot = await retryableCall({
+    provider: "Linq",
+    operation: "upload request",
+    maxRetries: SEND_RETRIES,
+    initialBackoffMs: SEND_INITIAL_BACKOFF_MS,
+    log,
+    doFetch: () =>
+      fetch(`${BASE}/attachments`, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          filename: file.filename,
+          content_type: file.mimeType,
+          size_bytes: file.bytes.byteLength,
+        }),
+      }),
+    nonRetryableError: ({ status }) =>
+      new ChannelDeliveryError(status, "Linq refused the file"),
+    decode: (body) => uploadSlotSchema.safeParse(parseJson(body)),
+  });
+  if (!slot.success) {
+    throw new ChannelDeliveryError(502, "Linq did not return an upload URL");
+  }
+  // The URL is presigned, so it takes Linq's headers and never our token.
+  await retryableCall({
+    provider: "Linq",
+    operation: "upload",
+    maxRetries: SEND_RETRIES,
+    initialBackoffMs: SEND_INITIAL_BACKOFF_MS,
+    log,
+    doFetch: () =>
+      fetch(slot.data.upload_url, {
+        method: "PUT",
+        redirect: "error",
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+        headers: slot.data.required_headers,
+        body: file.bytes,
+      }),
+    nonRetryableError: ({ status }) =>
+      new ChannelDeliveryError(status, "Linq refused the file upload"),
+    decode: () => undefined,
+  });
+  return slot.data.attachment_id;
+}
+
+async function sendLinqPart(
+  chatId: string,
+  part: LinqPart,
+  idempotencyKey: string,
+  guardianHandle: string,
+): Promise<string> {
+  const token = await linqToken();
   await requireGuardianBinding(chatId, guardianHandle);
   // The idempotency key makes a repeated POST safe: Linq sends it once.
   const parsed = await retryableCall({
@@ -89,7 +188,7 @@ export async function sendLinqText(
         },
         body: JSON.stringify({
           message: {
-            parts: [{ type: "text", value: text }],
+            parts: [part],
             idempotency_key: idempotencyKey,
             preferred_service: "iMessage",
           },

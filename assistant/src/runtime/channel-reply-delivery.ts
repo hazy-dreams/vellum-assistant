@@ -55,8 +55,9 @@ type DeliverRenderedReplyParams = {
   /** When provided, the first segment will update the existing message
    *  identified by this ts instead of posting a new one (Slack-specific). */
   messageTs?: string;
-  /** Called with the ts of the delivered/updated message so callers
-   *  can use it for subsequent updates. Awaited when it returns a promise,
+  /** Called with the ts of the delivered/updated message, then the id of
+   *  each attachment posted as its own message, so callers can use them for
+   *  subsequent updates. Awaited when it returns a promise,
    *  so an async handler (the sent-message-id reconciler) completes its
    *  durable write before the next segment posts. */
   onMessageTs?: (ts: string) => void | Promise<void>;
@@ -166,6 +167,23 @@ export async function deliverRenderedReplyViaCallback(
     : segments;
   const replyAttachments =
     attachments && attachments.length > 0 ? attachments : undefined;
+  const keyFor = (segment: number) =>
+    segmentReply && replyId
+      ? { idempotencyKey: `reply:${replyId}:${segment}` }
+      : {};
+
+  // Attachments a channel posts as their own messages are reported too, so a
+  // reaction to one resolves to this reply.
+  const reportPosts = async (
+    ts: string | undefined,
+    result: ChannelDeliveryResult,
+  ) => {
+    for (const id of new Set([ts, ...(result.attachmentMessageIds ?? [])])) {
+      if (id) {
+        await onMessageTs?.(id);
+      }
+    }
+  };
 
   // If the model output <no_response/> and no other deliverable text remains,
   // suppress all delivery — including attachments — so nothing is posted.
@@ -179,14 +197,13 @@ export async function deliverRenderedReplyViaCallback(
         callbackUrl,
         {
           chatId,
+          ...keyFor(0),
           attachments: replyAttachments,
           assistantId,
           audience,
         },
       );
-      if (result.ts) {
-        await onMessageTs?.(result.ts);
-      }
+      await reportPosts(result.ts, result);
     }
     return;
   }
@@ -197,15 +214,15 @@ export async function deliverRenderedReplyViaCallback(
         callbackUrl,
         {
           chatId,
+          // The key this segment's text carried, so its files keep one
+          // identity however the delivery was split.
+          ...keyFor(deliverableSegments.length - 1),
           attachments: replyAttachments,
           assistantId,
           audience,
         },
       );
-      const deliveredTs = result.ts ?? messageTs;
-      if (deliveredTs) {
-        await onMessageTs?.(deliveredTs);
-      }
+      await reportPosts(result.ts ?? messageTs, result);
     } else if (messageTs) {
       await onMessageTs?.(messageTs);
     }
@@ -259,9 +276,7 @@ export async function deliverRenderedReplyViaCallback(
       result = await deliverChannelReply(callbackUrl, {
         chatId,
         text: segmentText,
-        ...(segmentReply && replyId
-          ? { idempotencyKey: `reply:${replyId}:${i}` }
-          : {}),
+        ...keyFor(i),
         renderRichly: true,
         attachments: segmentAttachments,
         assistantId,
@@ -271,8 +286,8 @@ export async function deliverRenderedReplyViaCallback(
 
     if (result.ts) {
       currentMessageTs = result.ts;
-      await onMessageTs?.(result.ts);
     }
+    await reportPosts(result.ts, result);
 
     onSegmentDelivered?.(i + 1);
 

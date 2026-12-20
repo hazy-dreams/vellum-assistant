@@ -17,6 +17,12 @@ const token = "mock-linq-token";
 const secureKeys = await import("../../../security/secure-keys.js");
 let getToken: ReturnType<typeof spyOn<typeof secureKeys, "getSecureKeyAsync">>;
 
+const attachmentsStore =
+  await import("../../../persistence/attachments-store.js");
+let getContent: ReturnType<
+  typeof spyOn<typeof attachmentsStore, "getAttachmentContent">
+>;
+
 const {
   deliverDirect,
   sendChannelReaction,
@@ -54,6 +60,10 @@ beforeEach(() => {
   getToken = spyOn(secureKeys, "getSecureKeyAsync").mockImplementation(
     async (key) => (key === "credential/linq/api_token" ? token : undefined),
   );
+  getContent = spyOn(
+    attachmentsStore,
+    "getAttachmentContent",
+  ).mockImplementation((id) => Buffer.from(`bytes of ${id}`));
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     fakeFetch(async () => {
       throw new Error("Unexpected network call in transport test");
@@ -62,6 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   fetchSpy.mockRestore();
+  getContent.mockRestore();
   getToken.mockRestore();
   ipc.mockRestore();
 });
@@ -142,7 +153,7 @@ test("fails locally for a mismatched pin, a non-text payload, or a disabled chan
   ]) {
     await expect(
       deliverDirect(callback, unsupported as typeof payload),
-    ).rejects.toThrow("text replies only");
+    ).rejects.toThrow("text and file replies only");
   }
   configure(false);
   await expect(deliverDirect(callback, payload)).rejects.toThrow(
@@ -441,4 +452,160 @@ test("never sends a reaction outside the pinned chat, without a guardian, or for
     ok: false,
   });
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+const photo = {
+  id: "att-1",
+  filename: "photo.jpg",
+  mimeType: "image/jpeg",
+  sizeBytes: 14,
+  kind: "image",
+};
+const report = {
+  id: "att-2",
+  filename: "report.pdf",
+  mimeType: "application/pdf",
+  sizeBytes: 14,
+  kind: "document",
+};
+
+/** A Linq that stores uploads and acknowledges sends, refusing some files. */
+function fakeLinq(refused: string[] = []) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  fetchSpy.mockImplementation(
+    Object.assign(
+      async (input: unknown, init: RequestInit = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url.endsWith("/attachments")) {
+          const { filename, content_type } = JSON.parse(String(init.body));
+          return refused.includes(filename)
+            ? new Response("unsupported", { status: 400 })
+            : Response.json({
+                attachment_id: `linq-${filename}`,
+                upload_url: `https://uploads.test/${filename}?signed=1`,
+                required_headers: { "Content-Type": content_type },
+              });
+        }
+        if (url.startsWith("https://uploads.test/")) {
+          return new Response(null, { status: 200 });
+        }
+        const [part] = JSON.parse(String(init.body)).message.parts;
+        return Response.json({
+          chat_id: chatId,
+          message: {
+            id: `sent-${part.attachment_id ?? "text"}`,
+            service: "iMessage",
+          },
+        });
+      },
+      { preconnect: () => {} },
+    ),
+  );
+  const sends = () =>
+    calls
+      .filter(({ url }) => url.endsWith("/messages"))
+      .map(({ init }) => JSON.parse(String(init.body)).message);
+  return { calls, sends };
+}
+
+test("sends the text first, then each file as its own message", async () => {
+  const { calls, sends } = fakeLinq();
+  expect(
+    await deliverDirect(callback, { ...payload, attachments: [photo, report] }),
+  ).toEqual({
+    ok: true,
+    ts: "sent-text",
+    messageIds: ["sent-text"],
+    attachmentMessageIds: ["sent-linq-photo.jpg", "sent-linq-report.pdf"],
+  });
+
+  expect(
+    sends().map(({ parts, idempotency_key }) => [parts, idempotency_key]),
+  ).toEqual([
+    [[{ type: "text", value: payload.text }], "reply:row-1:0"],
+    [
+      [{ type: "media", attachment_id: "linq-photo.jpg" }],
+      "reply:row-1:0:att-1",
+    ],
+    [
+      [{ type: "media", attachment_id: "linq-report.pdf" }],
+      "reply:row-1:0:att-2",
+    ],
+  ]);
+
+  const request = calls.find(({ url }) => url.endsWith("/attachments"))!;
+  expect(JSON.parse(String(request.init.body))).toEqual({
+    filename: "photo.jpg",
+    content_type: "image/jpeg",
+    size_bytes: "bytes of att-1".length,
+  });
+  const upload = calls.find(({ url }) => url.includes("photo.jpg?signed"))!;
+  expect(upload.init.method).toBe("PUT");
+  expect(Buffer.from(upload.init.body as Uint8Array).toString()).toBe(
+    "bytes of att-1",
+  );
+  // The presigned URL is another host, so our token must never reach it.
+  expect(upload.init.headers).toEqual({ "Content-Type": "image/jpeg" });
+});
+
+test("sends a file with no text and reports its message id", async () => {
+  fakeLinq();
+  expect(
+    await deliverDirect(callback, {
+      ...payload,
+      text: "",
+      attachments: [photo],
+    }),
+  ).toEqual({
+    ok: true,
+    ts: "sent-linq-photo.jpg",
+    attachmentMessageIds: ["sent-linq-photo.jpg"],
+  });
+});
+
+test("names the files it could not send and still sends the rest", async () => {
+  const { sends } = fakeLinq(["refused.bin"]);
+  getContent.mockImplementation((id) =>
+    id === "gone" ? null : Buffer.from(`bytes of ${id}`),
+  );
+  await deliverDirect(callback, {
+    ...payload,
+    attachments: [
+      { ...photo, id: "bad", filename: "refused.bin" },
+      { ...photo, id: "gone", filename: "missing.jpg" },
+      {
+        ...photo,
+        id: "huge",
+        filename: "huge.mov",
+        sizeBytes: 100 * 1024 * 1024 + 1,
+      },
+      report,
+    ],
+  });
+  const [, file, notice] = sends();
+  expect(file.parts).toEqual([
+    { type: "media", attachment_id: "linq-report.pdf" },
+  ]);
+  expect(notice.parts[0].value).toContain(
+    "These files could not be delivered: refused.bin, missing.jpg, huge.mov",
+  );
+  expect(notice.idempotency_key).toBe("reply:row-1:0:failed");
+  expect(getContent).not.toHaveBeenCalledWith("huge");
+});
+
+test("fails a delivery whose only content was files that all failed", async () => {
+  fakeLinq(["photo.jpg"]);
+  await expect(
+    deliverDirect(callback, { ...payload, text: "", attachments: [photo] }),
+  ).rejects.toThrow("Every iMessage attachment failed");
+});
+
+test("never uploads a file without an active guardian binding", async () => {
+  const { calls } = fakeLinq();
+  ipc.mockResolvedValue({ guardians: [{ ...guardian, status: "revoked" }] });
+  await expect(
+    deliverDirect(callback, { ...payload, text: "", attachments: [photo] }),
+  ).rejects.toThrow("Every iMessage attachment failed");
+  expect(calls).toEqual([]);
 });
