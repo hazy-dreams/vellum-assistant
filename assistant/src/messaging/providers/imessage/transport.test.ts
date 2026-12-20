@@ -513,7 +513,12 @@ test("sends the text first, then each file as its own message", async () => {
   const { calls, sends } = fakeLinq();
   expect(
     await deliverDirect(callback, { ...payload, attachments: [photo, report] }),
-  ).toEqual({ ok: true, ts: "sent-text", messageIds: ["sent-text"] });
+  ).toEqual({
+    ok: true,
+    ts: "sent-text",
+    messageIds: ["sent-text"],
+    attachmentMessageIds: ["sent-linq-photo.jpg", "sent-linq-report.pdf"],
+  });
 
   expect(
     sends().map(({ parts, idempotency_key }) => [parts, idempotency_key]),
@@ -552,7 +557,11 @@ test("sends a file with no text and reports its message id", async () => {
       text: "",
       attachments: [photo],
     }),
-  ).toEqual({ ok: true, ts: "sent-linq-photo.jpg" });
+  ).toEqual({
+    ok: true,
+    ts: "sent-linq-photo.jpg",
+    attachmentMessageIds: ["sent-linq-photo.jpg"],
+  });
 });
 
 test("names the files it could not send and still sends the rest", async () => {

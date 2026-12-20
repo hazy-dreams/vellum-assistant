@@ -46,6 +46,8 @@ let metadataWriteFailuresRemaining = 0;
 let nextDeliveryTs: string | null = null;
 /** Per-segment ts values, consumed in order before `nextDeliveryTs`. */
 const deliveryTsQueue: string[] = [];
+/** Ids reported for the attachments of every delivery that carries some. */
+let attachmentMessageIds: string[] | undefined;
 
 type RenderedHistoryStub = {
   text: string;
@@ -99,9 +101,13 @@ mock.module("../runtime/gateway-client.js", () => ({
       throw new Error("Simulated delivery failure (502)");
     }
     deliveryCalls.push({ callbackUrl, payload });
+    const files =
+      payload.attachments && attachmentMessageIds
+        ? { attachmentMessageIds }
+        : {};
     const queued = deliveryTsQueue.shift();
     if (queued !== undefined) {
-      return { ok: true, ts: queued };
+      return { ok: true, ts: queued, ...files };
     }
     if (nextDeliveryTs !== null) {
       return { ok: true, ts: nextDeliveryTs };
@@ -284,6 +290,7 @@ describe("channel-reply-delivery", () => {
     deliveryFailAtIndex = -1;
     conversationMessages.length = 0;
     attachmentsByMessageId.clear();
+    attachmentMessageIds = undefined;
     updateMessageMetadataCalls.length = 0;
     metadataWriteFailuresRemaining = 0;
     nextDeliveryTs = null;
@@ -1166,6 +1173,51 @@ describe("channel-reply-delivery", () => {
     // Attachments post as new messages, so nothing is edited on this path.
     expect(editCalls).toHaveLength(0);
     expect(seenTs).toEqual(["1700000000.000055"]);
+  });
+
+  it("reports every file posted as its own message once", async () => {
+    attachmentMessageIds = ["file-1", "file-2"];
+    const reported = async (
+      ts: string,
+      params: { textSegments: string[]; startFromSegment?: number },
+    ) => {
+      const seen: string[] = [];
+      deliveryTsQueue.push(ts);
+      await deliverRenderedReplyViaCallback({
+        callbackUrl: "http://gateway/deliver/telegram",
+        chatId: "chat-files",
+        attachments: [
+          {
+            id: "att-1",
+            filename: "a.txt",
+            mimeType: "text/plain",
+            sizeBytes: 1,
+            kind: "file",
+          },
+        ],
+        onMessageTs: (id) => {
+          seen.push(id);
+        },
+        ...params,
+      });
+      return seen;
+    };
+
+    expect(await reported("text-1", { textSegments: ["Here."] })).toEqual([
+      "text-1",
+      "file-1",
+      "file-2",
+    ]);
+    expect(await reported("file-1", { textSegments: [] })).toEqual([
+      "file-1",
+      "file-2",
+    ]);
+    expect(
+      await reported("file-1", {
+        textSegments: ["Here."],
+        startFromSegment: 1,
+      }),
+    ).toEqual(["file-1", "file-2"]);
   });
 
   it("carries the audience through to every delivery call", async () => {

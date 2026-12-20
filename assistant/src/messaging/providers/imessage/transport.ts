@@ -85,6 +85,7 @@ export const imessageTransport: ChannelTransport = {
       ok: true,
       ts: textId ?? fileIds[0],
       ...(textId ? { messageIds: [textId] } : {}),
+      ...(fileIds.length > 0 ? { attachmentMessageIds: fileIds } : {}),
     };
   },
 };
