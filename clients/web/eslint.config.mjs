@@ -116,6 +116,21 @@ const darkPairedColorScaleRules = [
   },
 ];
 
+/** House rules that apply everywhere, including inside `lib/auth/`. */
+const conventionRules = [
+  {
+    selector: "CallExpression[callee.name='useOutletContext']",
+    message:
+      "Do not pass cross-route state through the outlet context. Use a store.",
+  },
+  {
+    selector:
+      "CallExpression[callee.object.name='Sentry'][callee.property.name='captureException']",
+    message:
+      "Report errors with captureError() from @/lib/sentry/capture-error, which normalizes them and drops expected ones.",
+  },
+];
+
 /**
  * Universal auth-boundary rules — apply EVERYWHERE, including inside
  * `lib/auth/` and `lib/api-interceptors.ts`. These guardrails have no
@@ -386,6 +401,7 @@ const eslintConfig = defineConfig([
         ...darkPairedColorScaleRules,
         ...unknownTypographyRules,
         ...universalAuthRules,
+        ...conventionRules,
         ...rawApiFetchRules,
         ...headerLiteralRules,
       ],
@@ -431,6 +447,7 @@ const eslintConfig = defineConfig([
         ...darkPairedColorScaleRules,
         ...unknownTypographyRules,
         ...universalAuthRules,
+        ...conventionRules,
         ...rawApiFetchRules,
       ],
     },

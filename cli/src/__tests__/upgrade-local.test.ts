@@ -535,7 +535,7 @@ describe("vellum upgrade local", () => {
   });
 });
 
-// `cli/AGENTS.md` § "Assistant targeting convention": exact assistant ID
+// Assistant targeting: exact assistant ID
 // matches win over display-name matches; a unique display-name match
 // resolves to its assistant; an ambiguous display name is an error listing
 // the matching IDs. That precedence lives in, and is tested directly against,

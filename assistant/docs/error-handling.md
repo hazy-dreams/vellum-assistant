@@ -14,17 +14,6 @@ Throw an exception (using the error hierarchy from `util/errors.ts`) when:
 
 Use the existing `VellumError` hierarchy (`ToolError`, `ConfigError`, `ProviderError`, etc.) rather than bare `Error`. This ensures structured error codes propagate to logging and monitoring.
 
-```typescript
-// Good: typed error for a precondition violation
-throw new ConfigError("Missing required provider configuration");
-
-// Good: subagent manager throws when depth limit is exceeded
-throw new AssistantError(
-  "Cannot spawn subagent: parent is itself a subagent",
-  ErrorCode.DAEMON_ERROR,
-);
-```
-
 ## 2. Result objects for operations that can fail in expected ways
 
 Return a discriminated union or result object when:
@@ -59,16 +48,6 @@ Existing examples: `EditEngineResult` in `edit-engine.ts`, `PathResult` in `path
 Do not use `null` or `undefined` as a failure signal. When a function can legitimately fail, use a result object (pattern 2 above) so the caller can distinguish between "no result" and "operation failed, here's why."
 
 Returning `undefined` is acceptable only for **lookup functions** where "not found" is a normal query result rather than a failure — e.g., `Map.get()`, `getState(id): State | undefined`. In these cases, `undefined` means "this entity does not exist," not "something went wrong."
-
-## Where each pattern is used
-
-| Module                                                | Pattern                                                                         | Rationale                                                                                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Agent loop (`agent/loop.ts`)                          | Throws + catch-and-emit                                                         | Unrecoverable provider errors break the loop; expected errors (abort, tool-use limits) are caught and emitted as events        |
-| Tool executor (`tools/executor.ts`)                   | Result object (`ToolExecutionResult`)                                           | Tool failures are expected operational outcomes — permission denied, unknown tool, sandbox violations. Never throws to callers |
-| Filesystem tools (`path-policy.ts`, `edit-engine.ts`) | Discriminated union (`{ ok, reason }`)                                          | Validation outcomes that the caller must handle (out of bounds, not found, ambiguous)                                          |
-| Subagent manager (`subagent/manager.ts`)              | Throws for precondition violations, string literal unions for expected outcomes | Depth limit exceeded is a bug; `sendMessage` returns `'not_found' \| 'terminal' \| 'queue_full'` as expected states            |
-| Interactive UI (`cli/commands/ui.ts`)                 | Result object (`InteractiveUiResult`) with `status` + exit codes                | User cancel and timeout are expected operational outcomes, not errors. IPC failures are exceptional.                           |
 
 ## 4. Interactive UI Interactions (`assistant ui confirm` / `assistant ui request`)
 
@@ -125,57 +104,5 @@ These indicate infrastructure or configuration problems, not user decisions:
 - **Invalid payload**: Malformed JSON in `--payload` or stdin.
 
 In `--json` mode, operational errors return `{ "ok": false, "error": "<message>" }`. Without `--json`, they print to stderr and exit non-zero.
-
-### Branching pattern for `ui confirm`
-
-The `ui confirm --json` output includes `ok`, `confirmed`, `status`, `actionId`, `surfaceId`, and optional `decisionToken`/`summary` — but does **not** include `cancellationReason`. Branch on `status` and `confirmed`:
-
-```typescript
-const proc = Bun.spawn(
-  [
-    "assistant",
-    "ui",
-    "confirm",
-    "--title",
-    "Send email",
-    "--message",
-    `Send to ${recipient}?`,
-    "--confirm-label",
-    "Send",
-    "--deny-label",
-    "Cancel",
-    "--json",
-  ],
-  { stdout: "pipe" },
-);
-
-const raw = await new Response(proc.stdout).text();
-const result = JSON.parse(raw);
-
-if (!result.ok) {
-  // Operational error — IPC failure, no conversation, etc.
-  throw new Error(`UI confirm failed: ${result.error}`);
-}
-
-switch (result.status) {
-  case "submitted":
-    if (result.confirmed) {
-      // User confirmed — proceed with the action
-      await sendEmail(draftId);
-    } else {
-      // User denied — abort gracefully
-      return { sent: false, reason: "User declined" };
-    }
-    break;
-  case "cancelled":
-    // User dismissed the surface — treat like a deny
-    return { sent: false, reason: "User dismissed" };
-  case "timed_out":
-    // No response — abort safely
-    return { sent: false, reason: "Timed out" };
-}
-```
-
-For `ui request --json`, the output additionally includes a `cancellationReason` field when `status` is `"cancelled"`, allowing scripts to distinguish user dismissal (`user_dismissed`) from operational failures (`no_interactive_surface`, `conversation_not_found`, etc.). See the [cancellation reasons](#cancellation-reasons-ui-request-only) section above and `skills/AGENTS.md` for the `ui request` branching pattern.
 
 The key distinction: **cancellation and denial are user decisions** (handle gracefully, no error logging). **IPC failures and missing context are bugs** (throw or log as errors).

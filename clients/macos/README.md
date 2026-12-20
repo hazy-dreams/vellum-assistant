@@ -59,10 +59,6 @@ Because the web UI is bundled locally, **web changes require an Electron
 release** to reach users. The update typically lands within hours (next
 app restart or the 4-hour poll), not instantly.
 
-> **Workflow filenames.** This directory is `clients/macos/` to match the
-> platform-named convention used by `clients/ios/`, and its CI workflow files are
-> `pr-macos.yaml` / `ci-main-macos.yaml`.
-
 ## Prerequisites
 
 - Bun (see `.tool-versions` at the repo root)
@@ -123,10 +119,6 @@ separate from the Swift `Vellum.app`, `Vellum Local.app`, and
 `Vellum Dev.app` installs — running this locally won't clobber
 whichever Swift channel you have around.
 
-- **Dev (vel up)** — Electron loads `http://localhost:3000/assistant` (edge proxy + the path clients/web's Vite is configured for).
-- **Dev (standalone)** — Electron loads `http://localhost:5173/assistant` (our Vite, same path).
-- **Prod** — A custom `app://vellum.ai/` protocol serves the bundled
-  `web-dist/` files. See [Web content delivery](#web-content-delivery).
 - **Assistant process** — The app does not run or supervise any background
   process of its own. Each local assistant runs its own processes, spawned and
   managed by the `vellum` CLI; the main process only invokes the CLI as a
@@ -134,17 +126,6 @@ whichever Swift channel you have around.
   runtime so this works in distributed builds is a known gap.
 
 ## Native macOS integration
-
-- **Application menu** (`src/main/menu.ts`). Installs a standard macOS menu
-  bar with `Vellum`, `File`, `Edit`, `View`, `Window`, and `Help` submenus.
-  Most items are role-based so they work without renderer IPC; the `File`
-  items dispatch through the typed command bus in `src/main/commands.ts`,
-  which broadcasts to the focused window's renderer via a single
-  `vellum:command` IPC channel (subscribed to by `useVellumCommands` in
-  `clients/web/src/runtime/vellum-commands.ts`). Accelerators are read from
-  `settings.hotkeys.<kind>` with defaults from `DEFAULT_ACCELERATORS`.
-  `View > Toggle Developer Tools` is gated to dev builds only so the
-  packaged build doesn't expose devtools to end users.
 
 - **Share Sheet** (`src/main/share.ts`). The renderer's `shareFile`
   (`clients/web/src/runtime/native-file.ts`) hands file bytes over the
@@ -170,25 +151,6 @@ whichever Swift channel you have around.
     transfer), sweeping at startup and before each new share, so it never
     deletes a file still in use, including one from a second Vellum build
     sharing at the same time.
-
-- **Downloads** (`@vellumai/electron-desktop`'s `downloads.ts`, shared with the
-  Windows shell). The counterpart intent to the Share Sheet. The renderer
-  downloads the browser way (`saveFile` → an `<a download>` click), which
-  Chromium raises as a `will-download` on the default session. Without a
-  handler Electron falls back to its default routine and prompts a Save panel
-  for every download, so this picks the save path itself: `~/Downloads`,
-  uniquified Finder-style (`report.pdf`, `report (1).pdf`) so a repeat download
-  never clobbers an existing file. On each terminal state the originating
-  window is sent a `DownloadDoneEvent` (`vellum:downloads:done`), which the
-  renderer surfaces as a completion toast whose "Show in Finder" action calls
-  back over `vellum:downloads:reveal` with the event's opaque id. Main
-  resolves the id to the saved path itself, so the channel can only reveal
-  files this handler saved. The Dock Downloads-stack still bounces via
-  `app.dock.downloadFinished` on completion. `setSavePath` is only honored
-  while the `will-download` listener is on the stack, hence the synchronous
-  `existsSync` collision check rather than the `node:fs/promises` style used
-  elsewhere in the main process. Any failure (unwritable directory, no free
-  name) simply skips `setSavePath` and lets Electron's Save panel take over.
 
 ## Native notifier
 
@@ -234,9 +196,6 @@ avatar resolution, or unavailable native support posts the confirmation
 plainly. Denied or unknown permission posts no confirmation. A confirmation
 failure does not change a granted permission result. Windows does not receive
 a sender through this permission-confirmation path.
-
-Packaged sender, fallback, and permission evidence is tracked in the canonical
-[notification avatar and local delivery QA ledger](../../docs/notification-avatar-local-qa.md).
 
 Notification categories carry the action buttons, and
 `setNotificationCategories:` applies asynchronously, so a category first
@@ -355,88 +314,13 @@ for fast local iteration on a single file and `bun run test:ci` (or a
 single targeted file: `bun scripts/run-tests.ts src/main/foo.test.ts`)
 when running the full suite.
 
-## Layout
-
-```
-clients/macos/
-├── electron.vite.config.ts   # main + preload Vite entries (no renderer)
-├── scripts/
-│   └── dev.ts                # probes vel-up at :3000, dispatches to standalone or electron-only
-├── src/
-│   ├── main/index.ts         # app:// protocol, app lifecycle, popup hardening
-│   ├── main/windows.ts       # hardened window-creation seam (webPreferences + nav policy)
-│   ├── main/commands.ts      # typed command bus + accelerator resolver
-│   ├── main/settings.ts      # electron-store schema + IPC-backed accessors
-│   ├── main/menu.ts          # macOS application menu
-│   └── preload/index.ts      # contextBridge: window.vellum.*
-└── tsconfig.json
-```
-
 ## Renderer bridge
-
-The preload script exposes a typed `window.vellum` API to the renderer:
-
-- `platform: "electron"` — host discriminator.
-- `settings.get<T>(key)` / `settings.set<T>(key, value)` — persisted preferences,
-  backed by `electron-store` in the main process. Writes are validated against
-  a JSON schema (`hotkeys`, `theme`, `featureFlags`); a schema violation
-  surfaces as a rejected `Promise`.
-- `commands.on(callback)` — subscribe to main-process commands dispatched
-  by the application menu (and, eventually, global hotkeys). Returns an
-  unsubscribe function. The renderer-side wrapper is
-  [`clients/web/src/runtime/vellum-commands.ts`](../web/src/runtime/vellum-commands.ts);
-  feature code mounts the `useVellumCommands` hook with a partial handler
-  map at whichever component owns the relevant state.
-- `dock.setBadge(count)` / `dock.setSignedIn(signedIn)` — publish the
-  inputs that drive the Dock unread badge and visibility state machine
-  in [`src/main/dock.ts`](src/main/dock.ts). Renderer wrapper at
-  [`clients/web/src/runtime/dock.ts`](../web/src/runtime/dock.ts) (no-ops
-  off Electron); feature code calls
-  `useElectronDockSync(conversations)` from `ChatLayout` to keep them in
-  sync. The accessory-mode (Dock-hidden) transition is gated on
-  `ALLOW_ACCESSORY_MODE` until a menu-bar (tray) entry point exists;
-  until then the icon stays in the Dock so the user always has a way
-  back to the window.
-- `localMode.*` — provisions and retires local assistants and reads/writes
-  the lockfile that records them. `hatch(species)` and `retire(assistantId)`
-  drive the Vellum CLI as a subprocess; `readLockfile()`,
-  `saveLockfileAssistant(assistant, activeAssistant?)`, and
-  `replacePlatformAssistants(platformAssistants)` read and write the lockfile
-  on disk. Every method is a thin wrapper over [`@vellumai/local-mode`](../../packages/local-mode/),
-  the shared host library that also backs the web app's dev-server middleware,
-  so the spawn/parse and lockfile logic lives in one place. The renderer-side
-  transport seam is [`clients/web/src/runtime/local-mode-host.ts`](../web/src/runtime/local-mode-host.ts),
-  which selects this bridge on Electron and the dev-server `/assistant/__local/*`
-  middleware on web/dev so both hosts honor the same contract.
-- `helper.hotkey.setModifierHold(hold)` points the native helper at the
-  modifier set the voice key rides on (Fn by default), watched globally as a
-  hold. `helper.hotkey.onEvent(callback)` streams its `down` / `up` edges, and
-  the `up` says why it closed, which is how the renderer tells a hold from a
-  double tap. `helper.hotkey.readFrontSelection()` reads what is highlighted
-  in the application in front, which a hold asks for once it has armed.
-  The result distinguishes no selection (`null`) from an unavailable capture
-  (`{ unavailable: true }`). Chromium activation uses Electron's manual AX
-  flag with Chrome's enhanced UI flag as fallback. Main retries reads with a
-  three-second wait budget without reactivating the tree or blocking the native event
-  loop. Retries are bound to the original hold and foreground process. An
-  unavailable capture preserves the transcript for copying and never pastes.
-- `helper.ping()` — health-checks the native helper over JSON-RPC stdio.
-- `auth.*` — typed stubs that reject with "not implemented yet" until the
-  corresponding feature tickets land.
 
 The native helper lives in `native/mac-helper/` as a small Swift package.
 `MacHelperCore` owns JSON-RPC 2.0 NDJSON framing, standard error codes, and
 method routing so protocol behavior is unit-testable without spawning a
 process. The `vellum-mac-helper` executable is the thin AppKit/Carbon entrypoint;
 it logs to stderr and keeps stdout reserved for RPC frames and notifications.
-
-Verify the bridge from the renderer:
-
-```js
-console.log(window.vellum.platform); // "electron"
-await window.vellum.settings.set("theme", "dark");
-console.log(await window.vellum.settings.get("theme")); // "dark"
-```
 
 ### When to extend the bridge with new methods
 
@@ -498,9 +382,3 @@ timeout also closes it. Motion respects macOS Reduce Motion.
 Accessibility, Speech Recognition, Automation, and Notifications serve other app
 features and are not requested by this tour. General Privacy settings retain their
 existing controls.
-
-Implementation: `companion-permission-guide.ts` owns the native guide, helper app
-drag, Finder fallback, and polling. `permissions-service.ts` owns permission state.
-The tour uses the optional `permissions.setup` bridge; its detached guide renders
-at the internal `/assistant/floating/permission-guide` route. There is no separate
-permission setup page or menu entry.

@@ -7,14 +7,6 @@ model input and stored message content unchanged.
 
 ## API contract
 
-`src/api/mode-session.ts` owns both shared shapes:
-
-- `ModeSession` is immutable transcript membership: an opaque `id` and one of
-  `computer_use`, `browser`, `live_vision`, or `ambient`.
-- `ModeSessionSummary` is the durable lifecycle record. It carries the owning
-  conversation, mode, timing bounds, boundary message IDs, terminal reason,
-  and a positive monotonic revision.
-
 Only three statuses are stored: `active`, `completed`, and `interrupted`.
 Waiting and draining are runtime presentation facts and do not add database
 states. Duration is derived from recorded time bounds instead of stored as a
@@ -23,11 +15,6 @@ a confirmed end, and interrupted records may leave the end unknown. A known end
 never precedes the last confirmed activity.
 
 ## Persistence
-
-Migration 381 creates `conversation_mode_sessions`. Each row belongs to one
-conversation through an `ON DELETE CASCADE` foreign key. The
-`(conversation_id, status)` index supports conversation-scoped active reads,
-while the primary key supports bounded ID batches for transcript pages.
 
 `conversation-mode-sessions.ts` is the only lifecycle writer. Begin creates
 revision 1. Activity, boundary, revision-only, and terminal updates require the

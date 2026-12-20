@@ -112,6 +112,7 @@ export function captureError(
     extra.originalError = error;
   }
 
+  // eslint-disable-next-line no-restricted-syntax -- the one wrapper
   Sentry.captureException(normalized, {
     level: opts.level,
     tags: { context: opts.context, ...opts.tags },

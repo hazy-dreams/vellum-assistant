@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, test } from "bun:test";
+import { Glob } from "bun";
 
 import {
   ASSISTANT_FLAG_DEFAULTS,
@@ -10,12 +14,41 @@ import {
   resetEnvOverridesCache,
   scopeIncludes,
 } from "@/lib/feature-flags/feature-flag-catalog";
+import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
+import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
 
 const originalWindow = (globalThis as Record<string, unknown>).window;
 
 afterEach(() => {
   resetEnvOverridesCache();
   (globalThis as Record<string, unknown>).window = originalWindow;
+});
+
+describe("flag store reads", () => {
+  // The stores return `undefined` for an unknown key with no type error, so a
+  // surface behind a removed flag silently disappears.
+  test("every flag read from a store is registered or a store field", () => {
+    const srcDir = join(import.meta.dir, "../..");
+    const known = {
+      Assistant: new Set(Object.keys(useAssistantFeatureFlagStore.getState())),
+      Client: new Set(Object.keys(useClientFeatureFlagStore.getState())),
+    };
+    let reads = 0;
+    const unknown = new Set<string>();
+    for (const path of new Glob("**/*.{ts,tsx}").scanSync({ cwd: srcDir })) {
+      const source = readFileSync(join(srcDir, path), "utf-8");
+      for (const [, scope, key] of source.matchAll(
+        /use(Assistant|Client)FeatureFlagStore\.use\.(\w+)\(/g,
+      )) {
+        reads++;
+        if (!known[scope as "Assistant" | "Client"].has(key!)) {
+          unknown.add(`${scope}: ${key}`);
+        }
+      }
+    }
+    expect(reads).toBeGreaterThan(0);
+    expect([...unknown].sort()).toEqual([]);
+  });
 });
 
 describe("feature flag catalog", () => {

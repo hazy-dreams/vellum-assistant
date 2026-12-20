@@ -71,7 +71,7 @@ export const PROVIDER_SEED_DATA: Record<
     pingBody?: unknown;
     revokeUrl?: string;
     revokeBodyTemplate?: Record<string, string>;
-    baseUrl?: string;
+    baseUrl: string;
     defaultScopes: string[];
     availableScopes?: AvailableScopes;
     scopeSeparator?: string;

@@ -3,7 +3,7 @@
  *
  * Extracted from commands/terminal.ts so that ssh.ts, exec.ts, and
  * terminal.ts can all use the same interactive session and assistant
- * resolver without cross-importing commands (per cli/CONTRIBUTING.md).
+ * resolver without cross-importing commands.
  */
 
 import { resolveAssistant } from "./assistant-config.js";

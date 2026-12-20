@@ -111,8 +111,8 @@ export interface ToolExecutionResult {
    * (`app_update`, `app_refresh`, `app_generate_icon`) — when the model omits
    * it the skill script resolves the conversation's active app — so hooks read
    * this authoritative id instead of re-parsing the LLM-facing `content`
-   * payload, whose shape must stay decoupled from daemon logic (see
-   * assistant/AGENTS.md § Post-execution hooks). Set only by the app_* executors.
+   * payload, whose shape must stay decoupled from daemon logic. Set only by
+   * the app_* executors.
    */
   resolvedAppId?: string;
   /**

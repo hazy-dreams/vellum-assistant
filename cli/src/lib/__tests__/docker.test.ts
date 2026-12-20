@@ -13,7 +13,10 @@ import {
   resolveDockerProviderCredentialSetupAction,
   type ServiceName,
 } from "../docker.js";
-import { buildServiceRunArgs } from "../statefulset.js";
+import {
+  buildServiceRunArgs,
+  DOCKER_STATEFUL_SET_SPEC,
+} from "../statefulset.js";
 
 const instanceName = "test-instance";
 const imageTags: Record<ServiceName, string> = {
@@ -51,6 +54,31 @@ function buildGatewayArgs(
   });
   return builders.gateway();
 }
+
+describe("volume boundaries", () => {
+  const mounts = Object.fromEntries(
+    DOCKER_STATEFUL_SET_SPEC.containers.map((container) => [
+      container.internalName,
+      container.volumeMounts,
+    ]),
+  );
+  const holders = (volume: string) =>
+    Object.keys(mounts).filter((name) =>
+      mounts[name]!.some((mount) => mount.volumeName === volume),
+    );
+
+  test("each security volume is mounted only by its owner", () => {
+    expect(holders("gateway-security")).toEqual(["gateway"]);
+    expect(holders("ces-security")).toEqual(["credential-executor"]);
+  });
+
+  test("the credential executor gets the workspace read-only", () => {
+    const workspace = mounts["credential-executor"]!.find(
+      (mount) => mount.volumeName === "assistant-workspace",
+    );
+    expect(workspace?.readOnly).toBe(true);
+  });
+});
 
 describe("buildServiceRunArgs — assistant", () => {
   test("does not grant elevated capabilities or disable security profiles", () => {

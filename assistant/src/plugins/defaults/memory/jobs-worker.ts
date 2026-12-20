@@ -159,7 +159,7 @@ const SWEEP_POSTPONE_OFF_V1_MS = 6 * 60 * 60 * 1000;
  * Job types whose handlers have been removed. Existing rows may still sit in
  * the database — the worker completes them silently instead of throwing.
  */
-const LEGACY_JOB_TYPES = new Set([
+export const LEGACY_JOB_TYPES = new Set([
   "embed_item",
   "extract_items",
   "batch_extract",

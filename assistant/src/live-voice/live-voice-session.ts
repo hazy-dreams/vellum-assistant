@@ -8311,7 +8311,7 @@ export async function defaultSpawnBackgroundContinuation(args: {
     // mean invisible.
     //
     // NOT a per-turn sender: the conversation's event sink is fixed at
-    // construction (see "Conversation event delivery" in assistant/AGENTS.md),
+    // construction (see "Conversation event delivery and turn presence" in assistant/AGENTS.md),
     // and the detach deliberately waits for the interrupted turn's bridge
     // teardown before spawning, so nothing turn-scoped is alive by the time
     // these events fire. `broadcastMessage` is the same path the bridge itself

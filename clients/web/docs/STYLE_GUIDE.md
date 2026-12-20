@@ -59,29 +59,6 @@ Colocated test files append `.test` before the extension:
 
 ## Directory structure
 
-```
-src/
-  root-layout.tsx            # shared shell mounted by the root route
-  main.tsx                   # entry point (createRoot, RouterProvider)
-  routes.tsx                 # route tree (createBrowserRouter)
-  stores/                    # app-level Zustand stores (cross-domain)
-  domains/                   # business domain modules
-    chat/                    # chat feature (turn, subagent, interaction, session stores)
-    messages/                # message lifecycle
-    contacts/                # contact management
-    home/                    # home feed
-    ...
-  hooks/                     # cross-domain shared hooks
-  utils/                     # cross-domain shared utilities (pure functions)
-  types/                     # cross-domain shared types
-  lib/                       # configured third-party wrappers (API client, Sentry, CSRF)
-    streaming/               #   SSE transport, event parsing, debug tracking
-    diagnostics.ts            #   session diagnostics ring buffer
-  runtime/                   # framework adapters, platform bridges
-  components/                # cross-domain shared UI
-  generated/                 # auto-generated code (HeyAPI, catalogs)
-```
-
 ### Domain folders own their code
 
 Each domain folder contains its hooks, store, reducers, handlers,
@@ -158,26 +135,6 @@ import { useMessageStore } from "../../../domains/messages/message-store";
 
 Reference: [Vite — resolve.alias](https://vite.dev/config/shared-options.html#resolve-alias)
 
-### Import order
-
-Group imports in this order, separated by blank lines:
-
-1. **External packages** (`react`, `react-router`, `@vellumai/design-library`, etc.)
-2. **Alias imports** (`@/domains/...`, `@/components/...`, `@/lib/...`)
-3. **Relative imports** (`./`, `../`)
-
-```ts
-import { useCallback, useMemo } from "react";
-import { useParams } from "react-router";
-import { Button } from "@vellumai/design-library";
-
-import { useMessageStore } from "@/domains/messages/message-store";
-
-import { messageReducer } from "./message-reducer";
-```
-
-Reference: [typescript-eslint — Organizing imports](https://typescript-eslint.io/rules/consistent-type-imports/)
-
 ### Destructured React type imports
 
 Always destructure specific types from the `react` import. Do not use
@@ -193,25 +150,6 @@ function Foo(): React.ReactNode { /* ... */ }
 ```
 
 Reference: [React — TypeScript](https://react.dev/learn/typescript)
-
-### Use `type` imports for type-only symbols
-
-Mark imports that are only used as types with the `type` keyword. This
-ensures they are erased at build time and prevents accidental runtime
-dependencies on type-only modules.
-
-```ts
-import { type Conversation } from "@/domains/conversations/types";
-import type { DisplayMessage } from "@/domains/messages/types";
-```
-
-Both `import { type X }` and `import type { X }` are acceptable.
-Prefer `import { type X }` when mixing value and type imports from the
-same module; use `import type { X }` when importing only types.
-
-Reference: [TypeScript — Type-Only Imports](https://www.typescriptlang.org/docs/handbook/modules/reference.html#type-only-imports-and-exports)
-
----
 
 ## Native mobile styling
 
@@ -334,42 +272,6 @@ form isn't flagged.
 with `as any`, `@ts-ignore`, or `@ts-expect-error` unless there is a
 documented reason in a comment.
 
-### Prefer `interface` for object shapes
-
-Use `interface` for object types that may be extended or implemented.
-Use `type` for unions, intersections, mapped types, and utility types.
-
-```ts
-// Good
-interface ChatMainPanelProps {
-  messages: DisplayMessage[];
-  turnState: TurnState;
-}
-
-// Good — union
-type MainView = "chat" | "intelligence" | "library";
-```
-
-Reference: [TypeScript — Interfaces vs Types](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#differences-between-type-aliases-and-interfaces)
-
-### No `any`
-
-Do not use `any`. Use `unknown` when the type is genuinely unknown, then
-narrow before use. Do not use `getattr`, `setattr`, or dynamic property
-access as substitutes for understanding the type.
-
-### Const assertions for fixed values
-
-Use `as const` for literal arrays and objects that should not be
-mutated.
-
-```ts
-const MAIN_VIEWS = ["chat", "intelligence", "library"] as const;
-type MainView = (typeof MAIN_VIEWS)[number];
-```
-
-Reference: [TypeScript — const assertions](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-4.html#const-assertions)
-
 ### No `as` on discriminated unions
 
 Never use `as` to narrow a [discriminated union](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions). Use control flow narrowing (`if`/`switch`) or [type predicates](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates) (`Array.find` with `is`). `as` bypasses exhaustiveness checks and hides runtime type mismatches — adding a new union variant won't produce a compile error at consumption sites that used `as`.
@@ -453,13 +355,6 @@ its own file. When in doubt, split.
 
 ## Hooks
 
-### Custom hooks start with `use`
-
-All custom hooks follow the React naming convention: `useSendMessage`,
-`useConversationHistory`, `useChatUIState`.
-
-Reference: [React — Rules of Hooks](https://react.dev/reference/rules/rules-of-hooks)
-
 ### Return explicit types, not inferred tuples
 
 When a hook returns multiple values, return a named object rather than a
@@ -480,13 +375,6 @@ function useSendMessage() {
 ---
 
 ## Constants and enums
-
-### SCREAMING_SNAKE_CASE for module-level constants
-
-```ts
-const MAX_RETRY_COUNT = 3;
-const DEFAULT_PAGE_SIZE = 50;
-```
 
 ### No TypeScript enums
 
@@ -521,22 +409,6 @@ explaining its purpose and any important constraints.
  * Must be called within a ChatProvider context.
  */
 export function useSendMessage() { /* ... */ }
-```
-
-### No redundant comments
-
-Do not add comments that restate the code. Rely on clear naming.
-Comments should explain *why*, not *what*.
-
-```ts
-// Avoid
-// Set the message count
-const messageCount = messages.length;
-
-// Good — explains non-obvious constraint
-// Circuit-break compaction requests for 30s after a failure to avoid
-// hammering the endpoint during outages.
-const COMPACTION_CIRCUIT_OPEN_MS = 30_000;
 ```
 
 ### No migration-history comments
@@ -589,77 +461,3 @@ catch.
 
 Use the project's Prettier config (or editor defaults if no Prettier
 config exists). Do not commit formatting-only changes in feature PRs.
-
-### Trailing commas
-
-Use trailing commas in multi-line arrays, objects, function parameters,
-and type parameters. This produces cleaner diffs.
-
-```ts
-const props = {
-  messages,
-  turnState,
-  onSubmit,  // trailing comma
-};
-```
-
-Reference: [Prettier — Trailing Commas](https://prettier.io/docs/options.html#trailing-commas)
-
-### Double quotes for strings
-
-Use double quotes for string literals to match the TypeScript ecosystem
-default and Prettier's default configuration.
-
-```ts
-import { useCallback } from "react";
-const label = "Send message";
-```
-
-### Braces on all control statements
-
-Always wrap the body of `if`, `else`, `for`, `while`, and `do…while` in
-braces, even a single statement on the same line.
-
-```ts
-// Good
-if (!user) {
-  return null;
-}
-
-// Avoid — a second line added below reads as guarded but always runs
-if (!user) return null;
-```
-
-Braces make control flow easy to scan: the block boundary is explicit,
-so it's obvious at a glance exactly what the branch runs. They also close
-a common footgun — a second line added under a braceless condition reads
-as if it sits inside the branch, but executes unconditionally.
-
-The `curly` ESLint rule flags braceless bodies at `error`, so a braceless
-body fails lint and blocks CI. It is fully auto-fixable: `eslint --fix`
-adds the braces with no behavior change.
-
-Reference: [ESLint — `curly`](https://eslint.org/docs/latest/rules/curly)
-
----
-
-## Unused code
-
-### Prefix unused variables with `_`
-
-ESLint is configured to allow variables prefixed with `_`:
-
-```ts
-const [_unused, setCount] = useState(0);
-voice.setVoiceError; // -> rename to _setVoiceError if intentionally unused
-```
-
-Reference: [typescript-eslint — no-unused-vars](https://typescript-eslint.io/rules/no-unused-vars/)
-
-### Delete dead code in the same PR
-
-When extracting or inlining logic, remove the original in the same PR.
-Do not leave dead imports, unused functions, or commented-out blocks.
-Unrelated dead code spotted during a PR gets its own separate PR opened
-at the same time — never just filed as an issue and left.
-See [CONVENTIONS.md — Dead code and cleanup](./CONVENTIONS.md#dead-code-and-cleanup).

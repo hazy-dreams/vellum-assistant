@@ -31,18 +31,6 @@ turn). Zustand was chosen over Context + useReducer because:
   call `set()` — no dispatchers, no action types, no switch statements.
   See [Zustand store conventions](#zustand-store-conventions).
 
-```ts
-// Good — component only re-renders when its slice changes
-const phase = useTurnStore((s) => s.phase);
-
-// Avoid — every consumer re-renders on any context change
-const { phase } = useContext(TurnContext);
-```
-
-References:
-- [Zustand docs](https://zustand.docs.pmnd.rs/)
-- [Zustand — Auto-generating selectors](https://zustand.docs.pmnd.rs/guides/auto-generating-selectors)
-
 ## When Zustand does NOT apply: stateless registries
 
 The "all shared client state lives in Zustand" rule means *state* —
@@ -80,10 +68,6 @@ both React hook and non-React APIs (`.getState()`, `.setState()`,
 `.subscribe()`), so the file describes what the module *is* (a store),
 while the exported hook uses the `use` prefix per React's
 [Rules of Hooks](https://react.dev/reference/rules/rules-of-hooks).
-
-References:
-- [Zustand — TypeScript guide](https://zustand.docs.pmnd.rs/guides/typescript)
-- [Bulletproof React — project structure](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md)
 
 Store creation pattern — separate `State` and `Actions` interfaces,
 wrap with `createSelectors` for auto-generated per-field hooks:
@@ -130,66 +114,12 @@ callbacks — see
 Keep store definitions in their domain folder — adding or removing a
 domain means adding or removing a folder.
 
-References:
-- [Zustand — TypeScript guide](https://zustand.docs.pmnd.rs/guides/typescript)
-- [Zustand — Auto Generating Selectors](https://zustand.docs.pmnd.rs/learn/guides/auto-generating-selectors)
-
-## Selector patterns
-
-**New code uses atomic selectors via `createSelectors`** — see the next
-section ([Auto-generated selectors via `createSelectors`](#auto-generated-selectors-via-createselectors)).
-Atomic selectors per field handle the re-render-granularity problem
-without any of the `useShallow` ceremony described below.
-
-### Legacy: `useShallow` patterns (for migration reference)
-
-A small number of pre-`createSelectors` call sites still use these
-patterns. They're documented here for historical context and to help
-migrate them — new code uses atomic selectors instead.
-
-```ts
-// 1. Primitive selector — works without useShallow
-const phase = useTurnStore((s) => s.phase);
-
-// 2. Object/array slice — required useShallow to suppress the
-//    new-reference-per-render re-render storm.
-//    Replace in new code with two atomic selectors side-by-side.
-const { phase, statusText } = useTurnStore(
-  useShallow((s) => ({ phase: s.phase, statusText: s.statusText })),
-);
-
-// 3. Derived/transformed state — useShallow doesn't help.
-//    Replace in new code with an atomic selector + useMemo in the consumer.
-const isActive = useTurnStore((s) => s.phase !== "idle");
-```
-
-References:
-- [Zustand — Prevent rerenders with useShallow](https://zustand.docs.pmnd.rs/guides/prevent-rerenders-with-use-shallow) (reference for legacy call sites)
-- [Zustand — Auto Generating Selectors](https://zustand.docs.pmnd.rs/guides/auto-generating-selectors) (the recommended pattern)
-
 ## Auto-generated selectors via `createSelectors`
 
 Wrap every store with `createSelectors()` from `src/utils/create-selectors.ts`
 to auto-generate per-field selector hooks. This is the
 [official Zustand pattern](https://zustand.docs.pmnd.rs/learn/guides/auto-generating-selectors)
 for reducing boilerplate while keeping per-field re-render optimization.
-
-```ts
-import { create } from "zustand";
-import { createSelectors } from "@/utils/create-selectors";
-
-interface BearState {
-  bears: number;
-  increase: (by: number) => void;
-}
-
-const useBearStoreBase = create<BearState>()((set) => ({
-  bears: 0,
-  increase: (by) => set((state) => ({ bears: state.bears + by })),
-}));
-
-export const useBearStore = createSelectors(useBearStoreBase);
-```
 
 Consumers use the `.use` property — fully typed, with autocomplete:
 
@@ -229,10 +159,6 @@ interface AuthState { isLoading: boolean; isLoggedIn: boolean }
 type SessionStatus = "initializing" | "authenticated" | "unauthenticated";
 interface AuthState { sessionStatus: SessionStatus }
 ```
-
-References:
-- [TypeScript — Discriminated unions](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions)
-- [Making illegal states unrepresentable](https://fsharpforfunandprofit.com/posts/designing-with-types-making-illegal-states-unrepresentable/)
 
 ## Where derivation lives: inline vs shared predicate
 
@@ -293,11 +219,6 @@ Zustand's `set()` is synchronous — `.getState()` after an action
 returns already-mutated values. Read state *before* calling an action
 when the caller needs pre-mutation values.
 
-References:
-- [Zustand — Updating state](https://zustand.docs.pmnd.rs/guides/updating-state)
-- [Zustand — Reading/writing state outside components](https://zustand.docs.pmnd.rs/guides/extracting-state-outside-components)
-- [React — Rules of Hooks](https://react.dev/reference/rules/rules-of-hooks)
-
 ## Data fetching: React Query vs direct SDK calls
 
 Use **React Query** for data consumed primarily by React components —
@@ -337,19 +258,6 @@ const useOrgStoreBase = create<OrgStore>()((set) => ({
 const { data } = useQuery({ ...assistantsListOptions() });
 ```
 
-### Why React Query (not SWR or others)
-
-- [HeyAPI `@tanstack/react-query` plugin](https://heyapi.dev/openapi-ts/plugins/tanstack-query) auto-generates typed query factories (`xxxOptions()`), mutation hooks (`useXxxMutation()`), and cache helpers (`setXxxQueryData()`) from the OpenAPI spec. No equivalent plugin exists for SWR (still in proposal stage) or other libraries — this alone is decisive given our HeyAPI codegen pipeline. See [`CONVENTIONS.md` — Generated artifacts](./CONVENTIONS.md#generated-artifacts-and-when-to-use-each) for when to use each layer.
-- First-class mutation support, optimistic updates, and Redux-DevTools-style query inspection.
-- 12M+ weekly downloads (2026), the most feature-complete option in the React server-state space.
-- Boundary with Zustand is documented explicitly — see the section above. React Query handles server state; Zustand handles client state; they do not overlap.
-
-References:
-- [React Query — Overview](https://tanstack.com/query/latest/docs/framework/react/overview)
-- [React Query — Comparison](https://tanstack.com/query/latest/docs/framework/react/comparison)
-- [TkDodo — Working with Zustand](https://tkdodo.eu/blog/working-with-zustand) — React Query maintainer's guidance on the boundary between server state (RQ) and client/infrastructure state (Zustand)
-- [Zustand — Reading/writing state outside components](https://zustand.docs.pmnd.rs/guides/reading-and-writing-state-outside-components)
-
 ### Event-driven cache updates
 
 When an external signal (SSE event, bus message) indicates server data
@@ -386,33 +294,6 @@ artifacts](./CONVENTIONS.md#generated-artifacts-and-when-to-use-each)
 for the full generated-artifact catalog and
 [`EVENT_BUS.md` — Event-driven cache refresh](./EVENT_BUS.md#event-driven-cache-refresh-via-fetchquery)
 for a concrete example.
-
-References:
-- [TanStack Query — `fetchQuery`](https://tanstack.com/query/latest/docs/reference/QueryClient#queryclientfetchquery)
-- [HeyAPI — TanStack Query plugin](https://heyapi.dev/openapi-ts/plugins/tanstack-query)
-- [React — Rules of Hooks](https://react.dev/reference/rules/rules-of-hooks)
-
-### When to use `useState`
-
-Not all state needs Zustand or React Query. Use plain `useState` when:
-
-- The state is **ephemeral and page-local** — dialog open/close, drawer
-  visibility, which tab is selected, inline form values.
-- There is a **single consumer** — only the component that owns the
-  state reads it. No sibling or distant component needs access.
-- The state **doesn't survive navigation** — losing it on unmount is
-  correct behavior, not a bug.
-
-If any of these stop being true — a second component needs to read the
-state, or it must persist across route changes — promote to a Zustand
-store.
-
-`useState` is the lightest primitive. Using Zustand or React Query when
-`useState` suffices adds ceremony without value.
-
-References:
-- [React — `useState`](https://react.dev/reference/react/useState)
-- [Zustand — When to use Zustand vs useState](https://zustand.docs.pmnd.rs/getting-started/introduction)
 
 ### Optimistic updates in mutations
 
@@ -457,57 +338,9 @@ optimistic update. Instead, capture only the specific field(s) you're
 about to change, and in `onError` use an updater function to patch
 only those fields back. This keeps the rest of the cache intact.
 
-```ts
-const mutation = usePatchItemMutation({
-  onMutate: async (vars) => {
-    await queryClient.cancelQueries({ queryKey: getItemQueryKey(vars.id) });
-    // Snapshot only the field we're changing
-    const previous = queryClient.getQueryData(getItemQueryKey(vars.id));
-    // Optimistic update via the generated typed setter
-    setItemQueryData(queryClient, vars.id, (old) =>
-      old ? { ...old, isActive: vars.isActive } : old,
-    );
-    return { previousIsActive: previous?.isActive };
-  },
-  onError: (_err, vars, ctx) => {
-    // Roll back only the changed field — concurrent updates to other
-    // fields stay intact
-    setItemQueryData(queryClient, vars.id, (old) =>
-      old ? { ...old, isActive: ctx?.previousIsActive } : old,
-    );
-  },
-  onSettled: (_data, _err, vars) =>
-    queryClient.invalidateQueries({ queryKey: getItemQueryKey(vars.id) }),
-});
-```
-
 When using "Via the Cache" and `onMutate` performs side effects beyond
 `setQueryData` (e.g. `setState` calls), snapshot and restore those in
 `onError` too — TanStack only manages cache rollback automatically.
-
-References:
-- [TanStack — Optimistic Updates](https://tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates)
-- [TkDodo — Concurrent Optimistic Updates](https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query)
-
-### Deriving state from mutations
-
-Prefer deriving display values from mutation state over maintaining
-parallel `useState`. If `useMutation` already tracks the value (error
-message, pending variables, success result), read it from the mutation
-instead of duplicating it in a `useState`.
-
-```ts
-// Avoid — duplicates mutation error state
-const [error, setError] = useState<string | null>(null);
-const mutation = useDoThingMutation({
-  onError: (err) => setError(err.message),
-});
-
-// Prefer — derive from mutation
-const mutation = useDoThingMutation();
-const errorMessage = mutation.error?.message ?? null;
-// Clear with mutation.reset() instead of setError(null)
-```
 
 ### Org-readiness gating for daemon queries
 
@@ -607,42 +440,6 @@ shape we want even inside a Zustand store — Zustand's
 [Flux-inspired practice guide](https://zustand.docs.pmnd.rs/guides/flux-inspired-practice)
 exists for Redux migration paths, not as the recommended idiom.
 
-```ts
-// Good — Zustand store with direct named actions
-const useSecretStore = createSelectors(
-  create<SecretState>((set) => ({
-    requestId: null,
-    prompt: null,
-    showSecret: (requestId: string, prompt: string) =>
-      set({ requestId, prompt }),
-    dismissSecret: () => set({ requestId: null, prompt: null }),
-  })),
-);
-
-// Avoid — useReducer in any form. Locks state to one component subtree,
-// prevents atomic selectors, no devtools, doesn't survive remount,
-// duplicates the React state primitive we already use Zustand for.
-const [state, dispatch] = useReducer(secretReducer, initialState);
-
-// Avoid — dispatcher pattern inside a Zustand store. Zustand supports
-// this for Redux migrants but it's not idiomatic; named actions are
-// independently testable, discoverable in IDE autocomplete, and don't
-// pay the action-type/switch tax.
-create((set) => ({
-  dispatch: (action: SecretAction) =>
-    set((state) => secretReducer(state, action)),
-}));
-```
-
-Why no `useReducer` and no in-store reducer pattern:
-
-- **Consistency** — the codebase standardizes on Zustand stores with direct named actions as the single client-state primitive.
-- **Cross-component subscribers** — Zustand atomic selectors handle this for free; `useReducer` requires Context wrapping + cross-tree re-renders.
-- **Devtools** — Zustand integrates with Redux DevTools; `useReducer` doesn't.
-- **Persistence across remounts** — module-level Zustand stores survive route remounts; `useReducer` state doesn't.
-- **No prop drilling** — `useReducer` state must be passed down or wrapped in Context. Zustand selectors are accessible everywhere.
-- **No dispatcher boilerplate** — direct named actions skip the action-type union, the switch statement, and the runtime cost of an indirection layer. Each action is a plain function that's testable in isolation.
-
 For state with complex transition rules (state machines), express the
 rules as guards inside the named action itself — e.g. `acceptSend`
 no-ops if `phase !== "thinking"`. The action stays a plain function;
@@ -675,10 +472,6 @@ via the atomic selector `useTheStore.use.field()`; non-React callers
 read via `useTheStore.getState().field`. No mirror, no `peek`, no
 two-state invariant.
 
-References:
-- [Zustand — Auto Generating Selectors](https://zustand.docs.pmnd.rs/guides/auto-generating-selectors)
-- [Zustand — TypeScript guide](https://zustand.docs.pmnd.rs/guides/typescript)
-
 ## Direct named actions, not reducers
 
 Zustand's recommended pattern is **direct named actions** — plain
@@ -686,53 +479,5 @@ functions on the store that call `set()`. Do not use dispatchers,
 action-type strings, or switch-case reducers. The `redux` middleware
 exists for Redux migration paths but is not the idiomatic Zustand
 approach.
-
-```ts
-// Good — Zustand-idiomatic direct actions
-interface TurnState {
-  phase: TurnPhase;
-  activeTurnId: string | null;
-  activeToolCallCount: number;
-}
-
-interface TurnActions {
-  startTurn: (turnId: string) => void;
-  startStreaming: () => void;
-  completeTurn: () => void;
-  incrementToolCalls: () => void;
-}
-
-type TurnStore = TurnState & TurnActions;
-
-export const useTurnStore = create<TurnStore>()((set, get) => ({
-  phase: "idle",
-  activeTurnId: null,
-  activeToolCallCount: 0,
-
-  startTurn: (turnId: string) =>
-    set({ phase: "thinking", activeTurnId: turnId }),
-
-  startStreaming: () =>
-    set({ phase: "streaming" }),
-
-  completeTurn: () =>
-    set({ phase: "idle", activeTurnId: null, activeToolCallCount: 0 }),
-
-  incrementToolCalls: () =>
-    set((s) => ({ activeToolCallCount: s.activeToolCallCount + 1 })),
-}));
-
-// Avoid — reducer/dispatch pattern (Redux holdover)
-dispatch: (action) => set((state) => turnReducer(state, action))
-```
-
-Each action is independently callable, testable, and discoverable via
-the store's TypeScript interface. Consumers call
-`useTurnStore.getState().startTurn(id)` or select individual actions
-via hooks — no action-type constants or switch statements needed.
-
-References:
-- [Zustand — Flux-inspired practice](https://zustand.docs.pmnd.rs/learn/guides/flux-inspired-practice) — "state can be updated without dispatched actions and reducers"
-- [Zustand — Updating state](https://zustand.docs.pmnd.rs/learn/guides/updating-state)
 
 ---

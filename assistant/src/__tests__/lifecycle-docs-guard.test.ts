@@ -8,8 +8,6 @@ import { describe, expect, it } from "bun:test";
  * into documentation. The canonical lifecycle commands are `vellum wake`,
  * `vellum ps`, and `vellum sleep`. Repo-local slash commands live in
  * `.claude/skills/`, not `.claude/commands/`.
- *
- * See AGENTS.md for the conventions these tests enforce.
  */
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
@@ -37,25 +35,6 @@ describe("lifecycle docs guard", () => {
 
       expect(violations, message).toEqual([]);
     }
-
-    // Verify the correct locations exist
-    const expectedLocations = [
-      ".claude/skills/update/SKILL.md",
-      ".claude/skills/release/SKILL.md",
-    ];
-
-    const missing = expectedLocations.filter(
-      (p) => !existsSync(join(REPO_ROOT, p)),
-    );
-
-    if (missing.length > 0) {
-      const message = [
-        "Expected repo-local skill files are missing:",
-        ...missing.map((f) => `  - ${f}`),
-      ].join("\n");
-
-      expect(missing, message).toEqual([]);
-    }
   });
 
   it("key docs reference vellum lifecycle commands", () => {
@@ -75,12 +54,6 @@ describe("lifecycle docs guard", () => {
         pattern: "vellum wake\\|vellum ps",
         description:
           "assistant/README.md should mention vellum wake or vellum ps",
-      },
-      {
-        file: "AGENTS.md",
-        pattern: "vellum ps\\|vellum sleep\\|vellum wake",
-        description:
-          "AGENTS.md should mention vellum ps, vellum sleep, or vellum wake in the /update command description",
       },
     ];
 

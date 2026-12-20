@@ -204,7 +204,7 @@ function parseArgs(): TunnelArgs {
   }
 
   // Joins all positionals so unquoted multi-word display names resolve as one
-  // identifier (cli/AGENTS.md "Assistant targeting convention").
+  // identifier.
   const assistantName =
     parseAssistantTargetArg(args, FLAGS_WITH_VALUES) ?? null;
 

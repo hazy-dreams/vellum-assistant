@@ -70,6 +70,7 @@ async function boot() {
   try {
     await restorePendingNativeLogin();
   } catch (error) {
+    // eslint-disable-next-line no-restricted-syntax -- always report startup failures
     Sentry.captureException(error, {
       tags: { context: "restore_pending_native_login" },
     });
@@ -122,6 +123,7 @@ async function boot() {
               // `RouteErrorBoundary` (used at every layer of the tree) owns
               // only the UI variant and intentionally does NOT capture again
               // to avoid duplicate events.
+              // eslint-disable-next-line no-restricted-syntax -- always report router errors
               Sentry.captureException(error, {
                 tags: {
                   context: "RouterProvider",

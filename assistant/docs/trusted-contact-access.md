@@ -79,36 +79,7 @@ Identity binding ensures the verification code can only be consumed by the inten
 - The inbound event is recorded in `channel_inbound_events` (assistant DB) via `recordInbound()`.
 - A notification signal is emitted via `emitNotificationSignal()`, persisted in `notification_events`.
 
-### Stage: `pending_guardian` (guardian notified, awaiting decision)
-
-| Store                                                                                                 | Table                                      | Record                                                                                                                                                                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| gateway `guardian-request-store.ts` (via the daemon's `channels/gateway-guardian-requests.ts` client) | `guardian_requests` (gateway DB)           | `status: 'pending'`, `kind: 'access_request'`, `toolName: 'ingress_access_request'`, `requesterExternalUserId`, `requesterChatId`, `guardianExternalUserId`/`guardianPrincipalId` (anchored resolution), `requestCode`, `expiresAt` (GUARDIAN_APPROVAL_TTL_MS from now). |
-| `guardian-delivery-recorder.ts` (single write sink, relays to the gateway)                            | `guardian_request_deliveries` (gateway DB) | Per-surface approval-card delivery records (vellum, Telegram, Slack).                                                                                                                                                                                                    |
-| notification pipeline (assistant DB)                                                                  | `notification_events`                      | Event with `sourceEventName: 'ingress.access_request'`, deduped via `dedupeKey`.                                                                                                                                                                                         |
-| notification pipeline (assistant DB)                                                                  | `notification_decisions`                   | Decision engine output: `shouldNotify`, `selectedChannels`, `confidence`, reasoning.                                                                                                                                                                                     |
-| notification pipeline (assistant DB)                                                                  | `notification_deliveries`                  | Per-channel delivery records, linked via `notificationDecisionId`.                                                                                                                                                                                                       |
-
-### Stage: `verification_pending` (guardian approved, code issued)
-
-| Store                                                  | Table                           | Record                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| gateway `guardian-request-service.ts` (gateway DB)     | `guardian_requests`             | Updated to `status: 'approved'`, `decidedByExternalUserId` set — in the same `guardian_requests_decide` transaction as the session mint below.                                                                                                                                                                                |
-| `session-service.ts` / `session-store.ts` (gateway DB) | `channel_verification_sessions` | New record: `status: 'awaiting_response'`, `identityBindingStatus: 'bound'`, `expectedExternalUserId`/`expectedChatId`/`expectedPhoneE164` set to the requester's identity, `challengeHash` = SHA-256 of the 6-digit code, `expiresAt` = 10 minutes from creation, `codeDigits: 6`, `verificationPurpose: 'trusted_contact'`. |
-
-### Stage: `active` (code verified, trusted contact created)
-
-| Store                                | Table                           | Record                                                                                                                                                                                       |
-| ------------------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contact-helpers.ts` (gateway DB)    | `contacts` / `contact_channels` | Upserted via `upsertVerifiedContactChannel()`: `status: 'active'`, `policy: 'allow'`, `verifiedAt`/`verifiedVia` stamped. Identity mirrored to the assistant DB (info-only, no ACL columns). |
-| `session-store.ts` (gateway DB)      | `channel_verification_sessions` | Updated to `status: 'consumed'`, `consumedByExternalUserId`, `consumedByChatId` set (status-guarded atomic consume).                                                                         |
-| `rate-limit-helpers.ts` (gateway DB) | `channel_guardian_rate_limits`  | Reset via `resetRateLimit()` on successful verification.                                                                                                                                     |
-
 ### Stage: `denied` (guardian rejected)
-
-| Store                                              | Table               | Record                                                        |
-| -------------------------------------------------- | ------------------- | ------------------------------------------------------------- |
-| gateway `guardian-request-service.ts` (gateway DB) | `guardian_requests` | Updated to `status: 'denied'`, `decidedByExternalUserId` set. |
 
 No trusted-contact activation happens. The `leave_unverified` outcome persists the sender as an `unverified` contact **and sends no requester notification** (silent park); `block` instead revokes the channel and **does** notify the requester ("Your access request was declined.").
 
@@ -117,24 +88,11 @@ The two outcomes differ on re-contact. Suppression of re-prompting keys off the 
 - `leave_unverified` → `unverified` contact: a neutral park, **not** kept out. If the contact later does something that needs trust — e.g. DMs on a `trusted_contacts` channel — the deny-path flow **re-fires** (self-verify challenge + a fresh guardian card), so the guardian decides afresh. The guardian's way to stop the prompts is to `block`.
 - `block` → `revoked` contact: a durable keep-out. Re-contact is suppressed (no challenge, no guardian notification) on every floor.
 
-The resolved approval card mirrors this distinction on every surface (in-app, Slack): a `leave_unverified` park reads as a neutral **"Left unverified"**, while `block` reads as **"Denied"**. Both share the `denied` request status, so the card presentation is keyed off the decided action, not the status (see `PARK_ACTION_SET` / `isParkAction` in `runtime/channel-approval-types.ts`).
-
 Separately, the admitted-mode introduction **nudge** (for a contact who cleared the floor unclassified) is quieted once the guardian has decided the contact, so a classified contact is not re-nudged across conversations. That is distinct from the deny-path re-fire above.
-
-### Stage: `expired`
-
-| Store                                            | Table                           | Record                                                                                                                                           |
-| ------------------------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| gateway `guardian-request-store.ts` (gateway DB) | `guardian_requests`             | Updated to `status: 'expired'` via the per-request `guardian_requests_expire` CAS, after the daemon's 60s sweep has run that row's side effects. |
-| `session-store.ts` (gateway DB)                  | `channel_verification_sessions` | Expires naturally: `expiresAt < Date.now()` makes it invisible to `findPendingSessionByHash()`.                                                  |
 
 ### Invites (alternative path)
 
 Invites are gateway-native: the gateway's `ingress_invites` table is the sole invite store, and its redemption engine (`gateway/src/verification/invite-redemption.ts`) validates the SHA-256 hashed token, atomically claims the row, and activates the channel in the gateway ACL. The daemon only mirrors the contact/channel identity locally via the `invite_redeemed` event. This path is distinct from the trusted contact flow but serves the same end state: an active member channel.
-
-| Table                          | Purpose in trusted contact flow                                                                                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ingress_invites` (gateway DB) | Not used in the guardian-mediated flow. Available as an alternative for direct invite links (e.g., guardian shares a URL instead of going through the approval + verification flow). |
 
 ### Voice In-Call Guardian Approval (friend-initiated)
 
@@ -151,77 +109,6 @@ Voice calls have a dedicated in-call guardian approval flow that differs from th
 7. On denial or timeout: the caller hears a denial message and the call ends.
 
 **Key difference from text-channel flow:** Voice approvals skip the verification session step because the caller's phone identity is already known from the active call. Text-channel approvals still mint a 6-digit verification code for out-of-band identity confirmation.
-
-| Store                                              | Table                           | Record                                                                                                                       |
-| -------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| gateway `guardian-request-service.ts` (gateway DB) | `guardian_requests`             | `kind: 'access_request'`, `status: 'pending'` -> `'approved'` or `'denied'`                                                  |
-| decide `activate_member` outcome → gateway ACL     | `contacts` / `contact_channels` | On approval: activation with `status: 'active'`, `policy: 'allow'` in the decide transaction; local info mirror post-commit. |
-
-## Sequence Diagram
-
-```mermaid
-sequenceDiagram
-    participant U as Unknown User
-    participant GW as Gateway
-    participant A as Assistant (Daemon)
-    participant G as Guardian
-    participant N as Notification Pipeline
-
-    U->>GW: Send message on Telegram
-    GW->>A: Forward with stamped trust verdict (unknown)
-    A-->>U: "You haven't been approved. I'll let the guardian know."
-
-    A->>N: emitNotificationSignal('ingress.access_request')
-    N->>N: evaluateSignal() → shouldNotify: true
-    N->>G: Deliver notification (Telegram/vellum)
-
-    Note over G: Guardian sees access request<br/>with requester identity
-
-    alt Guardian approves
-        G->>A: Approve (inline button / app / plain text)
-        A->>A: applyGuardianDecision → mint_outbound_session outcome
-        A->>GW: guardian_requests_decide (IPC)
-        GW->>GW: One transaction: status CAS + mint 6-digit code,<br/>persist SHA-256 hash (bound to requester identity)
-        GW-->>A: Decide response with raw secret for delivery
-        A-->>G: "Approved. Verification code: 847293.<br/>Give this to the requester."
-
-        Note over G,U: Out-of-band code transfer<br/>(Slack: code is DM'd to requester directly)
-
-        U->>GW: Send "847293" on same channel
-        GW->>GW: Intercept bare code (text-verification)
-        GW->>GW: Rate limit → hash match → identity check<br/>→ atomic consume
-        GW->>GW: Upsert gateway ACL: status active, policy allow
-        GW->>A: Mirror contact identity (IPC)
-        GW-->>U: "Verification successful! You now have access."
-
-        U->>GW: Subsequent messages
-        GW->>A: Forward with allow verdict
-        A->>A: Process message normally
-
-    else Guardian leaves unverified
-        G->>A: Leave unverified (inline button / app / plain text)
-        A->>A: Resolver seeds unverified contact (neutral park —<br/>a trust-requiring re-contact re-fires the flow)
-        A-->>U: (No notification — user only learns<br/>if they message again)
-
-    else Guardian blocks
-        G->>A: Block
-        A->>A: Resolver revokes the channel (durable keep-out —<br/>re-contact suppressed)
-        A-->>U: "Your access request was declined."
-
-    else Guardian never responds
-        Note over A: runGuardianExpirySweep()<br/>runs every 60 seconds
-        A->>GW: guardian_requests_list_expired_pending (IPC)
-        A->>A: Withdraw approval cards on all surfaces
-        A-->>U: "Your access request has expired."
-        A->>GW: guardian_requests_expire (IPC)
-        GW->>GW: status: 'expired' (CAS, the fan-out's receipt)
-
-    else Code expires (requester never enters it)
-        Note over GW: Verification session TTL: 10 min
-        GW->>GW: Session expiresAt < now
-        Note over GW: Next attempt returns<br/>"code invalid or expired"
-    end
-```
 
 ## Failure and Stale Paths
 

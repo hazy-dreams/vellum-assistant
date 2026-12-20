@@ -72,6 +72,7 @@ import {
   captureUpgradeBaseline,
   findUpgradeRegressions,
 } from "../lib/upgrade-checks.js";
+// eslint-disable-next-line no-restricted-imports -- predates the rule
 import { runDrainPhase } from "./sleep.js";
 import {
   currentSourceTree,

@@ -66,16 +66,6 @@ All client-facing metadata is part of the daemon's provider catalog entry (`src/
 
 Native clients fetch this metadata at launch via `GET /v1/stt/providers`. No separate client-side file updates are needed.
 
-**Naming/mapping examples:**
-
-| Provider ID      | `credentialProvider` | Key ownership |
-| ---------------- | -------------------- | ------------- |
-| `openai-whisper` | `openai`             | shared        |
-| `deepgram`       | `deepgram`           | exclusive     |
-| `deepgram-flux`  | `deepgram`           | shared        |
-| `google-gemini`  | `gemini`             | shared        |
-| `xai`            | `xai`                | exclusive     |
-
 When the provider ID differs from the credential provider name (e.g. `google-gemini` maps to `gemini`), the key is **shared** with other services that use the same credential. Two STT providers may also name the same credential: `deepgram-flux` is a model on the same Deepgram account as `deepgram`, so it reads that key rather than introducing one of its own. Reuse an existing `credentialProvider` whenever the new provider authenticates against an account the catalog already covers, and keep the `credentialsGuide` text identical across them (`DEEPGRAM_CREDENTIALS_GUIDE` is shared by both entries for that reason).
 
 ### Client settings key behavior
@@ -86,7 +76,7 @@ Clients derive shared-vs-exclusive key behavior from the catalog automatically: 
 
 The `services.stt` block is the single source of truth for all STT routing, including telephony. There is no separate telephony STT config path.
 
-Routing has two levels. `services.stt.provider`, plus that provider's `services.stt.providers.<id>.model` family, is the global selection every consumer falls back to. `services.stt.roles.<role>` overrides it for one consumer, naming a `{provider, model?}` pair. The roles are `liveVoice`, `telephony`, `dictation`, `watch` and `batch`; `src/stt/roles.ts` maps each to the boundaries its call sites resolve on, and `ARCHITECTURE.md` lists the consumers per role. A new provider needs no per-role registration: a role may name any provider in the catalog whose row covers the boundaries that role requires.
+Routing has two levels. `services.stt.provider`, plus that provider's `services.stt.providers.<id>.model` family, is the global selection every consumer falls back to. `services.stt.roles.<role>` overrides it for one consumer, naming a `{provider, model?}` pair. The roles are `liveVoice`, `telephony`, `dictation`, `watch` and `batch`; `src/stt/roles.ts` maps each to the boundaries its call sites resolve on. A new provider needs no per-role registration: a role may name any provider in the catalog whose row covers the boundaries that role requires.
 
 Before submitting the PR, verify that:
 

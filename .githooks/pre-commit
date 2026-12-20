@@ -1083,6 +1083,54 @@ else
     echo -e "${YELLOW}⚠️  bun not found — skipping generic-examples check${NC}"
 fi
 
+# --- Skills and feature-flag copies ---
+if [ -x "$GE_BUN" ]; then
+    if tr '\0' '\n' < "$STAGED_ALL_FILE" | grep -q '^skills/'; then
+        echo "🔍 Checking skills..."
+        "$GE_BUN" scripts/skills/lint-skill-spec.mjs || exit 1
+        "$GE_BUN" scripts/skills/lint-skill-imports.mjs || exit 1
+    fi
+    if tr '\0' '\n' < "$STAGED_ALL_FILE" | grep -qE '(^meta/feature-flags/|feature-flag-registry\.json$)'; then
+        echo "🔍 Checking feature-flag copies..."
+        "$GE_BUN" run meta/sync-bundled-copies.ts --check || exit 1
+    fi
+fi
+
+# --- Repo rule checks ---
+# No workflow runs on this fork, so the quick guard tests run here.
+run_guards() {
+    local DIR="$1" OUTPUT
+    shift
+    if [ ! -d "$DIR/node_modules" ]; then
+        echo -e "${YELLOW}⚠️  ${DIR}/node_modules is missing, skipping its rule checks${NC}"
+        return 0
+    fi
+    if ! OUTPUT=$(cd "$DIR" && env -u CES_BOOTSTRAP_SOCKET_DIR QDRANT_HTTP_PORT=1 "$GE_BUN" test "$@" 2>&1); then
+        printf '%s\n' "$OUTPUT"
+        echo -e "${RED}Rule checks failed in ${DIR}/${NC}"
+        return 1
+    fi
+}
+
+if [ -x "$GE_BUN" ]; then
+    echo "🔍 Checking repo rules..."
+    run_guards assistant \
+        src/__tests__/source-boundary-guard.test.ts \
+        src/__tests__/frozen-memory-names.test.ts \
+        src/__tests__/shipped-migrations-guard.test.ts \
+        src/__tests__/dependency-pins-guard.test.ts \
+        src/__tests__/doc-links-guard.test.ts \
+        src/__tests__/feature-flag-registry-guard.test.ts || exit 1
+    run_guards gateway src/__tests__/cross-package-parity.test.ts || exit 1
+    if tr '\0' '\n' < "$STAGED_ALL_FILE" | grep -q '^cli/'; then
+        run_guards cli src/lib/__tests__/docker.test.ts || exit 1
+    fi
+    if tr '\0' '\n' < "$STAGED_ALL_FILE" | grep -qE '^(meta/feature-flags|clients/web)/'; then
+        run_guards clients/web src/lib/feature-flags/feature-flag-catalog.test.ts || exit 1
+    fi
+    echo "✅ Repo rules OK"
+fi
+
 # --- Prettier & Lint checks for assistant, cli, gateway, and web ---
 # When files in these directories are staged, run prettier --check and eslint
 # on the staged files to catch formatting and lint issues before commit.
@@ -1318,7 +1366,7 @@ fi
 
 # --- New tool registration check ---
 # Block creation of new tools registered on the assistant. New tools must be
-# approved by Team Jarvis. Use --no-verify to bypass if you have approval.
+# approved by the owner. Use --no-verify to bypass if you have approval.
 #
 # Detects:
 # 1. New .ts files in assistant/src/tools/ containing `implements Tool` or `registerTool`
@@ -1387,7 +1435,7 @@ if [ $TOOL_VIOLATIONS -gt 0 ]; then
     echo -e "${RED}COMMIT REJECTED: New tool registration detected!${NC}"
     echo -e "${RED}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo ""
-    echo "Adding new tools to the assistant requires approval from Team Jarvis."
+    echo "Adding new tools to the assistant requires the owner's approval."
     echo "The tool registration system is being phased out in favor of skills."
     echo ""
     echo "Detected tool registration in:"
@@ -1399,9 +1447,7 @@ if [ $TOOL_VIOLATIONS -gt 0 ]; then
     echo "  1. Creating a skill in assistant/src/config/bundled-skills/"
     echo "  2. Teaching the assistant to use existing CLI tools via skills"
     echo ""
-    echo "See assistant/src/tools/AGENTS.md for more information."
-    echo ""
-    echo "If you have approval from Team Jarvis, bypass with:"
+    echo "If you have approval, bypass with:"
     echo "  git commit --no-verify"
     echo ""
     exit 1

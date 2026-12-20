@@ -5,8 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 
 /**
- * Guard tests for the skill-isolation boundary. See AGENTS.md "Skill
- * Isolation". Both directions are enforced: zero relative imports across
+ * Guard tests for the skill-isolation boundary. Both directions are enforced: zero relative imports across
  * `assistant/` ↔ `skills/`. Skills must not reach into `assistant/`
  * internals via relative paths, and the assistant must not reach into
  * `skills/`.
@@ -69,7 +68,7 @@ describe("skill-isolation boundary", () => {
     if (violations.length > 0) {
       const message = [
         "Found skills/ files that import assistant/ via relative path.",
-        'Skills must wire into the daemon through a SkillHost — see AGENTS.md "Skill Isolation".',
+        "Skills must wire into the daemon through a SkillHost.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),
@@ -92,7 +91,7 @@ describe("skill-isolation boundary", () => {
     if (violations.length > 0) {
       const message = [
         "Found assistant/src/ files that import skills/ via relative path.",
-        'Assistants must not reach into skills/ — see AGENTS.md "Skill Isolation".',
+        "Assistants must not reach into skills/.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),

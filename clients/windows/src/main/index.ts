@@ -55,8 +55,8 @@ import { installWebContentsSecurity } from "./windows.client";
  * the clients/web renderer (Vite dev server in dev, `app://` static serving
  * of `resources/cli-runtime/web-dist` in packaged builds). Every desktop
  * capability is a module under `./features/`, composed through the capability
- * registry once the app is ready; `docs/parity-matrix.md` maps them to their
- * macOS counterparts.
+ * registry once the app is ready; `docs/parity-matrix.md` lists where they
+ * differ from macOS.
  */
 
 // Dev-only: override the package `name` (`@vellumai/windows`) so

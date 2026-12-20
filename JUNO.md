@@ -40,7 +40,7 @@ bun assistant/scripts/generate-bundled-plugin-packages.ts
 (cd clients/web && VITE_PLATFORM_MODE=false SENTRY_UPLOAD_SOURCE_MAPS=false bun run build)
 ```
 
-Run tests for the files you changed from their own package directory. Don't run an unscoped `bun test` from the repository root: package preloads isolate state, and unrelated files can leak module mocks into each other. Some generated inputs are ignored by Git and must be regenerated on a fresh checkout.
+Run tests for the files you changed from their own package directory; unrelated files can leak module mocks into each other. Some generated inputs are ignored by Git and must be regenerated on a fresh checkout.
 
 ## Building the macOS app
 
@@ -52,7 +52,7 @@ export VELLUM_ENVIRONMENT=production
 (cd clients/macos && bun run pack)
 ```
 
-A plain pack is signed ad hoc with plain entitlements and never checks for updates. For a self-updating release, `scripts/release-artifacts.ts` re-signs the packed app with one stable identity, keeping each part's entitlements; FORKING.md walks through it. Signing isn't notarization, and it doesn't guarantee that Keychain, safeStorage, Input Monitoring or other macOS permissions carry over between builds. Inspect the built app for anything private before publishing it.
+A plain pack is signed ad hoc with plain entitlements and never checks for updates. For a self-updating release, `clients/macos/scripts/release-artifacts.ts` re-signs the packed app with one stable identity, keeping each part's entitlements; FORKING.md walks through it. Signing isn't notarization, and it doesn't guarantee that Keychain, safeStorage, Input Monitoring or other macOS permissions carry over between builds. Inspect the built app for anything private before publishing it.
 
 Never run a build inside the live runtime, replace an installed app by hand, or edit registry pointers as part of a build. Installing on the assistant's own machine is a separate, approved step with its own backup and idle check.
 

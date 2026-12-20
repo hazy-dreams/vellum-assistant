@@ -531,25 +531,6 @@ the dismissals above, on both presentations.
       not at the top of the page. happy-dom reports the body for this either
       way, so no automated test covers it.
 
-### Deliberate departures from the handoff
-
-Each needs a yes or a correction.
-
-- [ ] The seen flag is per device rather than per account, stored beside the
-      other voice preferences. A second device shows the sheet again.
-- [ ] There is no consent sheet before Live. The explainer is the education and
-      the press is the consent, which is what the shutter's hold already
-      assumes.
-- [ ] The privacy line says what this product does: everything the assistant
-      sees stays in the assistant's own private workspace, and Live ends when
-      the camera closes. The handoff's "Photos and video aren't saved" is not
-      true here, since photos and kept frames are persisted messages.
-- [ ] The faces are the app's, the serif brand face and the type scale, rather
-      than the handoff's Playfair Display and Manrope.
-- [ ] The two illustrations are drawn once in the phone's numbers and scaled to
-      whichever box they land in, so the desktop pair is the phone pair
-      enlarged.
-
 ## Grouped frame transcript
 
 Run on desktop web, macOS, mobile Safari, and the installed iPhone app in Live.
@@ -590,102 +571,11 @@ Use a development build with `vision-mode` enabled.
       separate persisted row. Ordinary messages, retention, and turn timing retain
       their behavior.
 
-Synthetic Storybook observations (2026-09-14): the 120-frame story rendered 120
-DOM tiles at desktop and 390px viewport widths. At the narrow width, the grid's
-379px client width equaled its scroll width, with no horizontal overflow. The
-final tile opened slide 120 of 120 at both sizes and interactions responded
-promptly. Mixed pending and hydrated tiles each measured 78px high and showed
-distinct saved times including seconds. These observations used synthetic story
-data. Physical iPhone behavior, a live camera session, and actual model-context
-inspection remain unverified.
-
 ## Design review
 
-Deliberate departures from the handoff. Each needs a yes or a correction before
-the redesign is called shipped.
-
-- [ ] Pill vertical offset. The design puts the pill 82pt from the top. The
-      build aligns it to the corner chrome's own offset, so it shares a line
-      with the minimize control instead of floating on a rhythm of its own.
-      Confirm the shared line, or take the 82.
-- [ ] Control row bottom anchor. The design puts the row 48pt from the bottom.
-      The build keeps the room's existing anchor, shared with the camera-closed
-      room, so the row holds still as the viewfinder opens. Confirm the shared
-      anchor, or accept the row jumping on open.
-- [ ] Speaker mute colour. The design draws the assistant mute red at all times.
-      The build reds it only while it is engaged, matching the mic beside it and
-      keeping red for a control that is doing something to the call. Confirm.
-- [ ] Morph readability. The core animates the `scale` property rather than
-      `transform`, because the utilities that size it set `transform`
-      themselves. Watch it both ways in Storybook (Chat/Voice/CameraShutter,
-      flip the `mode` control) and confirm the overshoot reads as a record
-      button starting rather than a circle being resized.
-- [ ] Desktop fidelity. The chrome is shared, so the capture accent and the pill
-      apply to the desktop camera view too, minus the OS chrome and the sheet
-      grabber. Confirm that is wanted on desktop.
-- [ ] Minimize in camera mode. The design gives the camera view only the grabber
-      and end session as exits. The build keeps the top-right minimize control,
-      which is the only discoverable exit on desktop. Confirm.
-- [ ] Pill centring against one control per corner. The build takes one
-      reserve off both edges of the band, the deepest of the corner offset and
-      the two safe-area insets plus a 52px control and its gap, so the pill's
-      centre is the screen's centre and a long name still has a ceiling to
-      truncate inside at 320pt. On a device with uneven side insets that leaves
-      the shallow side more clearance than it needs. Confirm the screen-centred
-      pill, or ask for one centred between the controls instead.
-- [ ] View options as a panel on touch. The chat column's other panels open as a
-      bottom sheet on a phone. This one stays anchored on every form factor: the
-      room is itself a sheet whose flush camera state inerts the overlay host it
-      shares, so a nested sheet arrives inert. Confirm the anchored panel on a
-      phone, or ask for the sheet and the room's inerting reworked with it.
-- [ ] Capture feedback reaches the deep-link overlay too. The shutter is shared,
-      so dimming the core while a frame uploads restyles the overlay's shutter
-      as well as the room's, and it is an opacity dip rather than the core
-      shrinking. Take a photo from the overlay and confirm the dip reads as
-      "working" there, or ask for a treatment that is the room's alone.
-- [ ] Flash glyph and blur. The bolt is bespoke (lucide has no slashed one and
-      none that carries a badge) and snapped to lucide in three ways: the
-      24-unit viewBox, the 2-unit stroke, and the 20px it renders at. Its
-      resting state also carries `backdrop-blur-sm`, which the handoff draws as
-      a flat fill. Confirm the glyph sits as a sibling of the icons beside it,
-      and that the blur is wanted over a busy frame.
-- [ ] Auto badge offset. The handoff pins the "A" at right 6 / bottom 5, which
-      reads as detached from the 20px bolt (design feedback, 2026-08-28). It
-      sits 10 right of and 12 below the circle's centre, tucked against the
-      bolt's lower tip so the pair reads as one glyph. Confirm with design or
-      take the spec offsets back.
-- [ ] Flash circle and flank offsets. The design draws the flash at 46pt, 44pt
-      in from the left, against a 52pt flip 30pt in from the right. The build
-      draws both flanks at the room's 52pt and hangs both off their own edge at
-      the room's corner gap, so the pair is a mirror image around the shutter,
-      the flanks share the column the corner controls sit on, and every round
-      control on the screen is one size. Confirm the mirrored pair on that
-      column, or take the design's flash.
 - [ ] Localized session words on the surfaces outside the room. The composer's
       voice bar, the title-bar session pill, the iOS Dynamic Island and the
       macOS companion panel all read the session's state through the catalog,
       so they follow the app language the way the room does. Sweep them in
       Spanish and Russian alongside the room, the island backgrounded so a
       server-composed push is what lands.
-
-## Known adjacent issues
-
-Found by the polish audit and deliberately left alone, because none of them is
-camera mode's to fix.
-
-- The Russian catalog lags English by roughly 630 keys across `chat.json`,
-  including whole namespaces. The camera surface's own copy is complete in all
-  three locales, failure messages included (`cameraError.*`, `cameraDeepLink.*`,
-  `cameraStatusPill.*`, `liveVoiceStatus.*`, `voiceRoom.*`); the rest is a
-  catalog gap with no camera in it.
-- The shutter uses the native `disabled` attribute while a photo uploads, so a
-  keyboard press drops focus to the document body until the round trip finishes.
-  The attribute is part of the shared shutter's contract and the deep-link
-  overlay relies on it too.
-- The ambient transcript's two `aria-live` regions render over the viewfinder
-  when the captions preference is on. They carry speech rather than session
-  state, so they do not contradict the pill, but nothing stands them down while
-  the camera is up.
-- Every control in the room wraps a `Tooltip` whose content repeats the
-  accessible name, so assistive tech reads the name and then the same words as a
-  description. Room-wide, and older than camera mode.

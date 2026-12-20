@@ -21,12 +21,3 @@ Each sweep scans bounded pages of 100 candidates with an activity/id keyset. For
 Gateway-owned guardian requests live outside the assistant database. The page read is a snapshot, not a distributed transaction: a remote request created after that read cannot be atomically excluded by SQLite. Local interaction, processing and queue checks close the ordinary same-process window. The worker fails closed on an unavailable gateway or uncertain runtime state; the cross-service snapshot boundary remains explicit.
 
 Successful updates publish the existing conversation-list and per-conversation metadata invalidations once per changed page, including updates committed before a later failure. There is no new transport event or persistent worker cursor. A restart safely scans eligible rows again, and already Done rows are excluded.
-
-## Code and validation
-
-- `src/conversations/auto-archive.ts`: scheduling, startup barrier, guardian snapshot and invalidation batching.
-- `src/conversations/auto-archive-activity.ts`: synchronous runtime blockers.
-- `src/persistence/conversation-auto-archive.ts`: shared SQL eligibility, paging and conditional writes.
-- `src/persistence/conversation-crud.ts`: explicit reopen marker and existing activity resurfacing.
-
-Focused tests cover eligibility and cursor races, reopen grace, paging, pending input, retries, lifecycle cancellation, coalescing and client invalidation. Migration tests verify existing data and idempotence.

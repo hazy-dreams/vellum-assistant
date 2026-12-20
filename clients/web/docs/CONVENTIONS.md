@@ -17,45 +17,11 @@ The web app is a **Vite + React Router v7 SPA** using
 [`clients/web/README.md`](../README.md) for the full stack description and
 local development commands.
 
-### Why Data mode, not Framework mode
-
-React Router v7 offers three usage modes — Declarative, Data, and
-Framework — each adding features
-[at the cost of architectural control](https://reactrouter.com/start/modes).
-We chose **Data mode** deliberately:
-
-| Concern | Why Data mode wins |
-|---------|-------------------|
-| **Open-source distribution** | Standard Vite SPA build (`bun run build` → static `dist/` → serve anywhere). No server runtime, no deployment adapter, no `@react-router/dev` plugin required for consumers. |
-| **No framework tax** | The whole reason for leaving Next.js was to stop paying framework overhead we don't use. Framework mode is another framework layer — Data mode is just a library. |
-| **No SSR needed** | Framework mode's primary differentiator is SSR/SSG. This app requires auth (no SEO benefit), runs behind Caddy, and has a Django API backend. |
-| **Build pipeline control** | Framework mode replaces `@vitejs/plugin-react` with its own Vite plugin. Data mode keeps a standard Vite setup — full control over Tailwind v4 integration, design library resolution, path aliases, etc. |
-| **Monorepo flexibility** | Framework mode imposes file structure opinions (`app/`, `routes.ts`, `root.tsx`, `entry.client.tsx`). Data mode lets us keep our own directory layout. |
-| **Incremental migration** | Add routes to `createBrowserRouter` one at a time — no Route Module API restructuring required. |
-
-**What we "lose":** type-safe `href` (compile-time link validation). Everything
-else — loaders, actions, code splitting (via `lazy` route property), nested
-routes — works in Data mode.
-
-References:
-- [React Router — Picking a Mode](https://reactrouter.com/start/modes)
-- [React Router — Custom Framework (Data Mode)](https://reactrouter.com/start/data/custom)
-- [React Router — Framework Adoption from RouterProvider](https://github.com/remix-run/react-router/blob/main/docs/upgrading/router-provider.md) — shows what migrating TO Framework mode entails
-
 ### Route-driven component boundaries
 
 Each route should only mount the hooks and state it actually needs.
 Avoid "god components" that render on every route with conditional logic
 to hide irrelevant sections.
-
-```
-routes.tsx
-  <RootLayout />     ← shared shell (nav, layout, providers)
-    <Outlet />
-      <ChatPage />           ← lifecycle guards → mounts ActiveChatView
-      <LibraryPage />        ← library listing
-      <SettingsTabPage />    ← mounts settings-specific state
-```
 
 Push hooks down to the route component that needs them. Lift shared
 state to the nearest common ancestor — typically a layout route or a
@@ -98,36 +64,11 @@ Every child route under `ChatLayout` should register its title this
 way. Without it the header center is empty, which is especially
 noticeable on mobile where the sidebar is hidden.
 
-References:
-- [React — Thinking in React](https://react.dev/learn/thinking-in-react)
-- [React Router — Layout Routes](https://reactrouter.com/start/framework/routing#layout-routes)
-
 ### Route-level code splitting
 
 Routes use `Component` (not `element`) and the object-based `lazy`
 property for code splitting. Vite creates a separate chunk per dynamic
 `import()`, so each lazy route loads only when navigated to.
-
-**Eager routes** (critical path — always in the initial bundle):
-`RootLayout`, `ChatLayout`, `ChatPage`, `ConversationRedirect`,
-`ActiveAssistantGate`, `NotFound`.
-
-**Lazy routes** (everything else): settings, logs, account/auth,
-onboarding, intelligence pages, library, inspector, home, connect,
-documents. `DocumentViewerPage` is reached only from `LibraryPage`
-(itself lazy), so its lazy chunk loads in parallel with code the user
-has already paid the lazy cost on. Its big sub-tree
-(`TiptapDocumentEditor`) is further `React.lazy`-split inside
-`DocumentViewerContainer` so it doesn't reach the main bundle through
-chat either.
-
-```ts
-// Lazy route — object syntax (preferred)
-{ path: "settings", lazy: { Component: () => import("./settings-layout").then((m) => m.SettingsLayout) } }
-
-// Eager route — direct Component reference
-{ path: "conversations/:conversationId", Component: ChatPage }
-```
 
 When adding a new route, default to `lazy` unless it's on the primary
 landing path. Use `Component`, not `element` — they are mutually
@@ -159,11 +100,6 @@ point for router errors — it tags each event with
 `boundary: "route-render"` for everything else, so the two are
 sliceable in Sentry. Component-level `LazyBoundary` tags its captures
 analogously (`"lazy-component"` / `"component-render"`).
-
-References:
-- [React Router — Route Object (`Component`)](https://reactrouter.com/start/data/route-object#component)
-- [React Router — Lazy Loading (Data Mode)](https://reactrouter.com/start/data/custom#3-lazy-loading)
-- [React Router — `lazy` property](https://reactrouter.com/start/data/route-object#lazy)
 
 ### Don't throw from render or user data
 
@@ -241,18 +177,12 @@ ticket if the count spiked — e.g., SSE terminal-event loss
 (`sse_poll_reconciled_rescue`), where every occurrence means a user saw a
 stuck turn.
 
-References:
-- [Sentry — Breadcrumbs](https://docs.sentry.io/platforms/javascript/enriching-events/breadcrumbs/)
-- [Sentry — `captureMessage`](https://docs.sentry.io/platforms/javascript/usage/#capturing-messages)
-
 **No bare `catch` blocks that discard errors.** Every `catch` must
 either report the error (toast + `captureError`) or re-throw it. A
 `catch { return; }` that silently swallows failures is a bug — the user
 gets no feedback and Sentry gets no telemetry. When a multi-step async
 function has per-step error handling, the outer catch may be silent only
 if every inner step already reports its own errors before re-throwing.
-
-Reference: [TanStack Query — Handling Mutation Errors](https://tanstack.com/query/latest/docs/framework/react/guides/mutations#mutation-side-effects)
 
 ---
 
@@ -264,87 +194,10 @@ Group code by what it does (chat, messages, onboarding,
 interactions), not by what it is (hooks, utils, components). The
 top-level folder for domain modules is called **`domains/`**.
 
-```
-src/
-  assistant/                       # core domain — the assistant itself
-    api.ts                         #   identity, state, version, settings
-    lifecycle.ts                   #   hatch / retire / restart
-    types.ts                       #   shared assistant types
-  stores/                          # app-level Zustand stores (cross-domain)
-    viewer-store.ts
-    sse-connected-store.ts
-    conversation-store.ts
-  domains/                         # feature modules
-    messages/                      # message lifecycle
-      message-store.ts
-      use-send-message.ts
-      message-handlers.ts
-      message-handlers.test.ts
-      types.ts
-      components/
-        chat-body.tsx
-    chat/                          # chat feature module
-      turn-store.ts                #   turn-level state machine
-      turn-coordinator.ts          #   atomic turn-store + conversation-store transitions
-      turn-selectors.ts            #   render-decision selectors from TurnState
-  hooks/                           # cross-domain shared hooks
-    conversation-queries.ts        #   TanStack Query hooks for conversations/groups
-    use-conversation-sync.ts       #   SSE-driven metadata sync
-    use-is-mobile.ts
-    use-visible-viewport.ts
-  utils/                           # cross-domain shared utilities
-    conversation-cache.ts          #   low-level read/write over conversation caches
-    conversation-cache-mutations.ts #  domain-level cache mutation helpers
-    conversation-list-keys.ts      #   generated conversationsGet keys + filter for every list cache
-    conversation-list-options.ts   #   the one queryOptions factory behind every list cache
-    conversation-list-fetchers.ts  #   pure async fetch functions for conversation lists
-    conversation-transforms.ts     #   daemon → client field mapping
-    format-date.ts
-    semver.ts
-  types/                           # cross-domain shared types (no owning module)
-    window.d.ts
-    event-types.ts
-    conversation-types.ts
-  lib/                             # third-party integrations & infrastructure
-    sentry/                        #   Sentry error reporting (init, consent control)
-    auth/                          #   allauth client, CSRF, auth middleware
-    feature-flags/                 #   feature flag provider
-    sync/                          #   server state sync (query-tag keys, sync types)
-    streaming/                     #   SSE transport, event parsing, debug tracking
-    api-interceptors.ts            #   HeyAPI client interceptors (auth, routing)
-    telemetry/                     #   client identity for daemon registration
-  runtime/                         # framework adapters, platform bridges
-    native-auth.ts
-    native-deep-link.ts
-    event-sources/                 #   event-bus signal sources
-  components/                      # cross-domain shared UI
-```
-
-#### Why `domains/` not `features/`
-
-This app uses `domains/` over the more common `features/` because
-"features" implies product-level concepts (like "chat" or
-"settings") that contain multiple domains. `messages` and
-`streaming` are business domains with distinct data models and
-lifecycles — not features. `domains/` is more precise for a
-DDD-influenced architecture and signals that each folder
-represents a bounded context.
-
-References:
-- [Bulletproof React — Project Structure](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md)
-- [React Router — Feature Folders](https://reactrouter.com/how-to/file-route-conventions)
-
 #### Domains do not map 1:1 to routes
-
-Domains are **business capabilities**, not URL segments. A route
-composes one or more domains; a domain may be used by zero or more
-routes. `messages/` has no routes of its own — it is composed by
-page-level domains (`chat/`, `home/`) that do map to routes.
 
 The dependency direction is one-way:
 `shared → domains → page domains → routes`.
-
-Reference: [Bulletproof React — Project Structure](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md) describes the same separation between `features/` and `app/routes/`.
 
 ### How to decide where the domain split is
 
@@ -405,17 +258,7 @@ Think of domains like database tables, not nested documents. Split by
   sub-module only needs types from its parent
   ([TypeScript docs](https://www.typescriptlang.org/docs/handbook/modules/reference.html#type-only-imports-and-exports)).
 
-For further reading, [bulletproof-react's project structure
-docs](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md#cross-feature-access)
-describe a similar one-feature/multi-feature rule that this
-codebase's convention is in the same spirit as.
-
 Examples of correct splits:
-- `messages/` vs `chat/`: messages are created, streamed,
-  delta-updated, and compacted — different lifecycle from conversation
-  routing, sidebar state, and session coordination.
-- `lib/streaming/` vs `messages/`: SSE transport and reconnection logic
-  changes for different reasons than message state management.
 - `chat/interaction-store` vs `chat/turn-store`: user-facing prompts
   (secrets, confirmations) have their own state machine, independent
   from the turn lifecycle (idle → sending → receiving → complete).
@@ -522,8 +365,6 @@ configures an SDK, manages a session, or runs at startup, it belongs
 in `lib/`. If it's a pure function you could copy-paste into any
 project without installing a dependency, it belongs in `utils/`.
 
-Reference: [Bulletproof React — `lib/` directory](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md)
-
 #### `lib/` vs `runtime/`
 
 Both contain infrastructure code, but they serve different purposes:
@@ -584,82 +425,6 @@ Quick summary:
 
 ## Component patterns
 
-### Components render UI; hooks perform side effects
-
-If something renders `null` and only performs side effects (`useEffect`
-subscriptions, syncing state), it should be a custom hook, not a
-component.
-
-```ts
-// Good — hook for side-effect-only logic
-function useKeyboardShortcuts() {
-  useEffect(() => { /* subscribe */ return () => { /* cleanup */ }; }, []);
-}
-
-// Avoid — component that renders nothing
-function KeyboardShortcuts() {
-  useEffect(() => { /* subscribe */ return () => { /* cleanup */ }; }, []);
-  return null;
-}
-```
-
-Reference: [React — Reusing Logic with Custom Hooks](https://react.dev/learn/reusing-logic-with-custom-hooks)
-
-### Thin orchestrator hooks
-
-Top-level hooks that wire multiple domains together should be thin
-orchestrators: compose domain hooks, build a shared context object,
-delegate work. They should not contain business logic inline.
-
-Signs a hook needs decomposition:
-- A single `useCallback` with a switch/if-else over many cases
-  -> extract cases into domain handler functions
-- Multiple unrelated `useEffect` blocks -> split into focused hooks
-- Inline business logic that could be a pure handler function
-  taking a context object (see "Pure handler functions over inline
-  logic" below)
-
-Reference: [React — Reusing Logic with Custom Hooks](https://react.dev/learn/reusing-logic-with-custom-hooks)
-
-### Pure handler functions over inline logic
-
-Extract event-handling logic into pure functions that take a context
-object and return results, rather than closing over component state.
-
-```ts
-// Good — pure function, easy to unit test
-export function handleMessageDelta(
-  ctx: StreamHandlerContext,
-  event: MessageDeltaEvent
-): void {
-  ctx.setMessages((prev) => applyDelta(prev, event));
-}
-
-// Avoid — inline in useCallback, hard to test in isolation
-const handleStreamEvent = useCallback((event) => {
-  if (event.type === "message.delta") {
-    setMessages((prev) => /* 30 lines of logic */);
-  }
-}, [/* 15 deps */]);
-```
-
-Reference: [React — Keeping Components Pure](https://react.dev/learn/keeping-components-pure)
-
-### Extract sub-components by responsibility, not line count
-
-Inline JSX that has its own concerns (visibility gating, animation,
-multi-prop wiring, conditional rendering beyond a one-liner) should be
-extracted into a named component. Trivial inline JSX (a single element,
-a static label) stays inline.
-
-An extracted component is a named component, and a named component lives
-in its own file — see [STYLE_GUIDE — One component per file](./STYLE_GUIDE.md#one-component-per-file).
-Don't append a second component as an extra export on its parent;
-co-locating is a deliberate, rare exception for a trivial helper private
-to its sibling.
-
-Reference: [React — Thinking in React: break the UI into a component hierarchy](https://react.dev/learn/thinking-in-react#step-1-break-the-ui-into-a-component-hierarchy)
-
 ### Stabilize external callbacks with refs
 
 When a hook receives callbacks that may not be memoized upstream, store
@@ -684,10 +449,6 @@ paint and before any `useEffect` that reads it. This is the standard
 workaround until
 [`useEffectEvent`](https://react.dev/learn/separating-events-from-effects#declaring-an-effect-event)
 ships as stable.
-
-References:
-- [React — useRef caveats: "Do not write or read ref.current during rendering"](https://react.dev/reference/react/useRef#caveats)
-- [React — useCallback: preventing an Effect from firing too often](https://react.dev/reference/react/useCallback#preventing-an-effect-from-firing-too-often)
 
 ### Keep decorative animation out of the commit stream
 
@@ -816,10 +577,6 @@ Framework-specific routing calls (`navigate()`, `useParams`,
 that wire domains to the framework — not in the domain modules
 themselves.
 
-References:
-- [React Router v7 — Data Loading](https://reactrouter.com/how-to/data-loading)
-- [React — Separating Events from Effects](https://react.dev/learn/separating-events-from-effects)
-
 ### Route protection via middleware
 
 Protected routes use React Router v7
@@ -829,32 +586,12 @@ Protected routes use React Router v7
 Middleware runs **before** the route component renders — no flash of
 protected content, no `useEffect`-based redirects.
 
-```ts
-createBrowserRouter([
-  // Public — no middleware
-  { path: "/account/login", Component: LoginPage },
-
-  // Protected — auth middleware gates access
-  {
-    path: "/assistant",
-    middleware: [authMiddleware],
-    Component: RootLayout,
-    children: [/* ... */],
-  },
-], {
-  future: { v8_middleware: true },
-});
-```
-
 The auth middleware reads from the Zustand auth store (via
 `.getState()` — no hook needed) and throws `redirect("/account/login")`
 when unauthenticated. User data is passed downstream via React Router's
 typed
 [`context`](https://reactrouter.com/start/data/route-object/#middleware),
 accessible in loaders and components.
-
-Authentication is always required. The middleware reads from the Zustand
-auth store and redirects unauthenticated users to `/account/login`.
 
 ### URL-driven routing
 
@@ -863,26 +600,6 @@ the URL is the source of truth. Custom in-memory navigation state
 (e.g. `MainView` enums synced to URLs via effects) should be replaced
 by routes as views are ported.
 
-The app viewer is ported this way:
-`/assistant/conversations/:conversationId/app/:appId` names the app on
-screen. `useAppRouteSync` is the one bridge from that segment into
-`useViewerStore`. An open navigates to
-`routes.conversation(conversationId, appId)`; every removal of the
-segment goes through the helpers in `utils/conversation-navigation.ts`,
-whose docblocks carry the rules.
-
-The split, the minimized strip and the app itself are presentation
-rather than history, so a reload lands the app full width. The chat pane
-bound beside the app names a conversation, which the URL also names, so
-`useAppRouteSync` keeps the binding on the conversation the route names.
-Closing returns through the entry the open recorded
-(`utils/app-navigation.ts`, mirroring `utils/document-navigation.ts`)
-and replaces the app's own entry when there is none.
-
-References:
-- [React Router — Nested Routes](https://reactrouter.com/start/framework/routing#nested-routes)
-- [React Router — useSearchParams](https://reactrouter.com/hooks/use-search-params)
-
 ### SSR/build-safe rendering
 
 Route and layout components must not access `window` /
@@ -890,8 +607,6 @@ Route and layout components must not access `window` /
 reads belong in `useEffect` or in a runtime adapter implementation.
 This keeps the door open for future static prerendering or hybrid
 runtimes.
-
-Reference: [Vite — SSR guidance](https://vite.dev/guide/ssr.html)
 
 ---
 
@@ -941,25 +656,9 @@ The design library component must always remain directly importable for
 contexts that don't need the domain behavior (e.g. auth-free local
 usage).
 
-```ts
-// Domain wrapper — lives in domains/chat/components/chat-markdown-message.tsx
-import { MarkdownMessage } from "@vellumai/design-library";
-
-// OAuthAwareLink defined in the same file (or extracted to a lib file)
-export function ChatMarkdownMessage(props: ChatMarkdownMessageProps) {
-  return <MarkdownMessage {...props} linkComponent={OAuthAwareLink} />;
-}
-```
-
 For component authoring conventions (React 19 ref-as-prop, `data-slot`,
 variant patterns, file organization, story rules), see
 [`packages/design-library/AGENTS.md`](../../../packages/design-library/AGENTS.md).
-
-References:
-- [Node.js — Package exports](https://nodejs.org/api/packages.html#exports)
-- [Bun — Workspaces](https://bun.sh/docs/install/workspaces)
-- [React — Passing Props to a Component](https://react.dev/learn/passing-props-to-a-component)
-- [react-markdown — components prop](https://github.com/remarkjs/react-markdown#components)
 
 ---
 
@@ -994,31 +693,6 @@ automatically via [npm lifecycle hooks](https://docs.npmjs.com/cli/v10/using-npm
   for the same reason. A bare `bunx tsc --noEmit` bypasses this hook, so
   prefer `bun run typecheck`.
 
-No manual codegen step is needed — `bun install` + `bun run dev` triggers
-these hooks automatically. Vellum maintainers using the internal `vel`
-CLI also get codegen via `vel up --vite`.
-
-**Vellum maintainers** updating the specs after backend API changes:
-
-```bash
-./scripts/sync-openapi-specs.sh   # copies from sibling platform checkout
-bun run dev                       # predev regenerates automatically
-```
-
-Plugins (configured in `openapi-ts.config.ts`):
-- `@hey-api/client-fetch` — Fetch-based HTTP client, bundled inline
-  in the generated output ([no runtime dep needed](https://github.com/hey-api/openapi-ts/pull/790))
-- `@tanstack/react-query` — generates query factories (`xxxOptions()`),
-  mutation hooks (`useXxxMutation()`), mutation factories
-  (`xxxMutation()`), query keys (`xxxQueryKey()`), and typed cache
-  helpers (`setXxxQueryData()`)
-- `@hey-api/typescript` — generates TypeScript types from schemas
-  (included by default, does not need explicit config)
-
-References:
-- [HeyAPI — Configuration](https://heyapi.dev/openapi-ts/configuration)
-- [HeyAPI — TanStack Query plugin](https://heyapi.dev/openapi-ts/plugins/tanstack-query)
-
 ### Generated artifacts and when to use each
 
 The TanStack Query plugin generates several layers per endpoint:
@@ -1037,33 +711,6 @@ hooks only accept SDK parameters (`path`, `query`, `body`) — they do
 `staleTime`. Since almost every query in the codebase needs at least
 `enabled` (for org-readiness gating, conditional fetching, etc.), use
 the factory + `useQuery()` pattern:
-
-```ts
-// Queries — spread factory into useQuery() so you can pass TQ options
-const { data } = useQuery({
-  ...assistantsListOptions({ query: { hosting: "platform" } }),
-  enabled: isOrgReady,
-});
-
-// Mutations — generated hooks work, they accept TQ callbacks
-const mutation = useAssistantsDoctorSessionsCreateMutation({
-  onSuccess(data) { /* ... */ },
-});
-
-// Outside React — factory directly
-await queryClient.prefetchQuery(assistantsListOptions());
-
-// Optimistic writes — typed cache helper
-setAssistantsListQueryData(queryClient, undefined, (old) => /* ... */);
-```
-
-This is TanStack Query's [recommended
-approach](https://tanstack.com/query/latest/docs/framework/react/guides/query-options)
-— the `queryOptions()` factory defines `queryKey` + `queryFn`,
-consumers add TQ options at the call site. It is a [known
-limitation](https://github.com/hey-api/openapi-ts/pull/3528) in
-HeyAPI's TanStack Query plugin that the generated mutation hooks
-accept TQ options via a spread, but the generated query hooks do not.
 
 ### Prefer generated clients over hand-written fetch
 
@@ -1112,27 +759,6 @@ drive the OpenAPI spec) and regenerate — do **not** paper over it with a
 hand-rolled type. A missing response-body schema is the usual reason a
 type isn't generated. For a shape from `@vellumai/assistant-api`, the fix
 is its schema in `assistant/src/api`.
-
-```ts
-// Good — derive the client view-model from the generated shape
-import type { AttachmentsByIdGetResponse } from "@/generated/daemon/types.gen";
-export type AttachmentMetadata = Pick<
-  AttachmentsByIdGetResponse,
-  "id" | "filename" | "mimeType" | "sizeBytes"
->;
-export interface DisplayAttachment extends AttachmentMetadata {
-  previewUrl: string | null; // client-only, not on the wire
-}
-
-// Avoid — re-declaring fields the schema already defines (drifts silently)
-export interface DisplayAttachment {
-  id: string;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  previewUrl: string | null;
-}
-```
 
 ---
 
@@ -1294,12 +920,6 @@ app running in local mode?" Two cases this matters for:
    the user is effectively connected to a daemon. The platform billing /
    plan UI for that assistant is NOT meaningful.
 
-The reactive source is `useAssistantLifecycleStore.assistantState`. The
-gate fires `"gated"` when the lifecycle state is either:
-- `{ kind: "self_hosted" }` (API resolved with `is_local: true`), or
-- `{ kind: "active", isLocal: true }` (gateway-auth short-circuit fired
-  in local mode).
-
 Truth table when `platformHostedOnly` is `true`:
 
 | Active assistant            | Platform session | Result       |
@@ -1458,25 +1078,12 @@ the `Vellum-Organization-Id` header and uses bearer auth instead.
 
 ## Testing
 
-- **Test framework:** [Bun's test runner](https://bun.sh/docs/test)
-  (`describe`, `it`, `expect`, `mock`).
-- **DOM environment:**
-  [happy-dom](https://github.com/nicedoc/happy-dom) provides
-  `window`, `document`, `localStorage`, `sessionStorage`, and `fetch`
-  via a preload script (`test-setup.ts`, referenced in `bunfig.toml`).
-  Component and hook tests can render to the DOM without a real
-  browser.
 - **Component rendering:** Use
   [`@testing-library/react`](https://testing-library.com/docs/react-testing-library/intro/)
   `render` for component tests.
   [`renderToStaticMarkup`](https://react.dev/reference/react-dom/server/renderToStaticMarkup)
   is SSR-only and does not support Zustand store subscriptions — avoid
   it for tests that rely on store state.
-- **Colocate tests with source.** `message-handlers.test.ts` lives
-  alongside `message-handlers.ts`.
-- **Test reducers and pure functions in isolation.** They are pure
-  functions — unit-test state transitions directly before relying on
-  integration tests.
 - **Mock at the right boundary.** Mock API clients (`client.get`,
   `client.post`), not `globalThis.fetch`. This catches request-building
   bugs that fetch-level mocks miss.
@@ -1518,13 +1125,6 @@ the `Vellum-Organization-Id` header and uses bearer auth instead.
   bun test src/path/to/file.test.ts  # single file (fast)
   bun run test:ci                    # all files, isolated (CI)
   ```
-- **Test Zustand stores via their non-React API.** Use `.getState()`
-  and `.setState()` directly — no React rendering needed. Reset the
-  store in `beforeEach` with `useStore.setState(initialState, true)`
-  (the `true` flag replaces the entire state instead of merging).
-
-  Reference: [Zustand — Testing](https://zustand.docs.pmnd.rs/guides/testing)
-
 ### Storybook
 
 Stories are tests, not just visual demos. They verify that a component
@@ -1602,12 +1202,6 @@ renders correctly given the data it actually receives in production.
   `parameters: { router: { initialEntries, paths } }`, listing every route
   pattern it navigates between: a component that navigates to an address no
   pattern matches renders nothing rather than failing.
-
-References:
-- [Storybook - Writing stories](https://storybook.js.org/docs/writing-stories)
-- [Storybook - Decorators](https://storybook.js.org/docs/writing-stories/decorators)
-- [Storybook - Viewport](https://storybook.js.org/docs/essentials/viewport)
-- [React Router - MemoryRouter](https://reactrouter.com/api/declarative-routers/MemoryRouter)
 
 ---
 

@@ -10,70 +10,9 @@ one owns the native contracts.
 
 ---
 
-## What is native and what is not
-
-Nothing about the *conversation* is native. Mic capture (`getUserMedia` →
-AudioWorklet → PCM), the velay WebSocket, TTS playback, turn state, and every
-user-facing string all live under
-`clients/web/src/domains/chat/voice/live-voice/`. The native side contributes
-exactly four things:
-
-| Native surface | What it is |
-| --- | --- |
-| `VoiceAudioSessionPlugin` | Owns `AVAudioSession` for the duration of a session (`.playAndRecord` / `.voiceChat`), and reports interruptions |
-| `VoiceLiveActivityPlugin` | Requests, updates, and ends the one ActivityKit activity mirroring the session |
-| `VoiceActivity` widget extension | Renders that activity on the Lock Screen and in the Dynamic Island, plus the two Control Center / Lock Screen controls (the voice one below, and the non-voice "Open Vellum" app launcher). The same bundle also hosts three non-voice Home Screen widgets, Catch Up, Status, and Quick Actions, which draw the shared App Group snapshot and carry a voice button of their own |
-| App Intents + `AppShortcutsProvider` | Turn a Siri phrase, a Spotlight hit, an Action Button press, a control tap, or a widget button into a `<scheme>://voice` URL |
-
 Everything native is *additive*. Remove all of it and voice still works — that
 property is load-bearing, because the shell ships on App Store review cadence
 while the web bundle it hosts deploys continuously.
-
-## Architecture
-
-One direction of data (web → native) and one of commands (native → web).
-
-**State, web → island:**
-
-```
-live-voice-store.ts            zustand store; `state`, `muted`, `reconnecting`
-        │  subscribeSettledLiveVoiceState (inside an effect, never a selector)
-        ▼
-use-live-activity-mirror.ts    diffs the ContentState fields, drops no-op pushes
-        │  startVoiceLiveActivity / updateVoiceLiveActivity / endVoiceLiveActivity
-        ▼
-runtime/native-live-activity.ts   every call wrapped in callNativeVoice
-        │  Capacitor bridge
-        ▼
-VoiceLiveActivityPlugin.swift  holds at most one Activity handle
-        │  ActivityKit
-        ▼
-VoiceActivity.appex            VoiceSessionLiveActivity + VoiceSessionIslandViews
-```
-
-The mirror is mounted by `use-live-voice-session-controller.ts` (at `ChatLayout`
-scope), so its lifetime is exactly the session's. It is a separate module from
-the controller on purpose: the controller owns session lifecycle, the mirror owns
-an optional platform flourish, and conflating them makes both harder to test.
-
-**Commands, native → web:**
-
-```
-Siri phrase / Spotlight / Action Button   →  StartVoiceModeIntent
-                                             StartNewVoiceConversationIntent
-                                             AskVellumIntent
-Control Center / Lock Screen control      →  StartNewVoiceConversationIntent
-Home Screen widget voice button           →  StartNewVoiceConversationIntent
-Dynamic Island / Lock Screen tap          →  .widgetURL(VoiceModeDeepLink.resume.url())
-Safari, a test link, another app          →  application(_:open:) / launchOptions[.url]
-        │                        all of them produce  <scheme>://voice?mode=…
-        ▼
-AppDelegate.deliverCommandURL(_:)  →  ApplicationDelegateProxy  →  Capacitor `appUrlOpen`
-        ▼
-capacitor-deep-links.ts  →  parseStartVoiceDeepLink  →  bus `deeplink.startVoice`
-        ▼
-use-global-deep-link-consumer.ts  →  navigate + the live-voice `starter`
-```
 
 ## The two enums that must change together
 
@@ -520,35 +459,6 @@ round trip and reaches the activity with no app process involved. Each covers
 the other's blind spot, they carry identical `ContentState`, and ActivityKit
 applies whichever arrives newest.
 
-The push path, end to end:
-
-```
-live-voice-session.ts (daemon)      every phase-bearing frame passes sendFrame
-        │  LiveActivityReporter — maps frame → phase, drops repeats
-        ▼
-POST /v1/assistants/{id}/live-activity/dispatch/     {conversation_id, phase, event}
-        ▼
-app/push (platform)                 looks the phase up in the registered lexicon
-        │  APNsSender.send_live_activity_sync
-        ▼
-APNs      apns-push-type: liveactivity
-          apns-topic: <bundle_id>.push-type.liveactivity
-        ▼
-iOS applies content-state to the activity — no app process involved
-```
-
-and the registration that makes an activity addressable:
-
-```
-VoiceLiveActivityPlugin   Activity.request(pushType: .token)
-        │  activity.pushTokenUpdates → `liveActivityPushToken` event
-        ▼
-live-activity-push-registration.ts   POST .../live-activity/tokens/
-        │  token + conversation id + the phase→label lexicon
-        ▼
-LiveActivityPushToken (platform)     expires on its own; deleted on session end
-```
-
 Three rules fall out of this:
 
 - **The server never invents phase wording.** The reason the native side owns
@@ -633,18 +543,6 @@ End button" — on two arguments that have both since dissolved. The room stoppe
 being a full-app takeover (it minimizes, and the session runs on), so "act on
 the call" was already not room-shaped; and `LiveActivityIntent` turned out to
 need no signalling path worth the name.
-
-The mechanism, which is the part worth knowing before adding a button:
-
-```
-Button(intent: VoiceSessionControlIntent(action:requestId:))   rendered by the appex
-        │  iOS performs a LiveActivityIntent in the APP process, without foregrounding
-        ▼
-VoiceLiveActivityPlugin.deliverControl(_:requestId:)           a direct call, not IPC
-        │  notifyListeners("liveActivityControl")
-        ▼
-use-live-activity-controls.ts                                  the session's own layer
-```
 
 **There is no endpoint, no token, and no network hop**, and that is not an
 optimization — it is why this is buildable at all. The session lives in the web
@@ -753,15 +651,6 @@ is no error anywhere, on either side, which makes it look like backgrounding
 stopped working. Simulator builds ad-hoc sign without a team, so the flag buys
 nothing there: build with signing on and install that.
 
-Note on local builds: a full-app local build has been failing while resolving the
-Capacitor SPM graph (`IONFilesystemLib`), which is environmental and pre-existing
-— unrelated to anything here. **CI is the app-build gate**: `pr-ios.yaml` builds
-the `App Dev` scheme unsigned on every PR touching `clients/ios/**`, and the
-extension is embedded, so it builds too. Do not treat a green extension-only
-build as a green app build. `ci-main-ios.yaml` runs the same build on pushes to
-`main`, because both workflows are path-filtered: two PRs that pass
-independently can still merge into a broken `main`.
-
 ### Device-only
 
 The Simulator does not faithfully reproduce any of these.
@@ -795,38 +684,6 @@ the exported appex — is in
 It is not duplicated here; a second copy would go stale and the names have to
 agree character for character across the portal, the xcconfigs, and
 `release-ios.yaml`.
-
-## File map
-
-| Path | Role |
-| --- | --- |
-| `App/App/VoiceAudioSessionPlugin.swift` | `AVAudioSession` ownership, interruption events |
-| `App/App/VoiceLiveActivityPlugin.swift` | ActivityKit lifecycle, at most one activity |
-| `App/App/MyViewController.swift` | Registers all four plugins in `capacitorDidLoad()` |
-| `App/App/AppDelegate.swift` | Voice command stash + replay; `applicationWillTerminate` island teardown |
-| `App/App/Shared/VoiceSessionAttributes.swift` | The ActivityKit wire model (app + appex) |
-| `App/App/Shared/VoiceModeDeepLink.swift` | The one URL builder + the app-only `route()` |
-| `App/App/Shared/BundleURLScheme.swift` | Per-build scheme resolution, deliberately optional |
-| `App/App/Shared/CSSHexColor.swift` | `UIColor`/`Color` from a CSS hex, plus contrast-picking |
-| `App/App/Shared/StartNewVoiceConversationIntent.swift` | In `Shared/` because the Control Center control needs the type |
-| `App/App/Shared/VoiceSessionControlIntent.swift` | The intent behind every island button; in `Shared/` so the appex can name it |
-| `App/App/Intents/` | The other two intents and `VoiceAppShortcuts` |
-| `App/VoiceActivity/` | Widget extension: bundle, Live Activity, island views, Control Center controls |
-| `App/VoiceActivity/Widgets/` | The three Home Screen widgets, their shared snapshot timeline, and the widget palette; snapshot-driven and unrelated to voice apart from a shared voice button |
-| `App/App/Config/Extension*.xcconfig` | Extension build settings; bundle IDs, schemes, profile specifiers |
-| `App/project.yml` | Thirteen targets, `VOICE_ACTIVITY_EXTENSION`, embed relationships |
-
-Web-side counterparts:
-
-| Path | Role |
-| --- | --- |
-| `clients/web/src/runtime/native-voice.ts` | `callNativeVoice` — the skew-safe seam |
-| `clients/web/src/runtime/native-audio-session.ts` | `VoiceAudioSession` bridge |
-| `clients/web/src/runtime/native-live-activity.ts` | `VoiceLiveActivity` bridge — content out, button presses back |
-| `clients/web/src/runtime/native-deep-link.ts` | `parseStartVoiceDeepLink` and prompt sanitization |
-| `clients/web/src/domains/chat/voice/live-voice/use-live-activity-mirror.ts` | Store → island mirror |
-| `clients/web/src/domains/chat/voice/live-voice/use-live-voice-session-controller.ts` | Mounts the mirror and the audio-session lifecycle |
-| `clients/web/src/hooks/use-global-deep-link-consumer.ts` | `deeplink.startVoice` consumer |
 
 ## See also
 

@@ -12,9 +12,7 @@
  *    `from "@vellumai/service-contracts"`). They must use explicit domain
  *    subpaths (e.g. `@vellumai/service-contracts/credential-rpc`).
  *
- * See ARCHITECTURE.md (Credential Execution Service section) and
- * assistant/docs/credential-execution-service.md (Shared Private Packages)
- * for the rationale.
+ * See ARCHITECTURE.md (Credential Execution Service section).
  */
 
 import { execFileSync } from "node:child_process";

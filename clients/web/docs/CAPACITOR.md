@@ -174,30 +174,6 @@ References:
 
 Live voice is a web feature with native accessories. The session, including mic capture, the velay socket, TTS playback, and every user-facing string, lives under `src/domains/chat/voice/live-voice/`. iOS adds interruption reporting, a Dynamic Island and Lock Screen presence, and App Intents. Android adds foreground audio focus, a microphone foreground service, and an ongoing status notification. The voice-room camera is the capture exception: native mobile shells use `@capacitor-community/camera-preview`, while browsers and older shells use a web `MediaStream` fallback.
 
-The iOS shell registers **eleven app-local** Capacitor plugins in [`MyViewController.capacitorDidLoad()`](../../../clients/ios/App/App/MyViewController.swift) (count them there, not from prose). The table also includes Android-only bridges. `CameraPreview` is an external SPM/Gradle dependency that Capacitor discovers automatically, so it is not registered in that method.
-
-| Plugin | Web module | What it does |
-| --- | --- | --- |
-| `NativeAuth` | [`src/runtime/native-auth.ts`](../src/runtime/native-auth.ts) | `ASWebAuthenticationSession` OIDC flow |
-| `NativeBiometric` | [`src/runtime/native-biometric.ts`](../src/runtime/native-biometric.ts) | Face ID / Touch ID Keychain |
-| `VoiceAudioSession` | [`src/runtime/native-audio-session.ts`](../src/runtime/native-audio-session.ts) | iOS interruption events and Android audio-focus and microphone-service lifecycle. See the background-audio contract below |
-| `VoiceLiveActivity` | [`src/runtime/native-live-activity.ts`](../src/runtime/native-live-activity.ts) | One ActivityKit activity on iOS or ongoing notification on Android |
-| `ApnsEnvironment` | [`src/runtime/apns-environment.ts`](../src/runtime/apns-environment.ts) | The build's real APNs entitlement environment (`development` / `production` / `unknown`), read from the embedded provisioning profile |
-| `SelfHostedServers` | [`src/runtime/self-hosted-servers.ts`](../src/runtime/self-hosted-servers.ts) | List, add, remove, and switch between self-hosted server origins; `switchTo` swaps the shell's configured origin and reloads without leaving the app. See the section below |
-| `RecentChats` | [`src/runtime/recent-chats.ts`](../src/runtime/recent-chats.ts) | Mirrors the sidebar conversation list (ids + titles) into an App Group UserDefaults cache that backs the Shortcuts app's chat picker (`ChatEntityQuery`) and the share extension's destination list; synced from `ChatLayout` once the list query has resolved |
-| `ShareInbox` | [`src/runtime/share-inbox.ts`](../src/runtime/share-inbox.ts) | Drains the App Group inbox the iOS Share Sheet extension writes (`consume({ id? })`) and emits `inboxReady` when a write lands while the host is already in memory. `useGlobalDeepLinkConsumer` consumes the item and `useShareInboxSend` uploads files then sends. A missing plugin is a no-op |
-| `WidgetSnapshot` | [`src/runtime/widget-snapshot.ts`](../src/runtime/widget-snapshot.ts) | Mirrors a conversation summary (unread and in-progress counts plus the three most recent threads) into App Group UserDefaults for the Home Screen widgets, reloading their timelines after each write. `sync` replaces the whole snapshot; `clear` drops it, so a signed-out account's titles do not outlive the session on a surface that renders without unlocking the app |
-| `AppIcon` | [`src/runtime/app-icon.ts`](../src/runtime/app-icon.ts) | Reads the alternate home-screen icons the build ships (iOS `CFBundleAlternateIcons`, Android `<activity-alias>` components) and swaps between them. Backs the App icon picker in Settings -> General, where a user cycles eyes and color, with a Match avatar shortcut that seeds the selection from the assistant's avatar. iOS shows a system alert on every icon change, so `set` runs only from a press and never on its own. Android defers its component toggle to app background and reports the recorded target as `current` until the toggle lands, so the web contract is the same on both |
-| `SenderNotification` | `src/runtime/sender-notification.ts` | iOS process-local owner for local sender notifications. Contract version 1 exposes `getCapabilities`, bounded scoped `prepare`/`reset`, full-key `post`, and read-only `status`. After `post` accepts a delivery key, native code alone races the Communication Notification rewrite against its deadline and submits the original or rewritten content once. Results are `posted`, `duplicate`, `blocked`, `failed`, `unknown`, or `unavailable`; an uncertain or late bridge result is never permission to schedule a second banner. Prepared identities and completed results live only in bounded RAM, while validated PNG bytes may warm the existing hash-addressed App Group cache. The plugin preserves Capacitor's numeric request id, `cap_extra`, category, delegate/action callbacks, and nil sound. App presentation ignores prepared and inline sender data. Assistant presentation requires the exact scope, assistant, and native sender identity. |
-| `AndroidSenderNotification` | `src/runtime/android-sender-notification.ts` | Android process-local owner for local notification requests. Contract version 1 exposes capability-gated scoped `prepare`/`reset`, full-key `post`, and `status`. After the separate versioned and page-generation-bound `AndroidPushRegistration.setNotificationOwnership` handshake, both local requests and data-only FCM use the same coordinator. The coordinator key is the first semantically present full trimmed correlation id, delivery id, or request key, bounded to 512 UTF-16 code units and separate from the numeric Android notification id. Blank candidates are absent, while an overlength candidate fails closed without falling through to a lower-precedence key. A bridge timeout, malformed response, blocked result, or uncertain post never schedules a second banner or sound. Both coordinator posts and the Android Local Notifications fallback own channel sound, so the web layer never adds a second sound to either route. A page load, renderer loss, or bridge destruction clears live ownership without clearing retained coordinator results; only a process restart clears those bounded RAM results. Old web bundles keep the foreground-handler route, and old shells keep the Local Notifications route. Notification-block FCM remains on Capacitor's existing route. |
-
-The independent `push-avatar-sender` and `local-notification-avatar` matrix,
-required compatibility and ownership cases, current manual statuses, and
-rollout gates are maintained in the canonical
-[notification avatar and local delivery QA ledger](../../../docs/notification-avatar-local-qa.md).
-
-The two voice plugins are consumed only through `use-live-voice-session-controller.ts` (audio session) and `use-live-activity-mirror.ts` (Live Activity), both mounted at `ChatLayout` scope so their lifetime is exactly the session's.
-
 ### The skew rule
 
 **A native voice call may always be absent. A missing plugin must degrade to a working voice session, never to an error.**
@@ -288,16 +264,6 @@ on iOS, and
 over
 [`SelfHostedServer.java`](../../../clients/android/app/src/main/java/ai/vellum/assistant/SelfHostedServer.java)
 on Android.
-
-The bridge contract:
-
-| Method | Resolves | Notes |
-| --- | --- | --- |
-| `list()` | `{ servers: [{name?, url}], activeUrl, bakedUrl }` | `activeUrl` is the configured self-hosted slot (`null` means the shell serves its baked origin); `bakedUrl` is the Vellum Cloud origin the build ships with |
-| `add({url, name?})` | `{ ok }` | Deduped by canonical url. A nameless re-add keeps the stored label |
-| `remove({url})` | `{ ok }` | Forgetting the active url also clears the active slot, so the shell returns to the baked origin |
-| `switchTo({url?})` | `{ ok }` | Swaps the active slot and reloads the shell onto it (see the per-surface list below). An absent or empty `url` returns to the baked origin |
-| `switchToPath({url?, path})` | `{ ok }` | `switchTo` plus an initial in-app route loaded relative to the destination's app entry URL. A malformed `path` (empty, absolute, containing `://`, or carrying a fragment) rejects up front; a path that passes those checks but fails route building still switches and falls back to the app entry URL |
 
 Only genuinely invalid caller input rejects (an `add`/`switchTo`/`switchToPath`
 url that fails `SelfHostedServer.validate`, or a malformed `switchToPath`

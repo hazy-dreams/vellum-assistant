@@ -14,12 +14,6 @@ client is separate: it comes from `assistant/openapi.yaml`, regenerated with
 
 ## Architecture
 
-A single discriminated-union schema, `AssistantEventSchema`, covers every event
-type whose wire contract is canonical. The web parser (`event-parser.ts`) tries
-this schema first; events not yet covered fall through to a hand-rolled legacy
-switch. The migration goal is to drain the switch — each event moved here
-shrinks the legacy surface and makes wire-shape drift a compile error.
-
 `AssistantEvent` (re-exported alongside the schema) is `z.infer<typeof
 AssistantEventSchema>`. Consumers reference this single type rather than
 re-listing the individual member types: as new events migrate in, they appear
@@ -27,29 +21,12 @@ in `AssistantEvent` automatically.
 
 ## Migration recipe
 
-Each batch follows the same shape. Group cohesive event families (lifecycle,
-streaming, document-comment, ui-surface, etc.) rather than migrating events
-one at a time — the per-batch overhead is the same regardless of count.
-
 ### 1. Add the canonical schema
 
 One file per event under `./events/`. Schemas use Zod's default strip
 mode — unknown fields are silently discarded during parsing so the
 server can add transport-level metadata (e.g. `seq`) without breaking
 client validation.
-
-```ts
-// assistant/src/api/events/my-event.ts
-import { z } from "zod";
-
-export const MyEventSchema = z.object({
-  type: z.literal("my_event"),
-  conversationId: z.string(),
-  // …
-});
-
-export type MyEvent = z.infer<typeof MyEventSchema>;
-```
 
 Add the type/schema re-export pair to `./index.ts`, alphabetically, and append
 the schema to the `AssistantEventSchema` discriminated union. No other changes
@@ -73,25 +50,7 @@ consumers import the canonical type from `../../api/events/<name>.js` at the
 use site. The only thing that should live in `message-types/<domain>.ts` for
 a migrated event is the import and the union membership.
 
-### 3. Cut over web consumers
-
-`clients/web/src/domains/chat/api/event-types.ts` no longer needs to list the
-migrated event in its `AssistantEvent` union — `APIAssistantEvent` covers it.
-Drop the per-event member, leaving the union to peel off legacy entries one
-at a time as each event migrates.
-
-Local handler modules (e.g. `document-comment-events.ts`) keep their handler
-functions but import the wire types directly from `@vellumai/assistant-api`.
-Do **not** re-export the canonical types from intermediate modules — consumers
-import them straight from the canonical package.
-
-### 4. Delete the legacy parser cases
-
-Remove the matching `case "my_event":` blocks from
-`clients/web/src/domains/chat/api/event-parser.ts`. Any per-event helper
-(`parseFooBase`, etc.) goes with them.
-
-### 5. Tests
+### 3. Tests
 
 Add parser tests for each migrated event covering:
 
@@ -108,7 +67,7 @@ result is compared with `toEqual(data)`.
 Handler-level tests in the consuming domain modules typically need no change
 — the canonical types are wire-compatible with the previous local interfaces.
 
-### 6. Local greenlight gate
+### 4. Local greenlight gate
 
 Run before push, in order:
 
@@ -120,9 +79,6 @@ Run before push, in order:
 # Type-check both packages
 ( cd assistant && bunx tsc --noEmit )
 ( cd clients/web && bunx tsc --noEmit )
-
-# Targeted tests
-( cd clients/web && bun test src/domains/chat/api/event-parser.test.ts )
 
 # Lint + format the touched files
 bunx eslint <files>

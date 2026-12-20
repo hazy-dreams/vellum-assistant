@@ -200,40 +200,6 @@ reason a variant cannot cover.
 
 ---
 
-## Workspace file picker
-
-Workspace uses the measured pane width from `useSideListRoom()` to keep its
-tree beside the file when there is room. Compact panes, including narrow
-desktop panes, put the tree in a 78%-height `BottomSheet` opened by the file
-switcher in the document card header. The switcher stays mounted for empty,
-loading, missing and loaded files so selection remains available and closing
-the sheet can restore focus to the same button. The layout owns Back and the
-plain Workspace page title. Wide panes retain the inline tree and static
-filename and size header.
-
-Search, folder expansion, sort and hidden-file state live above the two tree
-surfaces. File selection immediately updates the card switcher, clears search
-and closes the sheet. The sheet retains its hidden-file toggle, existing row
-highlight tokens, viewport keyboard insets and detail-sheet drag dismissal.
-
-## Mobile chat detail sheets
-
-Tool calls, grouped activity, subagents, background tasks, workflows, ACP runs, and wake details
-share `MobileDetailSheet` in the chat domain. It adapts viewer data and viewport safe areas to the
-design library's `BottomSheet.Content variant="detail"`: a 90% surface with a visible conversation
-margin, handle-only drag dismissal, and reduced-motion-aware enter/exit animations. The transcript
-stays mounted, and focus returns to the originating row without scrolling it into view.
-
-A control that opens a sheet calls `openDetailSheetFromTrigger`, which marks it as the trigger. The
-sheet rises from the marked control and hands focus back to it on close; a control that opens the
-sheet any other way leaves focus to fall back to the conversation.
-
-The adapter uses the viewport portal host and provides its content element as the portal host for
-nested previews. Nested dialogs consume Escape before the sheet. Android Back uses the existing
-dialog dismissal path, and the sheet registers as an edge-swipe back owner for its mounted lifetime.
-The retained payload belongs to the exiting sheet so clearing viewer state can animate dismissal
-without delaying store updates or closing a subsequently opened panel.
-
 ## Navigation depth and back affordances
 
 Adaptive layout has a second failure mode beyond overlays: a route that is a detail pane beside its
@@ -255,26 +221,6 @@ The rule:
   while iOS expects an in-bar back button plus an edge swipe
   ([HIG: Navigation bars](https://developer.apple.com/design/human-interface-guidelines/navigation-bars)).
   That is an idiom difference at rung 1 or 2, not a reason for a page to render its own header.
-
-About Assistant applies this wholesale. On a phone `IntelligenceLayout` publishes one top bar for
-every destination below the assistant overview: each section, plus the personality stage, which is
-full-bleed and no section but still one drill-down down. The desktop heading row and its back
-chevron render only on a roomy window, and no page under the layout paints a back control of its own.
-The overview is the root and takes no bar.
-
-Contacts is the worked example. The list is `/assistant/contacts` and a contact is
-`/assistant/contacts/:contactId`, two sibling routes rather than a selection held in page state, so
-depth is a property of the URL. `ContactsPage` measures its own pane and reports through
-`intelligence-layout-slots-store` whether the contact is a pushed full screen; `IntelligenceLayout`
-renders the one Back from that report, so a pushed contact backs to the list and everything else
-backs to the assistant overview. The page owns the signal because a mobile-width window can still
-hand it a pane roomy enough to seat the list beside the contact, and there a Back to the list would
-point at a list already on screen. On a phone the list fills the page and opening a contact pushes
-an entry marked with `PUSHED_FROM_LIST_STATE` (`utils/list-detail-navigation.ts`), so `returnToList`
-pops that entry instead of stacking a second copy of the list, and replaces instead when the detail
-was deep-linked and has no list behind it.
-On a window roomy enough to seat both, the same routes render as a list beside a detail and moving
-between rows replaces the entry, since that is not a step to walk back through.
 
 ---
 

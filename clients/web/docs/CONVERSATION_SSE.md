@@ -177,17 +177,3 @@ the history from a snapshot plus a run of events equals applying those events
 incrementally — and a noisy stream (duplicates, out-of-order, replayed tail)
 produces the same history as a clean one. Keep new reducer cases pure and
 `seq`-idempotent so that invariant holds.
-
-## Map
-
-| Concern | Lives in |
-| --- | --- |
-| Render seam | `transcript/use-transcript-messages.ts` → `selectTranscriptMessages` |
-| Content fold (single writer) | `transcript/rolling-snapshot.ts` |
-| Snapshot + optimistic sends store | `chat-session-store.ts` |
-| Event-stream wiring (feeds reducer + handlers) | `hooks/use-event-stream.ts` |
-| Control-plane handlers | `utils/stream-handlers/*` |
-| Send / optimistic / queue | `hooks/use-send-message.ts`, `hooks/use-message-queue.ts` |
-| Reseed + reconnect refetch | `hooks/use-conversation-history.ts`, `hooks/use-message-reconciliation.ts` |
-| Event buffer (resync tail) | `lib/streaming/stream-debug.ts` |
-| Subagent histories (fold, seed, invalidate) | `subagent-store.ts` |

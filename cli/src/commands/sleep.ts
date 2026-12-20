@@ -22,6 +22,7 @@ import {
   isProcessAlive,
   stopProcessByPidFile,
 } from "../lib/process";
+// eslint-disable-next-line no-restricted-imports -- predates the rule
 import { resolveFreshBearerToken } from "./client.js";
 
 const ACTIVE_CALL_LEASES_FILE = "active-call-leases.json";

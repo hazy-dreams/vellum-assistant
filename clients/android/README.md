@@ -117,15 +117,6 @@ first: `bun install --filter=@vellumai/assistant`. `pr-native-drift.yaml` and
 `app/src/main/res/**` and `app/src/main/AndroidManifest.xml`, so an edit without
 a regeneration fails CI.
 
-| Generated resource | Count | Contents |
-|--------------------|-------|----------|
-| `drawable/avatar_eyes_fg_<eye>.xml` | 9 | The eye pair on a transparent field, sized for the 72dp an adaptive-icon mask keeps visible |
-| `drawable/avatar_eyes_mono_<eye>.xml` | 9 | The same pair reduced to its sclera silhouette, which a themed icon reads for alpha |
-| `mipmap-anydpi-v26/avatar_eyes_<eye>_<color>.xml` | 54 | Adaptive icon pairing the foreground with a background color |
-| `mipmap-anydpi-v33/avatar_eyes_<eye>_<color>.xml` | 54 | The same adaptive icon plus the monochrome layer |
-| `mipmap-anydpi/avatar_eyes_<eye>_<color>.xml` | 54 | Pre-adaptive fallback that paints its own background and draws the pair 1.5x larger to fill all 108dp |
-| `values/avatar_icon_colors.xml` | 6 colors | The alternate backgrounds, kept apart from the flavor-owned `launcher_background` because an alternate looks the same in every flavor |
-
 The generator also owns the `avatar-icon-aliases` marker block in
 `AndroidManifest.xml`. Android reads the launcher icon off whichever launcher
 component is enabled, so every launcher entry is an `<activity-alias>` targeting
@@ -185,12 +176,6 @@ Alternates read at the size of the default launcher icon sitting next to them in
 the picker. Each pair is fitted by the longer edge of its measured artwork
 bounds to a fraction of the 72dp an adaptive mask keeps visible, and the
 pre-adaptive fallback multiplies that scale by 108/72.
-
-| Eye style | Span of the masked square |
-|-----------|---------------------------|
-| `dazed` | 0.55 |
-| `bashful` | 0.40 |
-| Every other style | 0.5 |
 
 The 0.5 default is the framing the default launcher icon uses, so the generated
 `quirky` foreground lands on that icon's own scale, within the rounding step
@@ -512,10 +497,7 @@ avatar.
 ### Device QA checklist
 
 Native rendering needs a physical device with Play services and a data-only
-push from a lower environment. This local checklist supplements the canonical
-[notification avatar and local delivery QA ledger](../../docs/notification-avatar-local-qa.md),
-which owns statuses, the two-flag matrix, compatibility cases, and rollout
-gates. Verify:
+push from a lower environment. Verify:
 
 - Killed, background, and foreground delivery each post exactly one banner,
   never two.
@@ -545,42 +527,6 @@ gates. Verify:
 - All four combinations of `push-avatar-sender` and
   `local-notification-avatar` preserve exactly one delivery owner.
 
-## Structure
-
-```
-clients/
-├── web/
-│   ├── capacitor.config.ts       # Shared Capacitor config; android.path: "../android"
-│   ├── capacitor-shell/          # Placeholder webDir
-│   └── package.json              # android:sync / android:open scripts
-└── android/
-    ├── app/
-    │   ├── build.gradle          # Product flavors and Capacitor app module
-    │   └── src/main/
-    │       ├── AndroidManifest.xml
-    │       ├── java/ai/vellum/assistant/
-    │       │   ├── Attribution.java
-    │       │   ├── ConnectDeepLink.java
-    │       │   ├── InstallReferrerPlugin.java
-    │       │   ├── MainActivity.java
-    │       │   ├── NativeAuthPlugin.java
-    │       │   ├── NativeBiometricPlugin.java
-    │       │   ├── NativeLaunchScreenPlugin.java
-    │       │   ├── BiometricTokenStore.java
-    │       │   ├── SelfHostedServer.java
-    │       │   ├── SelfHostedServersPlugin.java
-    │       │   ├── VoiceAudioSessionPlugin.java
-    │       │   ├── VoiceDeepLink.java
-    │       │   ├── VoiceLiveActivityPlugin.java
-    │       │   ├── VoiceModeService.java
-    │       │   ├── VoiceQuickSettingsTileService.java
-    │       │   └── WorkOSAuth.java
-    │       └── res/              # Vellum icon, splash, colors, file paths
-    ├── build.gradle
-    ├── settings.gradle
-    └── variables.gradle
-```
-
 ## Common Tasks
 
 ### Run Android From the Command Line
@@ -603,8 +549,6 @@ VELLUM_ENVIRONMENT=dev bun run android:sync
 cd clients/android
 ./gradlew :app:assembleDevDebug
 ```
-
-CI runs JVM tests once, then syncs, lints, and bundles every flavor.
 
 ## Versions and Signing
 

@@ -74,6 +74,12 @@ const SHAPE_PATTERNS: Pattern[] = [
     description:
       "phone number outside the reserved 555-01XX range (use 555-01xx in fixtures)",
   },
+  {
+    name: "em-dash",
+    regex: /\u2014/,
+    severity: "BLOCK",
+    description: "em dash on a new line (use a period, comma, colon or parentheses)",
+  },
 ];
 
 // -------- Private pattern loader (from outside the repo) --------

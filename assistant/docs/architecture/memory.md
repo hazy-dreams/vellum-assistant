@@ -30,10 +30,6 @@ from those predicates, so the telemetry buckets and the runtime gates can never
 disagree. The two that shape this document are `usesConceptPageMemory()` (the
 substrate is live) and `isMemoryV3Live()` (v3 is the injected source).
 
-The full predicate table — what each one is true for and, importantly, exactly
-which machinery it gates — is in `src/plugins/defaults/memory/AGENTS.md`, which
-is authoritative. Consult it before gating new code.
-
 The memory plugin is layered into tier directories (`substrate/`, `v1/`, `v2/`,
 `v3/`) that never import each other — multi-tier composition is confined to a
 frozen set of spine files, and both rules plus the raw-tier-key ban are enforced
@@ -57,20 +53,6 @@ memory block, and the v1-machinery suppressions — keys on it. When the v2
 engine is removed, the predicate collapses to `memory.enabled`.
 
 ### Write path
-
-```mermaid
-graph LR
-    REM["remember tool /<br/>POST /v1/memory/remember"] --> BUF["memory/buffer.md<br/>+ archive/&lt;date&gt;.md"]
-    SWEEP["idle sweep (opt-in)"] --> BUF
-    BUF --> CONS["memory_v2_consolidate job<br/>(background agent run)"]
-    CONS --> PAGES["concept pages<br/>memory/concepts/**"]
-    CONS --> VIEWS["essentials / threads / recent"]
-    CONS --> REEMBED["memory_v2_reembed →<br/>concept-page Qdrant collection"]
-    CONS --> MAINT["memory_v3_maintain<br/>(v3-live follow-up)"]
-    ING["POST /v1/memory/ingest<br/>(deterministic batch import)"] --> PAGES
-    ING --> REEMBED
-    ING --> MAINT
-```
 
 - `handleRemember` (`graph/tool-handlers.ts`) appends timestamped bullets to
   `memory/buffer.md` + the daily archive whenever memory is enabled. Facts may
@@ -228,34 +210,6 @@ continuation message used to start that leg. The selector uses low effort to
 keep retrieval latency bounded. This keeps current-turn memory work off the
 front-door TTFT path without maintaining speculative cross-leg state.
 
-### Boot-time maintenance
-
-`substrate/boot-maintenance.ts`, invoked from the memory plugin's
-startup path: skill + CLI-command capability seeding into the concept-page
-collection, BM25 corpus-stats rebuild, and collection schema
-reconcile/reembed. All gated on `usesConceptPageMemory()`.
-
-## Memory graph (visualization)
-
-`GET /v1/memory-graph` (`graph-topology/build-memory-graph.ts`) renders the
-substrate as a backend-agnostic node/edge graph for the web Memory tab:
-concept pages as nodes, authored links + learned co-selection associations as
-edges, and `memory/buffer.md` entries as `pending` nodes
-(`graph-topology/pending-buffer.ts`) so a just-saved fact appears before
-consolidation files it. Gated on `isV3TierActive()` — memory enabled and
-`memory.v3.live` — which is also the source of the cheap `graph_supported`
-bit on `GET /v1/memory/stats`, so the advertised capability and the actual
-build can never drift. The same predicate gates procedural-memory-as-skills,
-so both v3-tier features honor the Memory opt-out identically. `GET /v1/memory-graph-node` serves node detail,
-including `buffer:` ids for pending entries.
-
-`GET /v1/memory/stats` also reports `tier` (`memoryTier()`: `off` / `v1` /
-`v2` / `v3`), which is what lets the web Memory tab explain an unavailable
-graph instead of stating a bare "not available": `off` is the user's own
-Memory opt-out and points at Settings, while `v1`/`v2` point at the v3
-migration. `graph_supported` is exactly `tier === "v3"`, so the capability
-bit and its explanation are derived from one gate.
-
 ## Capture beyond `remember`
 
 - **Retrospective** (`memory-retrospective-*.ts`): periodic per-conversation
@@ -281,11 +235,4 @@ engine's turn-time selection; the substrate runs whenever
 `memory.v3.poolLog.captureInput` (off by default) makes the v3 selector
 persist its exact per-turn input beside the always-written pool audit
 (`memory_v3_pool_inputs`, `memory_v3_pool_texts`), for offline selector
-evaluation and training data; the memory plugin `AGENTS.md` documents the
-tables.
-
-`src/plugins/defaults/memory/AGENTS.md` carries the details that matter when
-you touch this: the three substrate keys whose names differ from their v2 twin,
-the three disjoint places the dense/sparse sum-to-1 invariant is checked, and
-why workspace migration 135 copies only explicitly-set NON-DEFAULT `memory.v2`
-tunables into `memory.substrate`.
+evaluation and training data.

@@ -113,47 +113,6 @@ The assistant symlink-resolves file-tool paths and the working directory before 
 
 Every invocation ends in one `tool_invocations` row (`telemetry/tool-audit.ts`): `decision` (`allow` / `denied` / `error` / prompt outcomes), the classified `riskLevel`, redacted input and a capped result preview, duration, and telemetry-only columns gated on analytics consent. Rows written by the gates (denials and errors) carry the same classified level as the rest of the call; a call whose classification did not complete (aborted before start, gateway unreachable) records `unclassified` rather than a level.
 
-### Key Source Files
-
-Assistant:
-
-| File                                                                                   | Role                                                                                                                                  |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `assistant/src/permissions/checker.ts`                                                 | `classifyRisk()` (builds the request, calls the gateway, applies the symlink-escape re-check), `check()`, the workingDir scope ladder |
-| `assistant/src/permissions/approval-policy.ts`                                         | `DefaultApprovalPolicy`                                                                                                               |
-| `assistant/src/permissions/gateway-threshold-reader.ts`, `channel-permission-query.ts` | Threshold and channel-permission-cell reads over IPC                                                                                  |
-| `packages/gateway-client/src/gateway-ipc-contracts.ts`                                 | `ClassifyRiskIpcParamsSchema` / `ClassifyRiskIpcResponseSchema`, the `classify_risk` contract both sides import                       |
-| `assistant/src/permissions/prompter.ts`                                                | `confirmation_request` → `confirmation_response`                                                                                      |
-| `assistant/src/permissions/types.ts`                                                   | `PolicyContext`, `RiskLevel`, `UserDecision`, thresholds                                                                              |
-| `assistant/src/tools/executor.ts`                                                      | `ToolExecutor`: one classification per invocation, gates, permission check, execution, audit                                          |
-| `assistant/src/tools/tool-approval-handler.ts`                                         | Pre-execution gates and the sensitive-tool capability floor                                                                           |
-| `assistant/src/tools/permission-checker.ts`                                            | `checkPermission`: policy adjustments, non-interactive routing, prompting                                                             |
-| `assistant/src/runtime/capabilities.ts`                                                | `resolveCapabilities(trustClass)`                                                                                                     |
-| `assistant/src/skills/path-classifier.ts`, `skills/version-hash.ts`                    | Path canonicalisation and skill version hashes sent with skill classifications                                                        |
-| `assistant/src/telemetry/tool-audit.ts`                                                | `tool_invocations` audit terminals                                                                                                    |
-
-Gateway:
-
-| File                                                                                                               | Role                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `gateway/src/ipc/risk-classification-handlers.ts`                                                                  | `classify_risk` IPC handler, the entry point the assistant calls                        |
-| `gateway/src/risk/bash-risk-classifier.ts`                                                                         | Shell command risk, via `shell-parser.ts` / `shell-identity.ts` and `command-registry/` |
-| `gateway/src/risk/file-risk-classifier.ts`                                                                         | File tool risk, including code-loaded-directory escalation                              |
-| `gateway/src/risk/web-risk-classifier.ts`                                                                          | Web tool risk                                                                           |
-| `gateway/src/risk/skill-risk-classifier.ts`                                                                        | Skill lifecycle and inline-command load risk                                            |
-| `gateway/src/risk/schedule-risk-classifier.ts`                                                                     | Scheduled task risk                                                                     |
-| `gateway/src/risk/trust-rule-cache.ts`, `gateway/src/db/trust-rule-store.ts`, `gateway/src/db/seed-trust-rules.ts` | Trust rules: storage, seeding, in-process cache                                         |
-| `gateway/src/http/routes/trust-rules.ts`                                                                           | Trust rule CRUD, refreshing the cache on every mutation                                 |
-| `gateway/src/ipc/threshold-handlers.ts`                                                                            | Global and per-conversation thresholds                                                  |
-
-### Permission Simulation (Tool Permission Tester)
-
-`POST tools/simulate-permission` (`tools_simulate_permission_post`, `assistant/src/runtime/routes/settings-routes.ts`) dry-runs an invocation through classification and `check()` without executing or persisting anything. It takes `toolName`, `input`, and optional `workingDir` / `isInteractive`, and returns the decision, risk level, reason, execution target, and, for a `prompt`, the allowlist / scope options; when `isInteractive` is false a `prompt` is reported as `deny`.
-
----
-
----
-
 ## Credential Storage and Secret Security
 
 The credential system enforces four security invariants:
@@ -162,58 +121,6 @@ The credential system enforces four security invariants:
 2. **No generic plaintext read API** — there is no tool-layer function to read a stored secret as plaintext. Secrets are consumed only by the CredentialBroker for scoped use.
 3. **Secrets never logged in plaintext** — all log statements use metadata-only fields (service, field, requestId); recursive redaction strips sensitive keys from lifecycle event payloads.
 4. **Credentials only used for allowed purpose** — each credential has tool and domain policy; the broker denies requests outside those bounds.
-
-### Secure Prompt Flow
-
-```mermaid
-sequenceDiagram
-    participant Model as LLM (assistant credentials prompt)
-    participant Route as credentials prompt route
-    participant Prompter as SecretPrompter
-    participant HTTP as HTTP Transport
-    participant UI as Secret prompt UI (client)
-    participant Store as Credential Store (CES / encrypted file)
-
-    Model->>Route: assistant credentials prompt --service --field --label
-    Route->>Prompter: requestSecretStandalone(service, field, label, ...)
-    alt No surface can render the card (no conversation, or a channel without dynamic UI)
-        Prompter->>Route: {value: null, error: "unsupported_channel", collectionUrl?}
-        Route->>Model: "Share this one-time link ..." (pending, nothing stored yet)
-        Note over Route: The recipient submits the value on the gateway's<br/>credential entry page; the gateway stores it at redemption
-    end
-    Prompter->>HTTP: secret_request {requestId, service, field, label, allowOneTimeSend}
-    HTTP->>UI: Show secret prompt
-    UI->>UI: User enters value in a masked field
-    alt Store (default)
-        UI->>HTTP: secret_response {requestId, value, delivery: "store"}
-        HTTP->>Prompter: resolve(value, "store")
-        Prompter->>Route: {value, delivery: "store"}
-        Route->>Store: persistPromptedCredential → setSecureKeyAsync("credential/svc/field", value)
-        Route->>Model: "Stored credential ..." (no value in output)
-    else One-Time Send (if enabled)
-        UI->>HTTP: secret_response {requestId, value, delivery: "transient_send"}
-        HTTP->>Prompter: resolve(value, "transient_send")
-        Prompter->>Route: {value, delivery: "transient_send"}
-        Note over Route: Hands value to CredentialBroker<br/>for single-use consumption
-        Route->>Model: "One-time credential provided" (no value in output)
-    else Cancel
-        UI->>HTTP: secret_response {requestId, value: null}
-        HTTP->>Prompter: resolve(null)
-        Prompter->>Route: null
-        Route->>Model: "User cancelled"
-    end
-```
-
-### Brokered Credential Use
-
-```mermaid
-graph TB
-    TOOL["Tool (e.g. browser_fill_credential)"] --> BROKER["CredentialBroker.browserFill / serverUse"]
-    BROKER --> POLICY{"Check policy:<br/>allowedTools + allowedDomains"}
-    POLICY -->|denied| REJECT["PolicyDenied error"]
-    POLICY -->|allowed| FETCH["getSecureKeyAsync(credential/svc/field)"]
-    FETCH --> INJECT["Inject value into tool execution<br/>(never returned to model)"]
-```
 
 ### One-Time Send Override
 
@@ -237,25 +144,6 @@ User messages are scanned at ingress (`secret-ingress.ts`) against known credent
 | Credential records | CES `<cesDataRoot>/metadata.json`            | Service, field, alias, policy (`allowedTools`, `allowedDomains`, `injectionTemplates`), timestamps. Served over CES RPC/HTTP.                                    |
 | Config             | `$VELLUM_WORKSPACE_DIR/config.*`             | `secretDetection` settings: enabled, blockIngress, allowOneTimeSend, blockTokenShapedMessages (default `true` — whole-message token-shape heuristic)             |
 
-### Key Files
-
-| File                                                             | Role                                                                               |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `assistant/src/runtime/routes/credential-routes.ts`              | `assistant credentials` CLI — store, list, delete, inspect, reveal handlers        |
-| `assistant/src/credential-execution/prompted-credential.ts`      | Persists credentials collected through the secure `credentials prompt` flow        |
-| `assistant/src/security/secure-keys.ts`                          | Async secure key CRUD via CES and encrypted file store                             |
-| `assistant/src/tools/credentials/metadata-store.ts`              | JSON file metadata CRUD for credential records                                     |
-| `assistant/src/tools/credentials/broker.ts`                      | Brokered credential access with policy enforcement and transient send              |
-| `assistant/src/tools/credentials/policy-validate.ts`             | Policy input validation (allowedTools, allowedDomains)                             |
-| `assistant/src/permissions/secret-prompter.ts`                   | HTTP secret_request/secret_response flow                                           |
-| `assistant/src/security/secret-scanner.ts`                       | Prefix + shape-based secret regex detection (used by display-time `redactSecrets`) |
-| `assistant/src/security/secret-ingress.ts`                       | Ingress check on user messages: prefix + plugin patterns + token-shape heuristic   |
-| `assistant/src/security/plugin-secret-patterns.ts`               | Registry of plugin-declared `credentialKeyPatterns` feeding detection/redaction    |
-| `assistant/src/util/log-redact.ts`                               | Pino log serializers — prefix-based redaction for logs                             |
-| `clients/web/src/domains/chat/components/secret-prompt-card.tsx` | UI for secure credential entry                                                     |
-
----
-
 ## Channel-Agnostic Scoped Approval Grants
 
 Scoped approval grants are a channel-agnostic primitive that allows a guardian's approval decision on one channel (e.g., Telegram) to authorize a tool execution on a different channel (e.g., phone). Each grant authorizes exactly one tool execution and is consumed atomically.
@@ -268,36 +156,6 @@ Two scope modes exist:
 | ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `request_id`     | `requestId`                | Grant is bound to a specific pending confirmation request. Consumed by matching the request ID.                                                                                       |
 | `tool_signature` | `toolName` + `inputDigest` | Grant is bound to a specific tool invocation identified by tool name and a canonical SHA-256 digest of the input. Consumed by matching both fields plus optional context constraints. |
-
-### Lifecycle Flow
-
-```mermaid
-sequenceDiagram
-    participant Caller as Non-Guardian Caller (Voice)
-    participant Session as Session / Agent Loop
-    participant Bridge as Voice Session Bridge
-    participant Guardian as Guardian (Telegram)
-    participant Interception as Approval Interception
-    participant GrantStore as Scoped Grant Store (SQLite)
-
-    Caller->>Session: Tool invocation triggers confirmation_request
-    Session->>Bridge: confirmation_request event
-    Note over Bridge: Non-guardian voice call cannot prompt interactively
-
-    Bridge->>Session: ASK_GUARDIAN_APPROVAL marker in agent response
-    Session->>Guardian: "Approve [tool] with [args]?" (Telegram)
-
-    Guardian->>Interception: "yes" / approve_once callback
-    Interception->>Session: handleChannelDecision(approve_once)
-    Interception->>GrantStore: createScopedApprovalGrant(tool_signature)
-    Note over GrantStore: Grant minted with 5-min TTL
-
-    Note over Bridge: On next confirmation_request for same tool+input...
-    Bridge->>GrantStore: consumeScopedApprovalGrantByToolSignature()
-    GrantStore-->>Bridge: { ok: true, grant }
-    Bridge->>Session: handleConfirmationResponse(allow)
-    Note over GrantStore: Grant status: active -> consumed (CAS)
-```
 
 ### Security Invariants
 
@@ -314,24 +172,3 @@ sequenceDiagram
 6. **Identity-bound** -- The guardian identity is verified at the approval interception level before a grant is minted. A sender whose `externalUserId` does not match the expected guardian cannot mint a grant.
 
 7. **Persistent storage** -- Grants are stored in the SQLite `scoped_approval_grants` table, which survives daemon restarts. This ensures fail-closed behavior across restarts: consumed grants remain consumed, and no implicit "reset to allowed" occurs.
-
-### Key Source Files
-
-| File                                                                 | Role                                                                          |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `assistant/src/approvals/scoped-approval-grants.ts`                  | CRUD, atomic CAS consume, expiry sweep, context-based revocation              |
-| `assistant/src/persistence/migrations/033-scoped-approval-grants.ts` | SQLite schema migration for the `scoped_approval_grants` table                |
-| `assistant/src/security/tool-approval-digest.ts`                     | Canonical JSON serialization + SHA-256 digest for tool signatures             |
-| `assistant/src/runtime/routes/guardian-approval-interception.ts`     | Grant minting on guardian approve_once decisions (`tryMintToolApprovalGrant`) |
-| `assistant/src/calls/voice-session-bridge.ts`                        | Voice consumer: checks and consumes grants before auto-denying                |
-
-### Test Coverage
-
-| Test file                                                      | Scenarios covered                                                                                                                     |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `assistant/src/__tests__/scoped-approval-grants.test.ts`       | Store CRUD, request_id consume, tool_signature consume, expiry, revocation, digest stability                                          |
-| `assistant/src/__tests__/voice-scoped-grant-consumer.test.ts`  | Voice bridge integration: grant-allowed, no-grant-denied, tool-mismatch, guardian-bypass, one-time-use, revocation on call end        |
-| `assistant/src/__tests__/guardian-grant-minting.test.ts`       | Grant minting: callback/engine/legacy paths, informational-skip, reject-skip, identity-mismatch, stale-skip, TTL verification         |
-| `assistant/src/__tests__/scoped-grant-security-matrix.test.ts` | Security matrix: requester identity mismatch, concurrent CAS, persistence across restart, fail-closed default, cross-scope invariants |
-
----

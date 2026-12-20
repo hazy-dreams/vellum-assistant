@@ -55,21 +55,6 @@ Browse to **http://localhost:3000** and log in normally.
 > frontend-only mode — the core UI and auth flow work without the
 > daemon.
 
-### How the proxy works
-
-The client makes relative API requests (e.g. `fetch("/v1/feed")`).
-In development, Vite's proxy intercepts these and forwards them to
-the backend. In production, an infrastructure reverse proxy (nginx,
-cloud LB, etc.) does the same routing. The client code is identical
-in both environments — no environment-specific base URLs.
-
-```
-Development:   Browser ─► Vite :3000 ─(proxy)─► Django :8000
-Production:    Browser ─► Reverse proxy ─► Django
-```
-
-Reference: [Vite server.proxy docs](https://vite.dev/config/server-options#server-proxy)
-
 ### Other commands
 
 ```bash
@@ -87,12 +72,6 @@ development for `clients/web` components — the ones tied to the app
 `@vellumai/design-library`. Design-system primitives live in their own
 Storybook (`packages/design-library`, port 6006).
 
-Both Storybooks are published off `main` and cross-link to each other
-from the toolbar above the canvas:
-
-- Web: <https://storybook.vellum.ai/web/main/>
-- Design library: <https://storybook.vellum.ai/design-library/main/>
-
 ```bash
 cd clients/web
 bun run storybook          # dev server → http://localhost:6007
@@ -107,11 +86,6 @@ the wiring matches the design library Storybook so components render
 with the same `data-theme` tokens they get in the running app. A
 `MemoryRouter` decorator wraps every story so components using
 `react-router` work without setup.
-
-The Storybook also runs automatically as part of `vel up` (alongside
-the design library Storybook on `:6006`) — see the
-[`vel` README](https://github.com/vellum-ai/vellum-assistant-platform/blob/main/vel/README.md)
-for the multi-service workflow.
 
 ## Testing
 
@@ -145,56 +119,6 @@ patterns (Zustand + TanStack Query).
 
 See [`docs/STYLE_GUIDE.md`](./docs/STYLE_GUIDE.md) for naming, imports,
 TypeScript rules, and formatting.
-
-**Feature boundaries are enforced by lint.** Each folder under
-`src/domains/` is meant to be a self-contained feature — its own data,
-components, hooks, and tests. When one feature reaches into another's
-internals, that creates a hidden coupling: changing the source can
-break the consumer, even though they're supposed to be independent.
-The custom ESLint rule [`local/no-cross-domain-imports`](./eslint-rules/no-cross-domain-imports.mjs)
-fails CI on any new `@/domains/<y>/...` import from inside
-`src/domains/<x>/...` when `x !== y`. Existing legacy imports are
-listed in [`.cross-domain-allowlist.json`](./.cross-domain-allowlist.json)
-while we lift the shared pieces up to the top-level shared directories
-(`hooks/`, `stores/`, `utils/`, `types/`, `components/`). That file
-shrinks toward zero over time — fix violations rather than adding
-entries to it. See [docs/CONVENTIONS.md](./docs/CONVENTIONS.md#how-to-decide-where-the-domain-split-is)
-for the full reasoning and the lift-vs-compose decision tree.
-
-## Directory structure
-
-```
-src/
-  App.tsx                    # root layout component
-  main.tsx                   # entry point (createRoot, RouterProvider)
-  routes.tsx                 # route tree (createBrowserRouter)
-  assistant/                 # core domain — the assistant itself
-  stores/                    # app-level Zustand stores (cross-domain)
-  domains/                   # feature modules
-    messages/                # message lifecycle
-    conversations/           # conversation CRUD, grouping, selection
-    streaming/               # SSE transport, event parsing
-    interactions/            # user-facing prompts
-  hooks/                     # cross-domain shared hooks
-  utils/                     # cross-domain shared utilities
-  types/                     # cross-domain shared types
-  lib/                       # configured third-party wrappers
-  runtime/                   # framework adapters, platform bridges
-  components/                # cross-domain shared UI
-  pages/                     # route-level page components
-  generated/                 # auto-generated code (HeyAPI) — gitignored
-```
-
-## Path alias
-
-Use `@/` to import from `src/`:
-
-```ts
-import { useMessageStore } from "@/domains/messages/message-store.js";
-```
-
-Configured in both `vite.config.ts` (`resolve.alias`) and
-`tsconfig.json` (`paths`) for editor support.
 
 ## Why library mode?
 

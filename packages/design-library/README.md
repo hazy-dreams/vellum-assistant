@@ -4,12 +4,7 @@ Shared UI component library for Vellum web applications. Built with React 19 and
 
 ## Component authoring conventions
 
-The rules live in [`AGENTS.md`](./AGENTS.md) beside this file: ref-as-prop
-(no `forwardRef`), `data-slot` on every root, function declarations, exported
-CVA variant functions, named exports only, single-file components,
-`{Component}Props` naming, and customization through props rather than
-wrappers. That file also carries the Storybook story rules and the PR review
-checklist.
+The rules live in [`AGENTS.md`](./AGENTS.md) beside this file.
 
 `AGENTS.md` is the single owner of these rules. Add a rule there, not here.
 
@@ -29,29 +24,6 @@ const VARIANT_CLASSES: Record<Variant, string> = {
 };
 className={VARIANT_CLASSES[variant]}
 ```
-
-Choose the pattern that fits the component's complexity:
-
-| Pattern | When to use | Examples |
-|---|---|---|
-| `Record<Variant, string>` map | Simple lookups — 1–2 axes with short class strings | Button, Typography |
-| [`cva`](https://cva.style/docs) (class-variance-authority) | Long base classes, `VariantProps` type extraction, `defaultVariants`, compound variants | Tag, Badge, Alert |
-| `cn()` (clsx + tailwind-merge) | Boolean toggles, className overrides, merge scenarios | Card, any component with `className` prop |
-
-**`cva` is for declarative variant definitions** — it provides type-safe
-`VariantProps`, `defaultVariants`, and compound variant support. **`Record`
-maps are simpler** — use them when you just need a lookup table. **`cn()` is
-always used for className merging** — it pairs with both CVA and Record
-patterns.
-
-References:
-- [Tailwind CSS — Detecting classes in source files](https://tailwindcss.com/docs/detecting-classes-in-source-files#dynamic-class-names)
-- [CVA docs](https://cva.style/docs)
-
-## File organization
-
-Components are single flat files in `src/components/`. See
-[`AGENTS.md`](./AGENTS.md) for when a component earns its own directory.
 
 ## Usage
 
@@ -76,20 +48,6 @@ compiles on the fly. This means:
 
 - **No build step required** — clone, `bun install`, and start developing.
   Changes to design library components are picked up immediately by HMR.
-- **Consumer apps must list this package's dependencies** in their own
-  `package.json` (e.g. `react-markdown`, `remark-gfm`, Radix packages).
-  Because the `file:` link resolves to raw source, TypeScript resolves
-  imports through the consumer's `node_modules`. These deps are deduplicated
-  at runtime by Vite — they only need to be listed for type resolution.
-
-For multi-consumer setups or when build times become a concern, consider
-the [compiled package strategy](https://turborepo.dev/docs/core-concepts/internal-packages#compiled-packages)
-instead.
-
-References:
-- [Turborepo — Internal Packages: Just-in-Time strategy](https://turborepo.dev/docs/core-concepts/internal-packages#just-in-time-packages)
-- [Hiroki Osame — Think twice before importing package source files](https://hirok.io/posts/importing-source-files-in-dev) (tradeoffs of source imports)
-
 ### Tailwind and token setup
 
 The consuming app must import the design token stylesheet and include this
@@ -100,16 +58,6 @@ package's source in its Tailwind source scan:
 @import "@vellumai/design-library/tokens.css";
 @source "../node_modules/@vellumai/design-library/src";
 ```
-
-The token stylesheet provides:
-
-- **CSS custom properties** for all three themes (light, dark, velvet)
-- **`@custom-variant dark`** wired to `data-theme="dark"` — enables `dark:`
-  utility prefixes ([Tailwind v4 docs](https://tailwindcss.com/docs/dark-mode#using-a-data-attribute))
-- **`@theme` bridge** registering `--background`, `--foreground`, and
-  `--font-sans` as Tailwind theme variables — generates `bg-background`,
-  `text-foreground`, etc. ([Tailwind v4 docs](https://tailwindcss.com/docs/theme))
-- **`@utility` classes** for typography and button variants
 
 Theme selection is controlled by a `data-theme` attribute on an ancestor element:
 
@@ -138,49 +86,9 @@ layers that work together — follow this checklist when adding or modifying tok
    multiple CSS properties (like the `text-title-large` typography classes)
    should be registered with `@utility` at the bottom of the file.
 
-**Tokens not yet migrated from the platform repo:**
-The platform's `globals.css` includes additional token categories (spacing scale,
-border-radius scale, shadows, color ramps like Moss/Stone/Forest/Amber) that
-have not been brought into the design library yet. These should be added
-incrementally as components that need them are migrated. When adding them, follow
-the same three-step pattern above and keep values in sync with the platform's
-[`appTheme.css`](https://github.com/vellum-ai/vellum-assistant-platform/blob/main/web/src/app/(app)/appTheme.css)
-and [`globals.css`](https://github.com/vellum-ai/vellum-assistant-platform/blob/main/web/src/app/globals.css).
-
-## Customization
-
-Components expose callback or component props for injecting
-domain-specific behavior. The library provides sensible defaults;
-consumers override only what they need.
-
-```tsx
-import { MarkdownMessage } from "@vellumai/design-library";
-
-// Default behavior — links open in a new tab with noopener noreferrer
-<MarkdownMessage content={text} />
-
-// Custom link rendering — pass a component via the linkComponent prop
-<MarkdownMessage content={text} linkComponent={MyCustomLink} />
-```
-
-This is the standard composition pattern used by
-[react-markdown](https://github.com/remarkjs/react-markdown#components)
-(`components` prop),
-[MUI](https://mui.com/material-ui/integrations/routing/) (`component`
-prop), and [Radix](https://www.radix-ui.com/docs/primitives/guides/composition)
-(`asChild`).
-
-References:
-- [React — Passing Props to a Component](https://react.dev/learn/passing-props-to-a-component)
-
 ## Storybook
 
 [Storybook](https://storybook.js.org/) provides isolated component development and auto-generated documentation.
-
-Both Storybooks are published off `main` and cross-link to each other from the toolbar above the canvas:
-
-- Design library: <https://storybook.vellum.ai/design-library/main/>
-- Web (`clients/web`): <https://storybook.vellum.ai/web/main/>
 
 ```bash
 cd packages/design-library
@@ -209,10 +117,6 @@ Playwright Chromium is installed automatically by the [`@playwright/browser-chro
 ### MCP (AI agent integration)
 
 The [`@storybook/addon-mcp`](https://github.com/storybookjs/mcp) addon exposes component metadata (props, stories, variants) via the [Model Context Protocol](https://modelcontextprotocol.io/). AI coding agents (Claude, Cursor, Copilot, etc.) can discover and correctly use design library components when this Storybook is running.
-
-### npm publishing
-
-The `"files"` field in `package.json` allowlists `src/` for the npm tarball, which excludes `.storybook/` config and `storybook-static/` build output ([npm docs](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#files)). Colocated `*.stories.tsx` files under `src/` are included in the tarball but are harmless to consumers — this matches the convention used by most design system packages. To exclude stories from the tarball for size optimization, add an `.npmignore` with `**/*.stories.tsx`.
 
 ## Peer dependencies
 

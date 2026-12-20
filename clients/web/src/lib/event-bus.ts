@@ -196,8 +196,7 @@ export interface BusEventMap {
    * router) subscribe here to take action.
    *
    * Publishers: Electron deep links, the notification tap handler,
-   * push-registration, and Capacitor `appUrlOpen` — see
-   * docs/EVENT_BUS.md for the per-event table. `deeplink.unknown` is a
+   * push-registration, and Capacitor `appUrlOpen`. `deeplink.unknown` is a
    * no-action signal (consumers log and drop it) so the bridge surface
    * stays exhaustive.
    */

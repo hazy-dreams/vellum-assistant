@@ -160,8 +160,6 @@ For questions the docs and CLI can't answer (internal architecture, how a specif
    - `clients/` - End-user surfaces (web SPA, iOS, Android, macOS, Windows, Linux, Chrome extension)
    - `skills/` — Bundled skill definitions
    - `ARCHITECTURE.md` — Cross-system index
-   - `assistant/ARCHITECTURE.md` — Runtime internals
-   - `gateway/ARCHITECTURE.md` — Gateway internals
    - `assistant/docs/architecture/` — Detailed architecture docs (security, memory, etc.)
 6. Read the relevant source files to answer the question.
 

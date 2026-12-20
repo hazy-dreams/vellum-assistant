@@ -49,14 +49,6 @@ teardown. All parent deliveries enqueue even when idle and trigger the existing
 queue drain after turn finalization, so simultaneous outcomes share its processing
 lock and retry behavior.
 
-PCM is framed into at most 100ms chunks, with the first available samples emitted
-immediately. Socket emission runs roughly 500ms ahead of estimated playback,
-keeping prefetched synthesis from flooding the relay queue. Pacing waits stay
-outside the shared outbound-frame queue and abort with the turn, so cancellation
-and control frames are not delayed. Assistant audio recordings contain only
-frames successfully sent to the transport. Hands-free clients reconnect on retryable
-relay closes, including legacy backpressure code 4013.
-
 The pending queue is session-local; this does not add a durable notification ledger
 or client playback acknowledgements. Task records and worker output retain their
 existing persistence. Completed-playback receipts mean that reply audio was sent

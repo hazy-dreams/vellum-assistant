@@ -134,13 +134,6 @@ their existing handled/suppressed semantics.
 
 ## Lifecycle
 
-```
-Producer → NotificationSignal → Source-Active Gate → Candidate Generation → Decision Engine (LLM) → Deterministic Checks → Broadcaster → Conversation Pairing → Adapters → Delivery
-                                                              ↑                                                            ↓
-                                                      Preference Summary                                    notification_conversation_created SSE event
-                                                      Conversation Candidates                               (creation-only — not emitted on reuse)
-```
-
 ### 1. Signal
 
 A producer calls `emitNotificationSignal()` with a free-form event name, attention hints (urgency, requiresAction, deadlineAt), and a context payload. The signal is persisted as a `notification_events` row. A `dedupeKey` the producer passes is claimed by that row on insert, with no time window: a later signal carrying a key an existing row holds gets no row of its own and returns `deduplicated: true` before anything below runs. See [Choosing `dedupeKey`](#choosing-dedupekey).
@@ -200,40 +193,9 @@ Hard invariants that the LLM cannot override:
 
 Source-active suppression depends only on the signal, so it runs earlier — as the pre-decision gate in `emit-signal.ts` (see step 1), not as a pre-send check here.
 
-### 5. Dispatch
-
-`runtime-dispatch.ts` handles two early-exit cases (shouldNotify=false, no channels), then delegates to the broadcaster.
-
-### 6. Broadcast, Conversation Pairing, and Delivery
-
-The broadcaster (`broadcaster.ts`) iterates over selected channels (vellum first for fast SSE push), resolves destinations via `destination-resolver.ts`, pairs each delivery with a conversation via `conversation-pairing.ts`, pulls rendered copy from the decision (falling back to `copy-composer.ts` templates), and dispatches through channel adapters. Each delivery attempt is recorded in `notification_deliveries` with `conversation_id`, `message_id`, and `conversation_strategy` columns. The broadcaster emits `notification_conversation_created` SSE events for new vellum conversations.
-
 ## Channel Policy Registry
 
 `../channels/config.ts` is the **single source of truth** for per-channel notification behavior. Every `ChannelId` must have an entry in the `CHANNEL_POLICIES` map. The TypeScript `satisfies Record<ChannelId, ChannelNotificationPolicy>` constraint ensures that adding a new `ChannelId` to `channels/types.ts` will cause a compile error until a policy entry is added.
-
-Each policy defines:
-
-| Field                               | Type                   | Description                                                       |
-| ----------------------------------- | ---------------------- | ----------------------------------------------------------------- |
-| `notification.deliveryEnabled`      | `boolean`              | Whether the channel can receive notification deliveries           |
-| `notification.conversationStrategy` | `ConversationStrategy` | How conversations are materialized for deliveries on this channel |
-
-### Conversation Strategy Types
-
-| Strategy                         | Behavior                                                                                                                                                      | Used by                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `start_new_conversation`         | Pairs the delivery with a new or reused conversation, or appends to the producing one (see Conversation Pairing below).                                       | `vellum`                                                                                     |
-| `continue_existing_conversation` | Resolves the destination chat's home conversation, creating one on first delivery. The delivered post is written there only once the channel acknowledges it. | `telegram`, `slack`, `discord`, and the non-deliverable `whatsapp`, `email`, `a2a`, `plugin` |
-| `push_only`                      | Pairs nothing. The push deep-links through the vellum delivery's conversation.                                                                                | `platform`                                                                                   |
-| `not_deliverable`                | Channel cannot receive notifications. Pairing returns null IDs.                                                                                               | `phone`, `vellum-shared`                                                                     |
-
-### Helper Functions
-
-- `getDeliverableChannels()` -- returns all `ChannelId` values where `deliveryEnabled` is true
-- `getChannelPolicy(channelId)` -- returns the full policy object for a channel
-- `isNotificationDeliverable(channelId)` -- boolean check for delivery eligibility
-- `getConversationStrategy(channelId)` -- returns the conversation strategy for a channel
 
 ### How to Add a New Channel
 
@@ -255,79 +217,9 @@ Before an adapter sends a notification, `pairDeliveryWithConversation()` (in `co
 
 Pairing is resilient: errors are caught and logged, and a pairing failure never breaks the delivery pipeline.
 
-## Multi-Surface Copy Architecture
-
-The system produces **three distinct copy outputs** per notification:
-
-| Output                    | Purpose                                          | Verbosity                |
-| ------------------------- | ------------------------------------------------ | ------------------------ |
-| `title` + `body`          | OS notification banner (desktop and mobile apps) | Short and glanceable     |
-| `deliveryText`            | Channel-native chat message text (Telegram)      | Natural chat phrasing    |
-| Conversation seed message | Opening message in the notification conversation | Richer and context-aware |
-
-### How It Works
-
-1. The **decision engine** can produce `title`/`body` (popup copy), `deliveryText` (chat copy), and `conversationSeedMessage` (richer conversation content) per channel.
-2. **Adapters** use the surface-appropriate field:
-   - Vellum notifications use `title` + `body`.
-   - Telegram delivery prefers `deliveryText` and falls back to `conversationSeedMessage`, then `body`, then `title`.
-3. **Conversation pairing** uses the conversation seed as the conversation's opening message:
-   - If the LLM produced a valid `conversationSeedMessage`, it is used directly (after a sanity check rejects empty, too-short, JSON dumps, or excessively long values).
-   - Otherwise, the **runtime conversation seed composer** (`conversation-seed-composer.ts`) generates a deterministic, surface-aware seed.
-
-### Surface-Aware Verbosity
-
-The conversation seed composer adapts verbosity to the delivery surface:
-
-| Channel    | Default Interface | Verbosity | Style                                          |
-| ---------- | ----------------- | --------- | ---------------------------------------------- |
-| `vellum`   | `macos`           | Rich      | 2-4 short sentences with context and next step |
-| `telegram` | `telegram`        | Compact   | 1-2 concise sentences                          |
-
-Interface inference strategy:
-
-1. Explicit `interfaceHint` in the signal's `contextPayload` (if valid `InterfaceId`).
-2. `sourceInterface` from the originating conversation (if valid `InterfaceId`).
-3. Channel default mapping (`vellum` → `macos` → rich, `telegram` → `telegram` → compact).
-
-### Example: Reminder Notification
-
-**Native popup (vellum/macos):**
-
-```
-Title: Reminder
-Body:  Take out the trash
-```
-
-**Telegram chat delivery (`deliveryText`):**
-
-```
-Take out the trash
-```
-
-**Conversation seed on vellum/macos (rich):**
-
-```
-Reminder. Take out the trash. Action required.
-```
-
 ## Conversation Surfacing via `notification_conversation_created` Event (Creation-Only)
 
 The `notification_conversation_created` SSE event is emitted **only when a brand-new conversation is actually created** by the broadcaster. Reused conversations do not trigger it.
-
-This is enforced in `broadcaster.ts` by gating the event emission on `pairing.createdNewConversation === true`:
-
-```ts
-// Emit notification_conversation_created only when a NEW conversation was
-// actually created. Reusing an existing conversation should not fire the SSE
-// event — the client already knows about the conversation.
-if (
-  pairing.createdNewConversation &&
-  pairing.strategy === "start_new_conversation"
-) {
-  // ... emit SSE event
-}
-```
 
 When a vellum notification conversation **is** newly created (strategy `start_new_conversation`), the broadcaster emits the SSE event **immediately**, before slower channel deliveries such as Telegram, so a slow channel send cannot delay it.
 
@@ -350,33 +242,17 @@ Schedules (both recurring and one-shot) carry optional routing metadata that con
 
 ### Routing Intent Model
 
-The `routing_intent` field on each `schedule_jobs` row specifies the desired channel coverage:
-
 | Intent           | Behavior                                              | When to use                                                  |
 | ---------------- | ----------------------------------------------------- | ------------------------------------------------------------ |
 | `single_channel` | Delivers on exactly one channel                       | Schedules that should reach the user in one place            |
 | `multi_channel`  | Ensures delivery on 2+ channels when 2+ are connected | Important schedules the user wants on both desktop and phone |
 | `all_channels`   | Forces delivery on every connected channel            | Critical schedules that must reach the user everywhere       |
 
-The default is `all_channels`. Routing intent is persisted in the `schedule_jobs` table (`routing_intent` column) and carried through the notification signal as `routingIntent`.
-
 ### Routing Hints
 
 The `routing_hints_json` field is free-form JSON metadata passed alongside the routing intent. It flows through the signal as `routingHints` and is included in the decision engine prompt, allowing producers to communicate channel preferences or contextual hints without requiring schema changes.
 
 ### Trigger-Time Enforcement Flow
-
-When a schedule fires in `notify` mode, the routing metadata flows through the notification pipeline with a post-decision enforcement step:
-
-```
-Schedule fires (schedule worker: runDueSchedulesOnce in scheduler.ts, notify mode)
-  → emitScheduleNotifySignal (scheduler.ts)
-    → emitNotificationSignal({ routingIntent, routingHints })
-      → Decision Engine (LLM selects channels)
-        → enforceRoutingIntent() (post-decision guard)
-          → Deterministic Checks
-            → Broadcaster → Adapters → Delivery
-```
 
 `contextPayload.channelAllowlist` is an exclusive channel set. When present, emit-signal intersects it with connected channels, skips urgent vellum/platform force, and skips routing-intent expansion. `--preferred-channels` stays additive and is ignored when an allowlist is present. Access-request signals still force the in-app vellum card.
 
@@ -391,18 +267,6 @@ When enforcement changes the decision, the updated channel selection is re-persi
 ### Single-Schedule Fanout
 
 A key design principle: **one schedule produces one notification signal that fans out to multiple channels**. The user never needs to create separate schedules for each channel. The routing intent metadata on the single schedule controls the fanout behavior, and the notification pipeline handles per-channel copy rendering, conversation pairing, and delivery through the existing adapter infrastructure.
-
-### Data Flow
-
-```
-schedule_jobs table (routing_intent, routing_hints_json)
-  → schedule-store.ts: claimDueSchedules() reads routing metadata
-    → scheduler.ts: emitScheduleNotifySignal({ routingIntent, routingHints })
-      → emitNotificationSignal({ routingIntent, routingHints })
-        → signal.ts: NotificationSignal.routingIntent / routingHints
-          → decision-engine.ts: evaluateSignal() → enforceRoutingIntent()
-            → broadcaster.ts: fan-out to selected channel adapters
-```
 
 ## Channel Delivery Architecture
 
@@ -458,51 +322,6 @@ Guardian dispatch follows this same path and uses the optional `onConversationCr
 
 For notification flows that create conversations, the conversation must be created **before** the SSE event is emitted. This ensures a client can immediately fetch the conversation contents when it receives the conversation-created event.
 
-## Conversation Decision Audit Trail
-
-Every conversation routing decision is persisted for observability:
-
-### Decision-Level Audit (`notification_decisions`)
-
-When the decision is persisted, a `conversationActions` summary is included in `validationResults`:
-
-```json
-{
-  "conversationActions": {
-    "vellum": "start_new",
-    "telegram": "reuse:conv-abc-123"
-  }
-}
-```
-
-### Delivery-Level Audit (`notification_deliveries`)
-
-Three columns on `notification_deliveries` record the per-channel conversation decision:
-
-| Column                       | Type    | Description                                                                                                 |
-| ---------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
-| `conversation_action`        | TEXT    | `'start_new'` or `'reuse_existing'` — what the model decided                                                |
-| `conversation_target_id`     | TEXT    | The candidate `conversationId` when action is `reuse_existing`                                              |
-| `conversation_fallback_used` | INTEGER | `1` if `reuse_existing` was attempted but the target was invalid, so a new conversation was created instead |
-
-### Query Examples
-
-```sql
--- Conversation reuse decisions with fallback tracking
-SELECT d.channel, d.conversation_action, d.conversation_target_id,
-       d.conversation_fallback_used, d.conversation_id
-FROM notification_deliveries d
-WHERE d.conversation_action IS NOT NULL
-ORDER BY d.created_at DESC
-LIMIT 20;
-
--- Reuse failures (model hallucinated an invalid conversation ID)
-SELECT d.channel, d.conversation_target_id, d.conversation_id
-FROM notification_deliveries d
-WHERE d.conversation_fallback_used = 1
-ORDER BY d.created_at DESC;
-```
-
 ## Guardian Multi-Request Disambiguation in Reused Conversations
 
 When the decision engine routes multiple guardian questions to the **same** conversation (via `reuse_existing`), those questions share a single conversation. The guardian needs a way to indicate which question they are answering. This is handled via **request-code disambiguation**.
@@ -528,35 +347,6 @@ When several requests are pending and the reply names none of them, the router a
 - where classification runs, for any reply it does not resolve to one request. `runApprovalConversationTurn()` returns `keep_pending` for indecision and for every failure (generator error, malformed output, a decision with no target), so on those channels any other code-less reply is consumed here.
 
 Where classification does not run, any other code-less reply falls through to the normal message pipeline. With one request pending, a `keep_pending` classification returns the engine's own reply as `nl_keep_pending`: the channel intercept treats it as consumed, while `conversation-routes.ts` lets the message through. Every decision applies through `applyGuardianDecision()`. The end-to-end map is [docs/guardian-request-flow.md](../../docs/guardian-request-flow.md).
-
-## Key Files
-
-| File                            | Purpose                                                                                                    |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `../channels/config.ts`         | Channel policy registry -- single source of truth for per-channel notification behavior                    |
-| `emit-signal.ts`                | Single entry point for producers; orchestrates the full pipeline; runs the source-active pre-decision gate |
-| `signal.ts`                     | `NotificationSignal` and `AttentionHints` type definitions                                                 |
-| `types.ts`                      | Channel adapter interfaces, delivery types, decision output contract, `ConversationAction` union           |
-| `conversation-candidates.ts`    | Builds per-channel candidate set of recent notification conversations for the decision engine              |
-| `conversation-pairing.ts`       | Materializes conversation + message per delivery based on channel strategy                                 |
-| `decision-engine.ts`            | LLM-based routing with forced tool_choice; deterministic fallback                                          |
-| `deterministic-checks.ts`       | Post-decision pre-send gate checks (schema, dedupe, channel availability, copy quality)                    |
-| `runtime-dispatch.ts`           | Dispatch gating (no-op decisions, empty channels)                                                          |
-| `broadcaster.ts`                | Fan-out to channel adapters with delivery audit trail; emits `notification_conversation_created` SSE event |
-| `copy-composer.ts`              | Template-based fallback notification copy when LLM copy is unavailable                                     |
-| `conversation-seed-composer.ts` | Surface-aware conversation seed generation (richer than notification copy)                                 |
-| `destination-resolver.ts`       | Resolves per-channel endpoints (Telegram and Slack chat ID, Discord user ID)                               |
-| `adapters/macos.ts`             | Vellum adapter -- broadcasts `notification_intent` via SSE with deep-link metadata                         |
-| `adapters/platform.ts`          | Platform adapter: posts to the platform push-dispatch endpoint for native mobile push                      |
-| `adapters/telegram.ts`          | Telegram adapter: calls the Telegram Bot API through `messaging/providers/telegram-bot/send.ts`            |
-| `adapters/slack.ts`             | Slack adapter: posts to the guardian's DM through `messaging/providers/slack/send.ts`                      |
-| `adapters/discord.ts`           | Discord adapter: sends to the guardian's DM through `messaging/providers/discord/send.ts`                  |
-| `preference-extractor.ts`       | Detects notification preferences in conversation messages                                                  |
-| `preference-summary.ts`         | Builds preference context string for the decision engine prompt                                            |
-| `preferences-store.ts`          | Create and list for the `notification_preferences` table                                                   |
-| `events-store.ts`               | CRUD for `notification_events` table                                                                       |
-| `decisions-store.ts`            | CRUD for `notification_decisions` table                                                                    |
-| `deliveries-store.ts`           | CRUD for `notification_deliveries` table                                                                   |
 
 ## How to Add a New Notification Producer
 

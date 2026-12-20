@@ -221,21 +221,6 @@ terms. This integration selects a separately installed, unmodified Claude Code
 binary; it does not patch that binary. Review the linked terms before shipping
 or redistributing an application containing the dependency.
 
-## Verification
-
-Tests use injected SDK transports, synthetic events and an in-memory MCP client.
-They do not sign in, read credentials, or make paid/subscription model calls.
-Auth, inference, session integrity, permissions, event ordering, cancellation,
-profile routing and UI settings have focused tests. Real Claude login, live
-model/tool streaming, OS packaging and end-to-end scheduled wake/resume remain
-manual validation requirements before release. The draft is not a live parity
-certification.
-
-Official references: [SDK TypeScript reference](https://code.claude.com/docs/en/agent-sdk/typescript),
-[custom tools](https://code.claude.com/docs/en/agent-sdk/custom-tools),
-[sessions](https://code.claude.com/docs/en/agent-sdk/sessions), and
-[SDK changelog](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md).
-
 ## Model discovery
 
 The Claude subscription profile picker asks the installed SDK for its supported
@@ -287,15 +272,6 @@ Unsupported channels and legacy native interfaces receive truthful fallback
 instead of an unanswerable card. Requests share the question timeout budget;
 abort and timeout clean up pending state. Reconnect during a live prompt is
 supported; suspension across a daemon restart is not promised.
-
-Offline regressions cover foreground/helper/foreground byte-identical tool
-schemas, one native session with appended-only requests, no historical action
-replay, unchanged prior-message prefixes, owner direct/skill-dispatch parity,
-non-owner restrictions, and real pending-question lifecycle with
-simulated human responses. Model, system prompt, tool and canonical-history
-changes do not invalidate reuse.
-Same-session reuse preserves cache opportunities, not guaranteed server hits or
-quota savings. These tests do not certify real client delivery or OS grants.
 
 ## Session completion in the Juno branch
 

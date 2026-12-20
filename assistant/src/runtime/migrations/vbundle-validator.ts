@@ -96,9 +96,8 @@ export type ManifestType = z.infer<typeof ManifestSchema>;
 //
 // Older runtime versions wrote a six-field manifest with `schema_version: "1.0"`,
 // `files`, `size` (per-entry), and a self-referencing `manifest_sha256` field.
-// Existing on-disk artifacts produced by those versions — backup snapshots,
-// cross-version migration bundles — must keep validating after upgrade,
-// per AGENTS.md "no silent breaks of persisted state".
+// Existing on-disk artifacts produced by those versions (backup snapshots,
+// cross-version migration bundles) must keep validating after upgrade.
 //
 // We accept legacy bundles via a fallback parse + translator so the rest of
 // the validation pipeline (per-file hash + size verification) only ever sees

@@ -12,8 +12,7 @@ import { useTranslation } from "@/i18n";
  * tool call and the standalone prompt card) and the menu is the same control in
  * both. It is a domain wrapper rather than a design-library part: the library
  * already ships the primitive this renders, and a menu whose items are this
- * app's permission decisions is the app layer's to name
- * (`packages/design-library/AGENTS.md`, rule 7).
+ * app's permission decisions is the app layer's to name.
  *
  * `ActionMenu` is what makes the trigger's `aria-haspopup` true rather than
  * decorative. It brings the APG menu-button keyboard pattern and layered

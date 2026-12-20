@@ -105,9 +105,8 @@ function printHelp(): void {
 
 function createClient(assistantName?: string): AssistantClient {
   // When `--assistant <name>` is provided, resolve the display name or
-  // explicit ID through the standard lookup helper (see cli/AGENTS.md
-  // "Assistant targeting convention"). Exact ID wins over display-name
-  // matches; ambiguous names fail loudly.
+  // explicit ID through the standard lookup helper. Exact ID wins over
+  // display-name matches; ambiguous names fail loudly.
   let assistantId: string | undefined;
   if (assistantName) {
     const result = lookupAssistantByIdentifier(assistantName);

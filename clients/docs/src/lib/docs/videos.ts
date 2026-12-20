@@ -3,7 +3,7 @@
  *
  * Pages reference a video by slug rather than passing its metadata inline, so
  * a video that belongs on two pages carries one title, one duration, and one
- * poster. See clients/docs/AGENTS.md → "Embedding a how-to video".
+ * poster.
  */
 
 export interface DocsVideo {

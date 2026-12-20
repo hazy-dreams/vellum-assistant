@@ -17,8 +17,6 @@ to eyeball which hooks fire during a conversation.
 For the full plugin authoring guide — manifest shape, every contribution
 surface, hook patterns, and conventions — see
 [`plugins/README.md`](../../../../plugins/README.md).
-[`simple-memory`](../../../../plugins/simple-memory/) is the
-canonical reference implementation that exercises every wired surface.
 
 ## What it does
 

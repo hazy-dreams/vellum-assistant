@@ -2,7 +2,7 @@
 
 This repository is a personal fork of Vellum Assistant, maintained to run one assistant locally on a Mac. You can fork it or clone it and run your own assistant. Nothing in the repository belongs to a particular person: your assistant's settings, memory, credentials and conversations are created on your machine when you set it up, and they never live in Git.
 
-The official Vellum downloads, cloud sign-in and `bun install -g vellum` package in the main [README](README.md) install upstream Vellum, not this fork. Use the steps below instead.
+Official Vellum downloads, cloud sign-in and the `bun install -g vellum` package install upstream Vellum, not this fork. Use the steps below instead.
 
 > **Status:** these steps are written from the code. Nobody has yet run them from scratch on a clean Mac. If a step doesn't match what you see, please open an issue.
 
@@ -142,4 +142,4 @@ One feed serves one architecture (Apple silicon by default). Updates only work w
 - Credentials: the local credential store, never in config files or Git.
 - Memory, conversations and personality files: the assistant's workspace under `~/.local/share/vellum/`.
 
-None of these are committed. Before you push changes to a public fork, check your diff for phone numbers, emails, chat IDs and local paths; test fixtures use reserved `555-01xx` numbers, `example.com` emails and all-zero UUIDs (the repo's pre-commit hook enforces the first two).
+None of these are committed. Before you push changes to a public fork, check your diff for phone numbers, emails, chat IDs and local paths; test fixtures use reserved `555-01xx` numbers, `example.com` emails and all-zero UUIDs (the pre-commit hook blocks quoted real emails and only warns about phone numbers).

@@ -74,7 +74,7 @@ function notifyAppChanged(
  * reports through the typed `resolvedAppId` side channel, so an omitted-id call
  * still refreshes surfaces, rebroadcasts, and re-deploys instead of silently
  * no-op'ing. The hook must not infer the id by re-parsing the LLM-facing
- * `result.content` (see assistant/AGENTS.md § Post-execution hooks).
+ * `result.content`; `source-boundary-guard.test.ts` enforces it.
  */
 function resolveHookAppId(
   input: Record<string, unknown>,

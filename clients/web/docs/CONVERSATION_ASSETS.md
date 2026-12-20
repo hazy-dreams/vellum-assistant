@@ -21,10 +21,6 @@ from loaded conversation history. Those counts describe loaded history only;
 camera-frame classification is unavailable on that path. Authorization failures,
 405 responses, and server errors do not enable the compatibility fallback.
 
-The platform exposes attachment collection GET requests through its authenticated
-runtime proxy. POST retains its upload handler. DELETE routing and attachment
-cleanup are separate concerns.
-
 ## Diagnostics
 
 The request-scoped query provider installs one asset-query observer once the
@@ -39,11 +35,6 @@ template, supported filters and pagination, scoped identifiers, status and error
 category, retry state, and cached-data availability. Request bodies, response
 bodies, credentials, filenames, and file contents are excluded. Collection is
 best-effort, and changing user or organization clears prior asset events.
-
-Pagination diagnostics include loaded offsets and the requested offset for an
-initial load or next page. A multi-page refresh can fail on any loaded page, so
-its failed offset is recorded as unknown. The existing error path does not retain
-upstream request IDs; diagnostics do not infer one from error text or bodies.
 
 These queries use existing retry and reconnect policies. The feature adds no
 background polling or persistent server data.

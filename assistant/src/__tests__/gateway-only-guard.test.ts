@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
  * used for external API consumption).
  *
  * The gateway is the single point of API ingress for clients, CLI, skills,
- * and user-facing tooling. See AGENTS.md "Gateway-Only API Consumption".
+ * and user-facing tooling. See gateway/AGENTS.md.
  *
  * Allowlist entries should be kept minimal — add a path here only if the
  * file genuinely needs to reference the runtime port directly (e.g., gateway
@@ -23,7 +23,6 @@ const ALLOWLIST = new Set([
 
   // --- Intentional local daemon-control paths ---
   "clients/macos/src/main/bundle-flow.ts", // Electron main calls the local gateway (gatewayPort) with a Guardian token to scan bundles
-  ".claude/skills/update/SKILL.md", // daemon health check script
 
   // --- Test fixtures that poll the daemon directly (gateway may require auth) ---
   "playwright/agent/fixtures.ts", // daemon health-check during test setup
@@ -133,7 +132,7 @@ describe("gateway-only API consumption guard", () => {
     if (violations.length > 0) {
       const message = [
         "Found non-allowlisted files referencing direct runtime URLs (port 7821).",
-        'All API requests must target gateway URLs — see AGENTS.md "Gateway-Only API Consumption".',
+        "All API requests must target gateway URLs. See gateway/AGENTS.md.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),
@@ -167,7 +166,7 @@ describe("gateway-only API consumption guard", () => {
     if (violations.length > 0) {
       const message = [
         "Found non-allowlisted files constructing URLs with RUNTIME_HTTP_PORT.",
-        'All API requests must target gateway URLs — see AGENTS.md "Gateway-Only API Consumption".',
+        "All API requests must target gateway URLs. See gateway/AGENTS.md.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),
@@ -201,7 +200,7 @@ describe("gateway-only API consumption guard", () => {
     if (violations.length > 0) {
       const message = [
         "Found non-allowlisted files constructing localhost /v1 URLs with interpolated ports.",
-        'All API requests must target gateway URLs — see AGENTS.md "Gateway-Only API Consumption".',
+        "All API requests must target gateway URLs. See gateway/AGENTS.md.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),

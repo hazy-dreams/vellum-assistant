@@ -45,34 +45,6 @@ Provision a new assistant instance and bootstrap the Vellum runtime on it.
 vellum hatch [species] [options]
 ```
 
-#### Species
-
-| Species    | Description                                       |
-| ---------- | ------------------------------------------------- |
-| `vellum`   | Default. Provisions the Vellum assistant runtime. |
-| `openclaw` | Provisions the OpenClaw runtime with gateway.     |
-
-#### Options
-
-| Option              | Description                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `-d`                | Detached mode. Start the instance in the background without watching startup progress.               |
-| `--name <name>`     | Use a specific instance name instead of an auto-generated one.                                       |
-| `--remote <target>` | Where to provision the instance. One of: `local`, `docker`, `vellum`, `custom`. Defaults to `local`. |
-
-#### Remote Targets
-
-- **`local`** -- Starts the local assistant and local gateway. Gateway source resolution order is: repo source tree, then installed `@vellumai/vellum-gateway` package.
-- **`docker`** -- Starts the assistant, gateway, and credential service in Docker containers.
-- **`vellum`** -- Hatches an assistant on the Vellum platform.
-- **`custom`** -- Recognized but not yet implemented.
-
-#### Environment Variables
-
-| Variable            | Required For | Description                                                                |
-| ------------------- | ------------ | -------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY` | Optional     | Used during setup when no Anthropic API key is already stored or prompted. |
-
 #### Examples
 
 ```bash
@@ -100,14 +72,6 @@ vellum terminal list [name] [options]
 
 Only available for managed assistants (those running in a Vellum Cloud container). Local assistants don't have a container to terminal into.
 
-#### Subcommands
-
-| Subcommand         | Description                                                        |
-| ------------------ | ------------------------------------------------------------------ |
-| _(none)_           | Open an interactive shell session inside the container.            |
-| `attach <session>` | Attach to an existing `tmux` session by name inside the container. |
-| `list`             | List the `tmux` sessions currently running inside the container.   |
-
 #### Options
 
 | Option               | Description                                                                                         |
@@ -134,8 +98,6 @@ vellum terminal list
 vellum terminal attach my-session
 vellum terminal attach my-session my-assistant
 ```
-
-This pairs well with the [`terminal-sessions` skill](https://github.com/vellum-ai/vellum-assistant/tree/main/skills/terminal-sessions), which lets the assistant create and manage its own `tmux` sessions. You can `vellum terminal attach` into one of those sessions to watch the assistant work in real time -- for example, pairing on a long-running Claude Code run.
 
 ### `retire`
 

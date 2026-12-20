@@ -13,7 +13,7 @@ import { describe, expect, test } from "bun:test";
  * 2. Declaration coverage: ensure all assistant-scope flag keys in the
  *    unified registry conform to the simple kebab-case format.
  *
- * See AGENTS.md "Assistant Feature Flags" for the full convention.
+ * See meta/feature-flags/AGENTS.md for the rest of the rules.
  */
 
 // ---------------------------------------------------------------------------
@@ -131,7 +131,7 @@ describe("assistant feature flag guard", () => {
       const message = [
         "Found production files using the legacy `skills.<id>.enabled` key format.",
         'New code must use the canonical simple kebab-case format (e.g., "browser", "contacts").',
-        'See AGENTS.md "Assistant Feature Flags" for the convention.',
+        "See meta/feature-flags/AGENTS.md.",
         "",
         "Violations:",
         ...violations.map((f) => `  - ${f}`),

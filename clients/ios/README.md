@@ -579,44 +579,6 @@ reusable workflow called from both `dev-release.yaml` and `release.yml`
 in the same repo. This keeps iOS releases in sync with the macOS
 release pipeline without cross-repo dispatch complexity.
 
-### How it works
-
-There are three release tracks:
-
-**Dev release.** `dev-release.yaml` runs from a manual
-`workflow_dispatch`. The hourly cron is disabled. It builds from `main`, and the `release-ios` job
-calls `release-ios.yaml` with `environment=dev`.
-
-**Staging release** — `/release` (slash command) runs `create-release-branch.yml`,
-which creates a `release/v*` branch. Pushing to that branch triggers
-`release.yml` with `is_staging=true`, and the `release-ios` job
-calls `release-ios.yaml` with `environment=staging`. A manual
-`workflow_dispatch` of `release.yml` from `main` also produces a staging release.
-
-**Production release** — A manual `workflow_dispatch` of `release.yml` on
-the `release/v*` branch (not `main`) sets `is_staging=false`, and the
-`release-ios` job calls `release-ios.yaml` with `environment=production`.
-
-```
-dev-release.yaml (manual workflow_dispatch)
-  └─ release-ios (uses: release-ios.yaml)
-     environment=dev → builds App Dev → TestFlight
-
-release.yml (push to release/v* or manual dispatch from main)
-  └─ release-ios (uses: release-ios.yaml)
-     environment=staging → builds App Staging → TestFlight
-
-release.yml (manual dispatch on release/v* branch)
-  └─ release-ios (uses: release-ios.yaml)
-     environment=production → builds App → TestFlight
-```
-
-### Workflow
-
-| Workflow | Trigger | Purpose |
-|----------|---------|---------|
-| `release-ios.yaml` | `workflow_call` from release workflows | Automated release builds (dev/staging/production) |
-
 ### Environment → scheme mapping
 
 | Environment | Scheme | TestFlight | ExportOptions |
@@ -634,18 +596,6 @@ internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta
 The export method stays `app-store-connect` for all environments; only
 the boolean differs.
 
-### Notifications
-
-The workflow uses the `.github/actions/send-build-alert` composite action
-on completion (`if: always()`). Failures surface in `#build-alerts` via
-`SLACK_WEBHOOK_URL`.
-
-### Why no `bun run build` before `cap sync`
-
-No web assets are bundled in the IPA (see
-[Web content delivery](#web-content-delivery)), so no web build step
-is needed before `cap sync`.
-
 ### IPA validation before upload
 
 The workflow runs
@@ -659,16 +609,6 @@ before consuming the build number.
 Workflows pin `Xcode_26.2.app` via `xcode-select`. This path is
 confirmed on the `macos-15` GitHub Actions runner image
 ([runner-images](https://github.com/actions/runner-images)).
-
-### Workflow file conventions
-
-Files are named `.yaml` (not `.yml`) to match the majority convention
-in this repo. The iOS release is a reusable `workflow_call`-only
-workflow called from the release pipelines — it intentionally has no
-`workflow_dispatch` trigger, so all iOS builds flow through the gated
-`release.yml` or `dev-release.yaml` chains. Signing steps are not
-extracted into their own reusable workflow because it's the only iOS
-workflow.
 
 ### Signing: four profiles per environment
 
@@ -763,8 +703,7 @@ ownership.
 
 `push-avatar-sender` independently controls whether the platform gives the APNs
 route sender metadata. `local-notification-avatar` controls the app-local route.
-Both default off. The signed-device cases and current rollout status are in the
-[notification avatar and local delivery QA ledger](../../docs/notification-avatar-local-qa.md).
+Both default off.
 
 #### The push payload the extension reads
 
@@ -1062,68 +1001,3 @@ All iOS signing secrets are stored as GitHub Actions secrets:
 - `IOS_PROVISIONING_PROFILE_NSE` / `_NSE_STAGING` / `_NSE_DEV`: per-environment profiles for the embedded Notification Service Extension. Same portal setup as Share (App Group only), plus Communication Notifications on the containing app's App ID and reissued `IOS_PROVISIONING_PROFILE*` secrets. See [Manual Apple Developer portal setup](#manual-apple-developer-portal-setup).
 - `APPLE_APP_ID_PROD` / `_STAGING` / `_DEV` — Numeric App Store Connect app IDs (e.g. `123456789`), passed as `--apple-id` to [`xcrun altool --upload-package`](https://keith.github.io/xcode-man-pages/altool.7.html). Each environment has its own ASC app record with its own ID.
 - `SLACK_WEBHOOK_URL` — Slack incoming webhook for `#build-alerts` notifications
-
-## Structure
-
-The iOS shell lives as a peer of `clients/web/`, not nested inside it.
-`capacitor.config.ts` in `clients/web/` points at it via `ios.path: "../ios"`,
-so `cd clients/web && bunx cap sync ios` writes generated files into
-`clients/ios/`.
-
-```
-clients/
-├── web/
-│   ├── capacitor.config.ts           # Capacitor config (edit this); ios.path: "../ios"
-│   ├── capacitor-shell/
-│   │   └── index.html                # Placeholder webDir (unused at runtime)
-│   └── package.json                  # @capacitor/* deps + ios:setup / ios:open scripts
-└── ios/
-    ├── .gitignore                    # Ignores Pods, DerivedData, xcuserdata,
-    │                                 # generated capacitor.config.json, etc.
-    ├── docs/
-    │   └── NATIVE_VOICE.md           # Live Activity, App Intents, deep links
-    ├── scripts/
-    │   └── generate-avatar-icons.ts  # Generates App/App/AvatarIcons.xcassets + Config/AvatarIcons.xcconfig
-    ├── App/
-    │   ├── App.xcodeproj/            # Open this in Xcode
-    │   │   └── xcshareddata/xcschemes/  # Shared schemes: 3 apps + AppTests
-    │   ├── App/
-    │   │   ├── Config/               # xcconfig files (Base + per-target)
-    │   │   ├── AppIcon.icon/         # Production icon (green)
-    │   │   ├── AppIcon-Staging.icon/  # Staging icon (yellow)
-    │   │   ├── AppIcon-Dev.icon/      # Dev icon (pink)
-    │   │   ├── AvatarIcons.xcassets/ # Generated avatar alternate icons (all 3 app targets)
-    │   │   ├── Assets.xcassets/      # Launch wordmark imageset lives here
-    │   │   ├── Base.lproj/           # LaunchScreen.storyboard, Main.storyboard
-    │   │   ├── AppDelegate.swift     # Universal Links + APNs token forwarding
-    │   │   ├── MyViewController.swift  # CAPBridgeViewController subclass
-    │   │   ├── NativeAuthPlugin.swift  # ASWebAuthenticationSession OIDC flow
-    │   │   ├── NativeBiometricPlugin.swift # Face ID / Touch ID Keychain
-    │   │   ├── VoiceAudioSessionPlugin.swift # AVAudioSession for live voice
-    │   │   ├── VoiceLiveActivityPlugin.swift # Dynamic Island for live voice
-    │   │   ├── ApnsEnvironmentPlugin.swift # APNs entitlement environment
-    │   │   ├── SelfHostedServer.swift      # Active + remembered self-hosted origins
-    │   │   ├── SelfHostedServersPlugin.swift # Server list / origin switching bridge
-    │   │   ├── RecentChatsPlugin.swift # Conversation-list cache for Shortcuts + Share
-    │   │   ├── WidgetSnapshotPlugin.swift # App Group snapshot the Home Screen widgets render
-    │   │   ├── AppIconPlugin.swift   # Alternate app icon state + selection bridge
-    │   │   ├── ShareInboxPlugin.swift # Drain the App Group share inbox
-    │   │   ├── SenderNotificationPlugin.swift # Process-local notification owner
-    │   │   ├── Intents/              # App Intents + AppShortcutsProvider
-    │   │   ├── Shared/               # Compiled into app + widget extension
-    │   │   └── Info.plist
-    │   ├── AppTests/                 # XCTest bundle for the framework-free
-    │   │                             # helpers under App/ (no host app)
-    │   ├── NotificationService/      # Notification Service Extension: rewrite
-    │   │                             # a push into a Communication Notification
-    │   │                             # so the assistant avatar is the icon
-    │   ├── ShareExtension/           # Share Sheet: write inbox + open host
-    │   ├── VoiceActivity/            # WidgetKit extension: Live Activity
-    │   │   │                         # presentations + Control Center controls
-    │   │   └── Widgets/              # Catch Up, Status, and Quick Actions
-    │   │                             # Home Screen widgets over the App Group
-    │   │                             # snapshot
-    │   └── CapApp-SPM/               # SPM local package: pulls in @capacitor/ios
-    │                                 # and any Capacitor plugin native deps
-    └── debug.xcconfig                # Sets CAPACITOR_DEBUG for Debug builds
-```

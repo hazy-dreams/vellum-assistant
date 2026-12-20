@@ -240,11 +240,6 @@ cd assistant && bunx tsc --noEmit`}
             </div>
             <p className="mt-4 text-sm text-zinc-500">
               Bypass with <code className="text-sm">--no-verify</code> in exceptional cases, but this is strongly discouraged.
-              See{" "}
-              <a href="https://github.com/vellum-ai/vellum-assistant/blob/main/.githooks/README.md" className="text-emerald-600 hover:text-emerald-500 dark:text-emerald-400">
-                .githooks/README.md
-              </a>{" "}
-              for full details.
             </p>
           </section>
 

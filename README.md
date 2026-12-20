@@ -28,7 +28,7 @@ Juno's Vellum is a self-hosted fork of <a href="https://github.com/vellum-ai/vel
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Memory**       | Eight types (episodic, semantic, procedural, emotional, prospective, behavioral, narrative, shared), with hybrid dense and sparse retrieval and per-user and per-channel isolation. Embeddings run locally by default. |
 | **Identity**     | Behavior lives in SOUL.md. The assistant writes its own personality files, keeps a journal, and uses NOW.md as a scratchpad for current focus.                                                                         |
-| **Security**     | Actor identity (guardian, trusted, unknown) is resolved once and enforced everywhere. Credentials live in a separate process and never reach the model. Tool calls run in a sandbox, and the default is to deny.       |
+| **Security**     | Actor identity (guardian, trusted, unknown) is resolved once and enforced everywhere. Credentials live in a separate process and never reach the model. Tool calls are risk-rated and run unprompted only up to the level you set. On a local install, shell commands have no OS-level sandbox. |
 | **Computer use** | With your approval the assistant reads and edits files, runs commands and drives the browser on your machine.                                                                                                          |
 | **Skills**       | Plugins defined by a SKILL.md and a TOOLS.json that add tools and prompt sections at runtime.                                                                                                                          |
 | **Channels**     | The macOS app, the web app, iMessage, Telegram and Slack. One assistant, one memory.                                                                                                                                   |
@@ -69,12 +69,12 @@ Don't install with `bun install -g vellum`: that package is upstream Vellum, not
 - [FORKING.md](FORKING.md): running your own copy.
 - [JUNO.md](JUNO.md): what this fork changes, source provenance and verification limits.
 - [docs/](docs): design notes for fork features.
-- [Constitution](CONSTITUTION.md) and [Glossary](GLOSSARY.md): inherited from upstream.
+- [Glossary](GLOSSARY.md): the product's vocabulary.
 - Upstream's docs at [vellum.ai/docs](https://vellum.ai/docs) still cover the architecture, but they describe the managed cloud and downloads that don't apply here.
 
 ## Contributing
 
-This is a personal fork, maintained by Juno. Issues and pull requests are welcome on [this repo](https://github.com/hazy-dreams/vellum-assistant/issues); see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+This is a personal fork, maintained by Juno. Issues and pull requests are welcome on [this repo](https://github.com/hazy-dreams/vellum-assistant/issues); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

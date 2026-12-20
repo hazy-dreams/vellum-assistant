@@ -53,14 +53,10 @@ worktrees/
 !.claude/phases/
 !.claude/skills/
 !.claude/hooks/
-!.claude/README.md
 !.claude/settings.json
 
 # Shared claude-skills symlinks are gitignored; only repo-local skills are tracked.
 .claude/skills/*
-!.claude/skills/update/
-!.claude/skills/release/
-!.claude/skills/vellum-skills/
 !.claude/skills/cli-testing/
 !.claude/skills/add-mcp-integration/
 

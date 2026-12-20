@@ -107,6 +107,17 @@ describe("unified feature flag registry guard", () => {
     }
   });
 
+  test("id equals key, in kebab-case", () => {
+    const violations = flags
+      .filter(
+        (flag) =>
+          flag.id !== flag.key ||
+          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(flag.key)),
+      )
+      .map((flag) => `${flag.id} / ${flag.key}`);
+    expect(violations).toEqual([]);
+  });
+
   // -----------------------------------------------------------------------
   // unique ids
   // -----------------------------------------------------------------------

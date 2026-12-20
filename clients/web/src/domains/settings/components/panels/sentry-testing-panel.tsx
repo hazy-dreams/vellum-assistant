@@ -11,6 +11,7 @@ export function SentryTestingPanel() {
   const { t } = useTranslation("settings");
 
   const handleCaptureError = useCallback(() => {
+    // eslint-disable-next-line no-restricted-syntax -- sends a raw test event on purpose
     Sentry.captureException(new Error("[Dev Settings] Test error event"));
     toast.success(t("sentryTestingPanel.errorSentToast"));
   }, [t]);
