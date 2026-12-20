@@ -86,13 +86,14 @@ function joinLists(blocks: string[]): string[] {
   return out;
 }
 
-/** Give each line that is only a URL its own block. */
+/** Give each unindented line that is only a URL its own block, outside code. */
 function splitOutUrls(block: string): string[] {
-  if (FENCE.test(block) || isListBlock(block)) {
+  if (isListBlock(block)) {
     return [block];
   }
   const out: string[] = [];
   let lines: string[] = [];
+  let fence: string | undefined;
   const flush = () => {
     if (lines.length > 0) {
       out.push(lines.join("\n"));
@@ -100,9 +101,13 @@ function splitOutUrls(block: string): string[] {
     lines = [];
   };
   for (const line of block.split("\n")) {
-    if (previewableUrl(line.trim())) {
+    const marker = FENCE.exec(line)?.[1];
+    if (marker && (!fence || marker === fence)) {
+      fence = fence ? undefined : marker;
+    }
+    if (!fence && previewableUrl(line.trimEnd())) {
       flush();
-      out.push(line.trim());
+      out.push(line.trimEnd());
     } else {
       lines.push(line);
     }
