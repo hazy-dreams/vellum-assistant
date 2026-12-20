@@ -17,7 +17,10 @@ import {
   appendFailedAttachmentNotice,
   ingestAttachments,
 } from "../../attachments/ingest.js";
-import type { GatewayInboundEvent } from "../../channels/inbound-event.js";
+import type {
+  GatewayInboundEvent,
+  InboundReplyTarget,
+} from "../../channels/inbound-event.js";
 import type { GatewayConfig } from "../../config.js";
 import type { ConversationTaskQueue } from "../../channels/conversation-queue.js";
 import {
@@ -34,11 +37,19 @@ import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
 import { uploadAttachment } from "../../runtime/client.js";
 import { downloadLinqFile } from "./download.js";
 import type { InboundOutcome } from "./poller.js";
-import { normalizeLinqInbound, type LinqInbound } from "./normalize.js";
+import type { LinqClient } from "./client.js";
+import {
+  fromPolledMessage,
+  normalizeLinqInbound,
+  quoteOf,
+  type LinqInbound,
+  type LinqReplyTarget,
+} from "./normalize.js";
 
 export interface LinqIngressOptions {
   readonly config: GatewayConfig;
   readonly log: Logger;
+  readonly client: Pick<LinqClient, "getMessage">;
   readonly chatId: string;
   readonly guardianHandle: string;
   readonly queue: ConversationTaskQueue;
@@ -98,6 +109,25 @@ async function receiveAttachments(
     result,
   );
   return result.attachmentIds;
+}
+
+/**
+ * Read the bubble a reply was made to. One that can't be read leaves an empty
+ * target, so the assistant still knows the message is a reply.
+ */
+async function readReplyTarget(
+  { client, chatId, log }: LinqIngressOptions,
+  target: LinqReplyTarget,
+): Promise<InboundReplyTarget> {
+  try {
+    const message = fromPolledMessage(
+      await client.getMessage(target.messageId),
+    );
+    return message?.chatId === chatId ? quoteOf(message, target.partIndex) : {};
+  } catch (err) {
+    log.warn({ err }, "Could not read the message a reply was made to");
+    return {};
+  }
 }
 
 export function createLinqIngress(
@@ -177,10 +207,16 @@ export function createLinqIngress(
           }
           options.notifyRecordActivity();
           // `deliver` refuses every message while the channel is turned off.
-          const attachmentIds =
-            resolveAdmissionPolicy("imessage") === "no_one"
-              ? []
-              : await receiveAttachments(config, event, log);
+          const refused = resolveAdmissionPolicy("imessage") === "no_one";
+          const attachmentIds = refused
+            ? []
+            : await receiveAttachments(config, event, log);
+          if (inbound.replyTo && !refused) {
+            event.source.replyTo = await readReplyTarget(
+              options,
+              inbound.replyTo,
+            );
+          }
           if (options.isStopped?.()) {
             releaseInboundEvent(key);
             return "retry";

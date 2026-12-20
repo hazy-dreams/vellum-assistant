@@ -75,6 +75,32 @@ const config = {
 } as GatewayConfig;
 const log = pino({ level: "silent" });
 
+/** Linq's stored messages, and the ids looked up there. */
+const stored = new Map<string, unknown>();
+const lookups: string[] = [];
+const client = {
+  getMessage: async (id: string) => {
+    lookups.push(id);
+    if (!stored.has(id)) {
+      throw new Error("not found");
+    }
+    return stored.get(id);
+  },
+};
+
+function storedMessage(overrides?: Record<string, unknown>) {
+  return {
+    id: "earlier-1",
+    chat_id: "chat-1",
+    is_from_me: true,
+    from: "+12025550123",
+    service: "iMessage",
+    parts: [{ type: "text", value: "dinner at 7?" }],
+    created_at: "2026-11-12T05:57:00.000Z",
+    ...overrides,
+  };
+}
+
 function inbound(overrides?: Partial<LinqInbound>): LinqInbound {
   return {
     messageId: "msg-1",
@@ -121,6 +147,7 @@ function harness(
   const ingress = createLinqIngress({
     config,
     log,
+    client,
     chatId: "chat-1",
     guardianHandle: GUARDIAN,
     queue: createConversationTaskQueue(),
@@ -182,6 +209,8 @@ afterAll(async () => {
 beforeEach(() => {
   requests.length = 0;
   uploads.length = 0;
+  stored.clear();
+  lookups.length = 0;
   onDownload = () => {};
   getGatewayDb().delete(inboundSeenEvents).run();
   getGatewayDb()
@@ -358,6 +387,45 @@ describe("Linq ingress", () => {
     const parts = [{ type: "link", value: "https://example.com/a" } as const];
     expect(await h.ingress(inbound({ parts }))).toBe("handled");
     expect(h.calls[0]!.event.message.content).toBe("https://example.com/a");
+  });
+
+  it("says which of the assistant's bubbles a reply was made to", async () => {
+    stored.set("earlier-1", storedMessage());
+    const h = harness();
+    await h.ingress(inbound({ replyTo: { messageId: "earlier-1" } }));
+
+    expect(h.calls[0]!.event.source.replyTo).toEqual({
+      fromAssistant: true,
+      text: "dinner at 7?",
+    });
+    // Approvals and commands read the text, so the quote stays out of it.
+    expect(h.calls[0]!.event.message.content).toBe("hello there");
+  });
+
+  it("still hands over a reply whose bubble can't be read", async () => {
+    stored.set("elsewhere", storedMessage({ chat_id: "another-chat" }));
+    for (const id of ["gone", "elsewhere"]) {
+      const h = harness();
+      expect(
+        await h.ingress(
+          inbound({ messageId: `msg-${id}`, replyTo: { messageId: id } }),
+        ),
+      ).toBe("handled");
+      expect(h.calls[0]!.event.source.replyTo).toEqual({});
+    }
+  });
+
+  it("looks up nothing for a message that isn't a reply or fails a gate", async () => {
+    const h = harness();
+    await h.ingress(inbound());
+    await h.ingress(
+      inbound({
+        messageId: "msg-2",
+        handle: "+12025550100",
+        replyTo: { messageId: "earlier-1" },
+      }),
+    );
+    expect(lookups).toEqual([]);
   });
 
   it("does not forward a pinned sender after its guardian channel is revoked", async () => {

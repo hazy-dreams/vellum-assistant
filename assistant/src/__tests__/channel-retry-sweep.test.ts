@@ -729,6 +729,38 @@ describe("channel-retry-sweep", () => {
     expect(capturedContent).toContain("channel: C0456DEF");
   });
 
+  test("replays the message a reply was made to", async () => {
+    seedFailedSlackEvent({
+      trustClass: "guardian",
+      content: "yes, book it",
+      externalChatId: "D7654323",
+      channelTs: "1700000000.000500",
+      sourceMetadata: {
+        replyTo: { fromAssistant: true, text: "dinner at 7?" },
+      },
+    });
+
+    let capturedContent: string | undefined;
+    await sweepFailedEvents(async (conversationId, content) => {
+      capturedContent = content;
+      const messageId = "message-reply-target";
+      getDb()
+        .insert(messages)
+        .values({
+          id: messageId,
+          conversationId,
+          role: "user",
+          content: JSON.stringify([{ type: "text", text: content }]),
+          createdAt: Date.now(),
+        })
+        .run();
+      return { messageId };
+    });
+
+    expect(capturedContent).toContain("> dinner at 7?");
+    expect(capturedContent).toContain("yes, book it");
+  });
+
   test("skips retry delivery when a dedup replay's sibling event already owns delivery", async () => {
     const eventId = seedFailedSlackEvent({
       trustClass: "guardian",

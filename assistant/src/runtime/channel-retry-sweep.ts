@@ -542,6 +542,7 @@ export async function sweepFailedEvents(
       ...(replaySlackInbound?.appContext
         ? { slackAppContext: replaySlackInbound.appContext }
         : {}),
+      replyTo: sourceMetadata?.replyTo,
     });
 
     // Shared replay options. The idempotency-bearing `slackInbound` is added

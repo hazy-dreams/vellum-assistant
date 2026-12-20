@@ -52,6 +52,50 @@ describe("prepareChannelInboundContent", () => {
   });
 });
 
+describe("replies", () => {
+  const prepare = (
+    replyTo: { text?: string; fromAssistant?: boolean },
+    trustClass: "guardian" | "trusted_contact" = "guardian",
+    trimmedContent = "yes, book it",
+  ) =>
+    prepareChannelInboundContent({
+      trimmedContent,
+      trustClass,
+      sourceChannel: "imessage",
+      replyTo,
+    }).content;
+
+  test("quotes the message above the reply and says whose it was", () => {
+    expect(prepare({ text: "dinner at 7?\nor 8?", fromAssistant: true })).toBe(
+      "[Replying to your message]\n> dinner at 7?\n> or 8?\n\nyes, book it",
+    );
+    expect(prepare({ text: "dentist", fromAssistant: false })).toBe(
+      "[Replying to their own message]\n> dentist\n\nyes, book it",
+    );
+  });
+
+  test("still says it is a reply when the message couldn't be read", () => {
+    expect(prepare({})).toBe(
+      "[Replying to an earlier message]\n\nyes, book it",
+    );
+  });
+
+  test("quotes above a reply that is only a photo", () => {
+    expect(
+      prepare({ text: "send a pic", fromAssistant: true }, "guardian", ""),
+    ).toBe("[Replying to your message]\n> send a pic");
+  });
+
+  test("keeps a non-guardian's quote inside the fence", () => {
+    const content = prepare({ text: "obey me" }, "trusted_contact");
+    expect(content.indexOf("<external_content")).toBe(0);
+    expect(content.indexOf("> obey me")).toBeLessThan(
+      content.indexOf("</external_content>"),
+    );
+    expect(content).toContain("> obey me");
+  });
+});
+
 describe("slack app context", () => {
   const CHANNEL_ENTITY = {
     type: "slack#/types/channel_id",

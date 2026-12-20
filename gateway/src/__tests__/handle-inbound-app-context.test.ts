@@ -146,6 +146,13 @@ describe("handle-inbound app context", () => {
     expect(runtimePayloads[0]!.sourceMetadata!.appContext).toEqual(APP_CONTEXT);
   });
 
+  test("forwards the message a reply was made to", async () => {
+    const replyTo = { fromAssistant: true, text: "dinner at 7?" };
+    await handleInbound(makeConfig(), makeSlackEvent({ replyTo }), ROUTING);
+
+    expect(runtimePayloads[0]!.sourceMetadata!.replyTo).toEqual(replyTo);
+  });
+
   test("omits appContext entirely when the event carries none", async () => {
     await handleInbound(makeConfig(), makeSlackEvent(), ROUTING);
 

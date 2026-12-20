@@ -5,6 +5,7 @@ import {
   fromPolledMessage,
   fromWebhookEnvelope,
   normalizeLinqInbound,
+  quoteOf,
   transportOf,
   type IMessageNormalization,
   type LinqInbound,
@@ -23,6 +24,7 @@ function receivedEnvelope(overrides?: {
   senderIsMe?: boolean;
   direction?: string;
   parts?: unknown[];
+  replyTo?: unknown;
 }): unknown {
   return {
     api_version: "v3",
@@ -60,7 +62,7 @@ function receivedEnvelope(overrides?: {
       },
       parts: overrides?.parts ?? [{ type: "text", value: "Hello!" }],
       effect: null,
-      reply_to: null,
+      reply_to: overrides?.replyTo ?? null,
       sent_at: "2026-02-05T19:31:13.074Z",
       delivered_at: null,
       read_at: null,
@@ -337,6 +339,60 @@ describe("normalizeLinqInbound", () => {
         inboundOf(receivedEnvelope({ parts: [{ type: "text", value: "  " }] })),
       ),
     ).toEqual({ dropped: true, reason: "empty" });
+  });
+});
+
+describe("replies", () => {
+  const replyTo = { message_id: "earlier-1", part_index: 1 };
+
+  it("reads the same target whether the reply was polled or pushed", () => {
+    const expected = { messageId: "earlier-1", partIndex: 1 };
+    expect(inboundOf(receivedEnvelope({ replyTo })).replyTo).toEqual(expected);
+    expect(
+      fromPolledMessage(polledMessage({ reply_to: replyTo }))?.replyTo,
+    ).toEqual(expected);
+    expect(inboundOf(receivedEnvelope()).replyTo).toBeUndefined();
+  });
+
+  it("keeps a message whose target is unreadable", () => {
+    const inbound = inboundOf(receivedEnvelope({ replyTo: { odd: true } }));
+    expect(inbound.replyTo).toBeUndefined();
+    expect(inbound.parts).toHaveLength(1);
+  });
+
+  it("quotes the bubble a reply names, or the whole message", () => {
+    const message = fromPolledMessage(
+      polledMessage({
+        is_from_me: true,
+        parts: [
+          { type: "text", value: "look at this" },
+          { type: "media", mime_type: "image/png", filename: "cat.png" },
+        ],
+      }),
+    )!;
+    expect(quoteOf(message, 1)).toEqual({
+      fromAssistant: true,
+      text: "[image: cat.png]",
+    });
+    expect(quoteOf(message).text).toBe("look at this\n\n[image: cat.png]");
+  });
+
+  it("never cuts an emoji in half when it shortens a quote", () => {
+    const value = `${"a".repeat(499)}\u{1F600} and more`;
+    const message = fromPolledMessage(
+      polledMessage({ parts: [{ type: "text", value }] }),
+    )!;
+    expect(quoteOf(message).text).toBe(`${"a".repeat(499)}…`);
+  });
+
+  it("shortens a long quote", () => {
+    const message = fromPolledMessage(
+      polledMessage({ parts: [{ type: "text", value: "a".repeat(2_000) }] }),
+    )!;
+    expect(quoteOf(message)).toEqual({
+      fromAssistant: false,
+      text: `${"a".repeat(500)}…`,
+    });
   });
 });
 

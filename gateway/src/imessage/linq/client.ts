@@ -120,6 +120,15 @@ export class LinqClient {
     };
   }
 
+  /** One message, left raw like the ones in {@link listMessages}. */
+  async getMessage(messageId: string): Promise<unknown> {
+    return this.request(
+      "GET",
+      `/v3/messages/${encodeURIComponent(messageId)}`,
+      "getMessage",
+    );
+  }
+
   async createWebhookSubscription(input: {
     targetUrl: string;
     events: readonly string[];

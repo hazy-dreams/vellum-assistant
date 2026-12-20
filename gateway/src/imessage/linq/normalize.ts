@@ -19,16 +19,25 @@ import { LINQ_TAPBACK_EMOJI } from "@vellumai/service-contracts/reactions";
 import type {
   GatewayInboundAttachment,
   GatewayInboundEvent,
+  InboundReplyTarget,
 } from "../../channels/inbound-event.js";
+import { splitText } from "../../util/split-text.js";
 import {
   LinqMessageSchema,
   LinqReactionDataSchema,
   LinqReceivedDataSchema,
   LinqWebhookEnvelopeSchema,
+  type LinqMessage,
   type LinqPart,
   type LinqService,
   type LinqWebhookEnvelope,
 } from "./schemas.js";
+
+export interface LinqReplyTarget {
+  readonly messageId: string;
+  /** Which bubble of the message, when Linq said. */
+  readonly partIndex?: number;
+}
 
 /** One inbound message or reaction, independent of how it reached us. */
 export interface LinqInbound {
@@ -43,6 +52,8 @@ export interface LinqInbound {
   readonly service: LinqService | undefined;
   readonly parts: readonly LinqPart[];
   readonly sentAt: string | undefined;
+  /** The message this one was sent as a reply to. */
+  readonly replyTo?: LinqReplyTarget;
   /** Set when this is a reaction to a message rather than a message. */
   readonly reaction?: {
     readonly op: "added" | "removed";
@@ -101,6 +112,7 @@ export function fromPolledMessage(raw: unknown): LinqInbound | undefined {
     service: message.service ?? undefined,
     parts: message.parts ?? [],
     sentAt: message.sent_at ?? message.created_at,
+    ...replyTargetOf(message.reply_to),
     raw: message,
   };
 }
@@ -135,7 +147,24 @@ export function fromWebhookEnvelope(
     service: message.service ?? undefined,
     parts: message.parts ?? [],
     sentAt: message.sent_at ?? undefined,
+    ...replyTargetOf(message.reply_to),
     raw: envelope.data,
+  };
+}
+
+function replyTargetOf(
+  replyTo: LinqMessage["reply_to"],
+): Pick<LinqInbound, "replyTo"> {
+  if (!replyTo) {
+    return {};
+  }
+  return {
+    replyTo: {
+      messageId: replyTo.message_id,
+      ...(typeof replyTo.part_index === "number"
+        ? { partIndex: replyTo.part_index }
+        : {}),
+    },
   };
 }
 
@@ -202,6 +231,34 @@ function partText(part: LinqPart): string {
       return `[The user sent something iMessage can't pass on here (${kind}). Ask what it was if it matters.]`;
     }
   }
+}
+
+/** Long enough to recognize a bubble by, short enough not to repeat it. */
+const MAX_QUOTE_CHARS = 500;
+
+/** Describe the message a reply was made to, or just the bubble it names. */
+export function quoteOf(
+  message: LinqInbound,
+  partIndex?: number,
+): InboundReplyTarget {
+  const part = partIndex === undefined ? undefined : message.parts[partIndex];
+  const text = (part ? [part] : message.parts)
+    .map(quotedPartText)
+    .join("\n\n")
+    .trim();
+  const [start, rest] = splitText(text, MAX_QUOTE_CHARS);
+  return {
+    fromAssistant: message.isFromMe,
+    ...(text ? { text: rest ? `${start}…` : text } : {}),
+  };
+}
+
+function quotedPartText(part: LinqPart): string {
+  if (part.type === "media") {
+    const type = attachmentType(part.mime_type);
+    return part.filename ? `[${type}: ${part.filename}]` : `[${type}]`;
+  }
+  return part.type === "other" ? `[${part.kind}]` : partText(part);
 }
 
 /**

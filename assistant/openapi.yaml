@@ -5011,6 +5011,13 @@ paths:
                         - public
                     threadId:
                       type: string
+                    replyTo:
+                      type: object
+                      properties:
+                        text:
+                          type: string
+                        fromAssistant:
+                          type: boolean
                     channelName:
                       type: string
                     languageCode:
