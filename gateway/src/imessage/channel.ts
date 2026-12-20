@@ -139,6 +139,7 @@ export class IMessageChannel {
     const ingress = createLinqIngress({
       config: this.options.config,
       log,
+      client: this.client,
       chatId: this.options.chatId,
       guardianHandle: this.options.guardianHandle,
       queue: createConversationTaskQueue(),

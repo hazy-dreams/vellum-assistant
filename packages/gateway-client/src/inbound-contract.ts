@@ -59,6 +59,18 @@ export const SourceMetadataSchema = z
     conversationType: ChannelConversationTypeSchema.optional(),
     /** Thread/conversation-group ID (e.g. Slack `thread_ts`). */
     threadId: z.string().optional(),
+    /**
+     * The message this one was sent as a reply to, for a channel whose replies
+     * name one. Every field is absent when the target could not be read.
+     */
+    replyTo: z
+      .object({
+        /** What it said, shortened when long. */
+        text: z.string().optional(),
+        /** Whether the assistant sent it, rather than the person replying. */
+        fromAssistant: z.boolean().optional(),
+      })
+      .optional(),
     /** Channel name (e.g. Slack channel display name). */
     channelName: z.string().optional(),
     /** Actor's language code (e.g. "en", "es"). */

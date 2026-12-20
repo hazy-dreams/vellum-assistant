@@ -412,6 +412,7 @@ export async function handleInbound(
             ? { botMentioned: event.source.botMentioned }
             : {}),
           ...(event.source.threadId ? { threadId: event.source.threadId } : {}),
+          ...(event.source.replyTo ? { replyTo: event.source.replyTo } : {}),
           ...(sourceChannelName ? { channelName: sourceChannelName } : {}),
           languageCode: event.actor.languageCode,
           isBot: event.actor.isBot,

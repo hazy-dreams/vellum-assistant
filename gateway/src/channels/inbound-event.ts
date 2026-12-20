@@ -2,6 +2,7 @@ import {
   inboundEventRefersToAnotherMessage,
   type InboundEventKind,
   type InboundReactionPayload,
+  type SourceMetadata,
   resolveInboundEventKind,
 } from "@vellumai/gateway-client";
 import type { ChannelConversationType } from "@vellumai/gateway-client";
@@ -34,6 +35,8 @@ export type GatewayInboundAttachment = {
   mimeType?: string;
   fileSize?: number;
 };
+
+export type InboundReplyTarget = NonNullable<SourceMetadata["replyTo"]>;
 
 interface InboundEventBase<C extends InboundChannelId> {
   version: "v1";
@@ -146,6 +149,8 @@ interface InboundEventBase<C extends InboundChannelId> {
      */
     threadId?: string;
     channelName?: string;
+    /** The message this one was sent as a reply to. */
+    replyTo?: InboundReplyTarget;
     /**
      * Slack-specific: what the sender had open when they messaged the app,
      * ordered by relevance. `value` is an id string for channel / canvas /

@@ -1633,6 +1633,7 @@ export async function handleChannelInbound({
         ...(slackInbound?.appContext
           ? { slackAppContext: slackInbound.appContext }
           : {}),
+        replyTo: sourceMetadata?.replyTo,
       });
 
       // Fire-and-forget: process the message and deliver the reply in the background.

@@ -15,6 +15,8 @@
  * replayed from the stored payload is fenced exactly as its first run, and the
  * boundary cannot be skipped on a retry or crash-recovery path.
  */
+import type { SourceMetadata } from "@vellumai/gateway-client";
+
 import type { ChannelId } from "../../../channels/types.js";
 import type {
   SlackAppContext,
@@ -124,6 +126,21 @@ function renderSlackAppContext(
   ].join("\n");
 }
 
+/**
+ * Name the message this one replies to, quoting it when the channel could read
+ * it, the way the sender sees it above their own words.
+ */
+function renderReplyTarget(
+  replyTo: NonNullable<SourceMetadata["replyTo"]>,
+): string {
+  const { text, fromAssistant } = replyTo;
+  if (!text) {
+    return "[Replying to an earlier message]";
+  }
+  const whose = fromAssistant ? "your message" : "their own message";
+  return `[Replying to ${whose}]\n${text.replace(/^/gm, "> ")}`;
+}
+
 export interface PreparedChannelInboundContent {
   /**
    * Model-facing content. For non-guardian senders this is `trimmedContent`
@@ -157,6 +174,8 @@ export function prepareChannelInboundContent(params: {
    * Ignored for non-Slack channels.
    */
   slackAppContext?: SlackAppContext;
+  /** The message this one was sent as a reply to. */
+  replyTo?: SourceMetadata["replyTo"];
 }): PreparedChannelInboundContent {
   const {
     trimmedContent,
@@ -164,12 +183,17 @@ export function prepareChannelInboundContent(params: {
     sourceChannel,
     requesterIdentifier,
     slackAppContext,
+    replyTo,
   } = params;
 
   const isGuardian = trustClass === "guardian";
+  // Inside the fence, since the quoted words may be the sender's own.
+  const said = replyTo
+    ? `${renderReplyTarget(replyTo)}\n\n${trimmedContent}`.trim()
+    : trimmedContent;
   const messageContent = isGuardian
-    ? trimmedContent
-    : wrapUntrustedContent(trimmedContent, {
+    ? said
+    : wrapUntrustedContent(said, {
         source: sourceChannel === "slack" ? "slack" : "webhook",
         sourceDetail: requesterIdentifier,
       });

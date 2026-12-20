@@ -96,6 +96,18 @@ export const LinqPartSchema = z.union([
 export type LinqPart = z.infer<typeof LinqPartSchema>;
 
 /**
+ * The message a reply was made to, and which part of it. An unreadable one
+ * reads as absent, so it never costs the message.
+ */
+const LinqReplyToSchema = z
+  .object({
+    message_id: z.string().min(1),
+    part_index: z.number().int().nonnegative().nullish(),
+  })
+  .nullish()
+  .catch(undefined);
+
+/**
  * A message as `GET /v3/chats/{chatId}/messages` returns it (the `Message`
  * component). The poller reads this shape.
  */
@@ -108,6 +120,7 @@ export const LinqMessageSchema = z
     from: z.string().nullish(),
     from_handle: LinqHandleSchema.nullish(),
     parts: z.array(LinqPartSchema).nullish(),
+    reply_to: LinqReplyToSchema,
     created_at: z.string(),
     sent_at: z.string().nullish(),
   })
@@ -147,6 +160,7 @@ export const LinqReceivedDataSchema = z
     chat: LinqChatSchema,
     sender_handle: LinqHandleSchema,
     parts: z.array(LinqPartSchema).nullish(),
+    reply_to: LinqReplyToSchema,
     service: LinqServiceSchema.nullish(),
     sent_at: z.string().nullish(),
   })
