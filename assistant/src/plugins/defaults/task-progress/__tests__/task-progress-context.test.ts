@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { assertNotLiveDb } from "../../../../__tests__/assert-not-live-db.js";
 import { ClaudeSdkSessionStore } from "../../../../agent/claude-sdk/session.js";
 import type { ConversationSurfaceSnapshot } from "../../../../daemon/conversation-surface-snapshots.js";
 import type { Message } from "../../../../providers/types.js";
@@ -432,6 +433,7 @@ describe("task-progress-context injection", () => {
         text: "what is left?",
       });
     } finally {
+      assertNotLiveDb(directory);
       await rm(directory, { recursive: true, force: true });
     }
   });
