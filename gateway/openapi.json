@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Vellum Gateway API",
-    "version": "0.11.8",
+    "version": "0.12.7",
     "description": "Auto-generated OpenAPI specification for the Vellum Gateway HTTP endpoints."
   },
   "servers": [{ "url": "", "description": "Same-origin (gateway)" }],
@@ -1059,7 +1059,7 @@
                   },
                   "contactType": { "type": "string" },
                   "assistantMetadata": {
-                    "description": "Required when contactType is 'assistant'",
+                    "description": "Connection details, allowed only when contactType is 'assistant'",
                     "type": "object",
                     "properties": {
                       "species": { "type": "string" },

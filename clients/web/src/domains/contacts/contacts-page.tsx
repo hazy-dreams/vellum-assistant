@@ -44,6 +44,7 @@ import {
 import type {
   ChannelInfo,
   ContactChannelPayload,
+  ContactPatch,
   ContactPayload,
 } from "@/domains/contacts/types";
 import { isSetupChannelId } from "@/types/channel-types";
@@ -409,12 +410,11 @@ export function ContactsPage({
       patch,
     }: {
       contactId: string;
-      patch: { displayName: string; notes: string };
+      patch: ContactPatch;
     }) =>
       upsertContact(assistantId, {
         id: contactId,
-        displayName: patch.displayName,
-        notes: patch.notes,
+        ...patch,
       }),
     onMutate: ({ contactId }) => {
       pendingSaves.add(contactId);
@@ -719,8 +719,7 @@ export function ContactsPage({
     ) {
       next = {
         ...next,
-        displayName: updateMutation.variables.patch.displayName,
-        notes: updateMutation.variables.patch.notes,
+        ...updateMutation.variables.patch,
       };
     }
     if (

@@ -698,7 +698,7 @@ describe("ContactsPage list and detail", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -729,7 +729,7 @@ describe("ContactsPage list and detail", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -739,7 +739,7 @@ describe("ContactsPage list and detail", () => {
     // deleting.
     const deleting = await waitFor(() => getButton("Deleting…"));
     expect(deleting.disabled).toBe(true);
-    expect(getInputByPlaceholder("Give this human a name")).toBeDefined();
+    expect(getInputByPlaceholder("Give this contact a name")).toBeDefined();
     expect(document.body.textContent).not.toContain("Select a contact");
     // Staying on screen means the channel actions are reachable, and they act
     // on the id the server is deleting.
@@ -762,7 +762,7 @@ describe("ContactsPage list and detail", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -776,7 +776,7 @@ describe("ContactsPage list and detail", () => {
     });
 
     expect(getButton("Delete Contact").disabled).toBe(false);
-    expect(getInputByPlaceholder("Give this human a name").disabled).toBe(
+    expect(getInputByPlaceholder("Give this contact a name").disabled).toBe(
       false,
     );
 
@@ -798,7 +798,7 @@ describe("ContactsPage list and detail", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -808,14 +808,14 @@ describe("ContactsPage list and detail", () => {
     await waitFor(() => {
       expect(currentLocation().pathname).toBe(`/assistant/contacts/${PEER.id}`);
     });
-    const nameInput = getInputByPlaceholder("Give this human a name");
+    const nameInput = getInputByPlaceholder("Give this contact a name");
     fireEvent.change(nameInput, { target: { value: "Renamed Peer" } });
 
     await releaseDelete(ALICE.id);
 
     // Alice's delete must not walk the user off an unsaved edit to Peer.
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${PEER.id}`);
-    expect(getInputByPlaceholder("Give this human a name").value).toBe(
+    expect(getInputByPlaceholder("Give this contact a name").value).toBe(
       "Renamed Peer",
     );
   });
@@ -826,7 +826,7 @@ describe("ContactsPage list and detail", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -861,7 +861,7 @@ describe("ContactsPage overlapping mutations", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText(PEER.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -892,9 +892,9 @@ describe("ContactsPage overlapping mutations", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
-    fireEvent.change(getInputByPlaceholder("Give this human a name"), {
+    fireEvent.change(getInputByPlaceholder("Give this contact a name"), {
       target: { value: "Renamed Alice" },
     });
     fireEvent.click(getButton("Save"));
@@ -908,7 +908,7 @@ describe("ContactsPage overlapping mutations", () => {
     // Alice's request is still open, and it is hers alone: Bob's form neither
     // reads as saving nor locks.
     expect(getButton("Save")).toBeDefined();
-    expect(getInputByPlaceholder("Give this human a name").disabled).toBe(
+    expect(getInputByPlaceholder("Give this contact a name").disabled).toBe(
       false,
     );
 
@@ -922,8 +922,8 @@ describe("ContactsPage overlapping mutations", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
-    fireEvent.change(getInputByPlaceholder("Give this human a name"), {
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
+    fireEvent.change(getInputByPlaceholder("Give this contact a name"), {
       target: { value: "Renamed Alice" },
     });
     fireEvent.click(getButton("Save"));
@@ -933,7 +933,7 @@ describe("ContactsPage overlapping mutations", () => {
     await waitFor(() => {
       expect(currentLocation().pathname).toBe(`/assistant/contacts/${BOB.id}`);
     });
-    fireEvent.change(getInputByPlaceholder("Give this human a name"), {
+    fireEvent.change(getInputByPlaceholder("Give this contact a name"), {
       target: { value: "Renamed Bob" },
     });
     fireEvent.click(getButton("Save"));
@@ -949,12 +949,14 @@ describe("ContactsPage overlapping mutations", () => {
       );
     });
     expect(getButton("Saving…")).toBeDefined();
-    expect(getInputByPlaceholder("Give this human a name").disabled).toBe(true);
+    expect(getInputByPlaceholder("Give this contact a name").disabled).toBe(
+      true,
+    );
 
     await releaseUpsert(ALICE.id);
 
     expect(getButton("Save")).toBeDefined();
-    expect(getInputByPlaceholder("Give this human a name").disabled).toBe(
+    expect(getInputByPlaceholder("Give this contact a name").disabled).toBe(
       false,
     );
 
@@ -998,7 +1000,7 @@ describe("ContactsPage overlapping mutations", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
     await waitFor(() => getButton("Deleting…"));
@@ -1016,7 +1018,7 @@ describe("ContactsPage overlapping mutations", () => {
     await act(async () => {
       await router.navigate(routes.contacts.detail(ALICE.id));
     });
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     await releaseDelete(ALICE.id);
 
@@ -1055,7 +1057,7 @@ describe("ContactsPage mutations that land after the page is left", () => {
 
     await waitFor(() => getInputByPlaceholder("Your name"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
     await waitFor(() => getButton("Deleting…"));
@@ -1096,7 +1098,7 @@ describe("ContactsPage URL-owned selection", () => {
   test("a contact detail path opens that contact on first load", async () => {
     renderContactsPage({ initialPath: `/assistant/contacts/${ALICE.id}` });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${ALICE.id}`);
   });
 
@@ -1111,7 +1113,7 @@ describe("ContactsPage URL-owned selection", () => {
         `/assistant/contacts/${ALICE.id}`,
       );
     });
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
   });
 
   test("an id no contact carries keeps its URL and says so", async () => {
@@ -1149,7 +1151,7 @@ describe("ContactsPage URL-owned selection", () => {
     // delivers her, and the held link resolves with no navigation.
     queryClient.setQueryData(CONTACTS_KEY, { contacts: [GUARDIAN, ALICE] });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${ALICE.id}`);
   });
 
@@ -1233,7 +1235,7 @@ describe("ContactsPage URL-owned selection", () => {
       queryClient: makeQueryClient([GUARDIAN]),
     });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${ALICE.id}`);
   });
 
@@ -1243,15 +1245,61 @@ describe("ContactsPage URL-owned selection", () => {
 
     renderContactsPage({ initialPath: routes.contacts.detail(slashed.id) });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(document.body.textContent).not.toContain(
       "This contact isn’t available.",
     );
   });
 });
 
+describe("ContactsPage contact type", () => {
+  test("marks a contact as an AI", async () => {
+    renderContactsPage();
+    await waitFor(() => getInputByPlaceholder("Your name"));
+    fireEvent.click(getButtonByText("Alice"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
+
+    expect(getButton("Save").disabled).toBe(true);
+    fireEvent.click(getButton("AI"));
+    fireEvent.click(getButton("Save"));
+
+    await waitFor(() => {
+      expect(lastUpsertBody).toEqual({
+        id: "c-alice",
+        displayName: "Alice",
+        notes: "",
+        contactType: "assistant",
+      });
+    });
+  });
+
+  test("leaves the type out of a save that did not change it", async () => {
+    renderContactsPage();
+    await waitFor(() => getInputByPlaceholder("Your name"));
+    fireEvent.click(getButtonByText("Alice"));
+    const name = await waitFor(() =>
+      getInputByPlaceholder("Give this contact a name"),
+    );
+    fireEvent.change(name, { target: { value: "Alice B" } });
+    fireEvent.click(getButton("Save"));
+
+    await waitFor(() => {
+      expect(lastUpsertBody).toEqual({
+        id: "c-alice",
+        displayName: "Alice B",
+        notes: "",
+      });
+    });
+  });
+});
+
 describe("ContactsPage contact permissions", () => {
-  test("hides Permissions on the guardian and a peer assistant", async () => {
+  test("hides Permissions on the guardian and a connected assistant", async () => {
+    const connectedPeer = {
+      ...PEER,
+      channels: [{ id: "ch-peer", type: "a2a", status: "active" }],
+    } as unknown as ContactPayload;
+    contactsFixture = [GUARDIAN, ALICE, connectedPeer];
     renderContactsPage();
 
     await waitFor(() => getInputByPlaceholder("Your name"));
@@ -1260,7 +1308,7 @@ describe("ContactsPage contact permissions", () => {
     );
 
     fireEvent.click(getButtonByText("Peer Assistant"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(document.querySelector('[data-testid="contact-permissions"]')).toBe(
       null,
     );
@@ -1325,7 +1373,7 @@ describe("ContactsPage as a phone screen", () => {
     await waitFor(() => getInputByPlaceholder("Search Contacts"));
     fireEvent.click(getButtonByText("Alice"));
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${ALICE.id}`);
     expect(currentLocation().state).toEqual({ pushedFromList: true });
     expect(queryInputByPlaceholder("Search Contacts")).toBe(null);
@@ -1365,7 +1413,7 @@ describe("ContactsPage as a phone screen", () => {
       },
     );
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     unsubscribe();
 
     // The first raise is the one that matters. The effect's cleanup lowers
@@ -1421,7 +1469,7 @@ describe("ContactsPage as a phone screen", () => {
 
     await waitFor(() => getInputByPlaceholder("Search Contacts"));
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     fireEvent.click(getButton("Delete Contact"));
     fireEvent.click(await waitFor(() => getModalButton("Delete")));
@@ -1435,7 +1483,7 @@ describe("ContactsPage as a phone screen", () => {
       initialPath: `/assistant/contacts/${ALICE.id}`,
     });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     const entryBefore = router.state.location.key;
 
     await mergePeerIntoOpenContact();
@@ -1453,7 +1501,7 @@ describe("ContactsPage as a phone screen", () => {
 
     await waitFor(() => getInputByPlaceholder("Search Contacts"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().state).toEqual({ pushedFromList: true });
 
     await mergePeerIntoOpenContact();
@@ -1479,7 +1527,7 @@ describe("ContactsPage back swipe ownership", () => {
 
     await waitFor(() => getInputByPlaceholder("Search Contacts"));
     fireEvent.click(getButtonByText(ALICE.displayName));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
 
     expect(lastSwipeArgs).not.toBe(null);
     expect(lastSwipeArgs!.enabled).toBe(true);
@@ -1538,7 +1586,7 @@ describe.each([
 
     renderContactsPage({ initialPath: `/assistant/contacts/${ALICE.id}` });
 
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(detailIsScreen()).toBe(false);
     expect(lastSwipeArgs).not.toBe(null);
     expect(lastSwipeArgs!.enabled).toBe(false);
@@ -1561,7 +1609,7 @@ describe("ContactsPage under the production route shape", () => {
     expect(getInputByPlaceholder("Search Contacts").value).toBe("Ali");
 
     fireEvent.click(getButtonByText("Alice"));
-    await waitFor(() => getInputByPlaceholder("Give this human a name"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
     expect(currentLocation().pathname).toBe(`/assistant/contacts/${ALICE.id}`);
 
     await act(async () => {

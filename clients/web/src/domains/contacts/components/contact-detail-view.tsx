@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Button } from "@vellumai/design-library/components/button";
 import { ConfirmDialog } from "@vellumai/design-library/components/confirm-dialog";
 import { Input } from "@vellumai/design-library/components/input";
+import { SegmentControl } from "@vellumai/design-library/components/segment-control";
+import { Typography } from "@vellumai/design-library/components/typography";
 
 import { DetailCard } from "@/components/detail-card";
 import { ContactChannelsSection } from "@/domains/contacts/components/contact-channels-section";
@@ -12,7 +14,11 @@ import {
 } from "@/domains/contacts/components/contact-permissions-section";
 import { ContactTypeBadge } from "@/domains/contacts/components/contact-type-badge";
 import { isDraftContactName } from "@/domains/contacts/draft-contact";
-import type { ChannelInfo, ContactPayload } from "@/domains/contacts/types";
+import type {
+  ChannelInfo,
+  ContactPatch,
+  ContactPayload,
+} from "@/domains/contacts/types";
 import { useTranslation } from "@/i18n";
 
 interface ContactDetailViewProps {
@@ -25,7 +31,7 @@ interface ContactDetailViewProps {
   availableChannels?: ChannelInfo[];
   channelsLoadFailed?: boolean;
   a2aEnabled?: boolean;
-  onSave: (patch: { displayName: string; notes: string }) => void;
+  onSave: (patch: ContactPatch) => void;
   onDelete: () => void;
   onMerge?: () => void;
   onSetupChannel?: (type: string) => void;
@@ -69,13 +75,18 @@ function ContactDetailViewInner({
     isNewContactDraft ? "" : contact.displayName,
   );
   const [notes, setNotes] = useState(contact.notes ?? "");
+  const [contactType, setContactType] = useState(contact.contactType);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const trimmedName = displayName.trim();
   const trimmedNotes = notes.trim();
   const originalName = isNewContactDraft ? "" : contact.displayName;
   const originalNotes = contact.notes ?? "";
-  const dirty = trimmedName !== originalName || trimmedNotes !== originalNotes;
+  const typeChanged = contactType !== contact.contactType;
+  const dirty =
+    trimmedName !== originalName ||
+    trimmedNotes !== originalNotes ||
+    typeChanged;
 
   const canSave =
     trimmedName.length > 0 && dirty && !savePending && !deletePending;
@@ -136,11 +147,36 @@ function ContactDetailViewInner({
             fullWidth
           />
 
+          <div className="flex flex-col gap-1">
+            <Typography
+              as="span"
+              variant="body-small-default"
+              className="text-[var(--content-tertiary)]"
+            >
+              {t("contact.typeLabel")}
+            </Typography>
+            <SegmentControl
+              ariaLabel={t("contact.typeLabel")}
+              className="max-w-[280px]"
+              value={contactType}
+              onChange={setContactType}
+              items={(["human", "assistant"] as const).map((value) => ({
+                value,
+                label: t(`contact.type.${value}`),
+                disabled: savePending || deletePending,
+              }))}
+            />
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               onClick={() =>
-                onSave({ displayName: trimmedName, notes: trimmedNotes })
+                onSave({
+                  displayName: trimmedName,
+                  notes: trimmedNotes,
+                  ...(typeChanged ? { contactType } : {}),
+                })
               }
               disabled={!canSave}
             >

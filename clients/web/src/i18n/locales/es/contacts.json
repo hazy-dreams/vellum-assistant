@@ -26,6 +26,11 @@
   "contact": {
     "nameLabel": "Nombre",
     "notesLabel": "Notas",
+    "typeLabel": "Tipo",
+    "type": {
+      "human": "Humano",
+      "assistant": "IA"
+    },
     "draftName": "Contacto nuevo",
     "interactions": "{count, plural, one {# interacción} other {# interacciones}}",
     "mergeBlockedNoCandidates": "No hay otros contactos con los que combinar",
@@ -55,8 +60,8 @@
     "youNamed": "{name} (tú)"
   },
   "contactDetailView": {
-    "namePlaceholder": "Ponle un nombre a esta persona",
-    "notesPlaceholder": "Notas opcionales sobre la persona que la IA tendrá en cuenta",
+    "namePlaceholder": "Ponle un nombre a este contacto",
+    "notesPlaceholder": "Notas opcionales sobre el contacto que la IA tendrá en cuenta",
     "mergeBlockedUnsavedDraft": "Guarda este contacto antes de combinar",
     "delete": "Eliminar contacto",
     "linkedAccountsTitle": "Cuentas vinculadas",

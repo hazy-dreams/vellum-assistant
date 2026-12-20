@@ -26,6 +26,11 @@
   "contact": {
     "nameLabel": "名称",
     "notesLabel": "备注",
+    "typeLabel": "类型",
+    "type": {
+      "human": "人类",
+      "assistant": "AI"
+    },
     "draftName": "新建联系人",
     "interactions": "{count, plural, other {# 次互动}}",
     "mergeBlockedNoCandidates": "没有其他联系人可供合并",
@@ -55,8 +60,8 @@
     "youNamed": "{name} (您)"
   },
   "contactDetailView": {
-    "namePlaceholder": "为此人命名",
-    "notesPlaceholder": "关于此人的可选备注，AI 将会考虑这些备注",
+    "namePlaceholder": "为此联系人命名",
+    "notesPlaceholder": "关于此联系人的可选备注，AI 将会考虑这些备注",
     "mergeBlockedUnsavedDraft": "请先保存此联系人再合并",
     "delete": "删除联系人",
     "linkedAccountsTitle": "关联账户",

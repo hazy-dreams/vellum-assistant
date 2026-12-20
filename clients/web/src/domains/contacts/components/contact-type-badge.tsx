@@ -1,5 +1,7 @@
 import { Tag, type TagTone } from "@vellumai/design-library/components/tag";
 
+import { useTranslation } from "@/i18n";
+
 export type ContactRole = string | null | undefined;
 
 interface ContactTypeBadgeProps {
@@ -8,11 +10,13 @@ interface ContactTypeBadgeProps {
 }
 
 export function ContactTypeBadge({ role, contactType }: ContactTypeBadgeProps) {
-  const { label, tone } = describeRole(role, contactType);
+  const { t } = useTranslation("contacts");
+  const { label, tone } = describeRole(t, role, contactType);
   return <Tag tone={tone}>{label}</Tag>;
 }
 
 function describeRole(
+  t: ReturnType<typeof useTranslation<"contacts">>["t"],
   role: ContactRole,
   contactType?: string | null,
 ): {
@@ -23,7 +27,7 @@ function describeRole(
     return { label: "Guardian", tone: "positive" };
   }
   if (contactType === "assistant") {
-    return { label: "Assistant", tone: "negative" };
+    return { label: t("contact.type.assistant"), tone: "negative" };
   }
-  return { label: "Human", tone: "warning" };
+  return { label: t("contact.type.human"), tone: "warning" };
 }

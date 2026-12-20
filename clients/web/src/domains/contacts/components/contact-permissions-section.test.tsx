@@ -66,21 +66,28 @@ function contact(
 afterEach(cleanup);
 
 describe("canEditContactPermissions", () => {
-  test("allows regular human contacts", () => {
+  test("allows regular contacts, human or AI", () => {
     expect(canEditContactPermissions(contact())).toBe(true);
     expect(
-      canEditContactPermissions(contact({ contactType: undefined })),
+      canEditContactPermissions(contact({ contactType: "assistant" })),
     ).toBe(true);
   });
 
-  test("hides the guardian and assistant contacts", () => {
+  test("hides the guardian and connected assistants", () => {
     expect(
       canEditContactPermissions(
         contact({ role: "guardian", contactType: "human" }),
       ),
     ).toBe(false);
     expect(
-      canEditContactPermissions(contact({ contactType: "assistant" })),
+      canEditContactPermissions(
+        contact({
+          contactType: "assistant",
+          channels: [
+            { id: "ch-peer", type: "a2a" },
+          ] as ContactPayload["channels"],
+        }),
+      ),
     ).toBe(false);
   });
 });

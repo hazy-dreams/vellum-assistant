@@ -961,6 +961,28 @@ describe("handleUpsertContact (gateway-native)", () => {
     expect(contactStoreUpsertMock).not.toHaveBeenCalled();
   });
 
+  test("accepts an assistant contact without metadata", async () => {
+    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const res = await handler.handleUpsertContact(
+      new Request("http://localhost:7830/v1/contacts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          displayName: "Some Bot",
+          contactType: "assistant",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(contactStoreUpsertMock).toHaveBeenCalledTimes(1);
+    const [params] = contactStoreUpsertMock.mock.calls[0] as [
+      { contactType?: string; assistantMetadata?: unknown },
+    ];
+    expect(params.contactType).toBe("assistant");
+    expect(params.assistantMetadata).toBeUndefined();
+  });
+
   test("rejects unsupported species (e.g. openclaw)", async () => {
     const handler = createContactsControlPlaneProxyHandler(makeConfig());
     const res = await handler.handleUpsertContact(

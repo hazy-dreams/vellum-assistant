@@ -26,6 +26,11 @@
   "contact": {
     "nameLabel": "Имя",
     "notesLabel": "Заметки",
+    "typeLabel": "Тип",
+    "type": {
+      "human": "Человек",
+      "assistant": "ИИ"
+    },
     "draftName": "Новый контакт",
     "interactions": "{count, plural, one {# взаимодействие} few {# взаимодействия} many {# взаимодействий} other {# взаимодействия}}",
     "mergeBlockedNoCandidates": "Нет других контактов для объединения",
@@ -55,8 +60,8 @@
     "youNamed": "{name} (вы)"
   },
   "contactDetailView": {
-    "namePlaceholder": "Имя этой персоны",
-    "notesPlaceholder": "Необязательные заметки о человеке, которые ИИ учтёт",
+    "namePlaceholder": "Имя этого контакта",
+    "notesPlaceholder": "Необязательные заметки о контакте, которые ИИ учтёт",
     "mergeBlockedUnsavedDraft": "Сохранение этого контакта перед объединением",
     "delete": "Удалить контакт",
     "linkedAccountsTitle": "Связанные аккаунты",

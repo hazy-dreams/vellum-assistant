@@ -26,6 +26,11 @@
   "contact": {
     "nameLabel": "Name",
     "notesLabel": "Notes",
+    "typeLabel": "Type",
+    "type": {
+      "human": "Human",
+      "assistant": "AI"
+    },
     "draftName": "New Contact",
     "interactions": "{count, plural, one {# interaction} other {# interactions}}",
     "mergeBlockedNoCandidates": "No other contacts available to merge",
@@ -55,8 +60,8 @@
     "youNamed": "{name} (You)"
   },
   "contactDetailView": {
-    "namePlaceholder": "Give this human a name",
-    "notesPlaceholder": "Optional notes about the human which AI will take into account",
+    "namePlaceholder": "Give this contact a name",
+    "notesPlaceholder": "Optional notes about this contact which AI will take into account",
     "mergeBlockedUnsavedDraft": "Save this contact before merging",
     "delete": "Delete Contact",
     "linkedAccountsTitle": "Linked accounts",
