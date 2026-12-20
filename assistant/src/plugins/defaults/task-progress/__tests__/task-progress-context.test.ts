@@ -1,24 +1,29 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { assertNotLiveDb } from "../../../../__tests__/assert-not-live-db.js";
+import { ClaudeSdkSessionStore } from "../../../../agent/claude-sdk/session.js";
 import type { ConversationSurfaceSnapshot } from "../../../../daemon/conversation-surface-snapshots.js";
 import type { Message } from "../../../../providers/types.js";
 
-let listImpl: (conversationId: string) => ConversationSurfaceSnapshot[] = () =>
-  [];
+let listImpl: (
+  conversationId: string,
+) => ConversationSurfaceSnapshot[] = () => [];
 
 mock.module("../../../../daemon/conversation-surface-snapshots.js", () => ({
   listConversationSurfaceSnapshots: (conversationId: string) =>
     listImpl(conversationId),
 }));
 
-const {
-  formatActiveTaskProgressSnapshot,
-  isActiveTaskProgressSurface,
-} = await import("../src/format-task-progress-context.js");
+const { formatActiveTaskProgressSnapshot, isActiveTaskProgressSurface } =
+  await import("../src/format-task-progress-context.js");
 const { applyTaskProgressContext } =
   await import("../src/apply-task-progress-context.js");
-const userPromptSubmit =
-  await import("../hooks/user-prompt-submit.js").then((m) => m.default);
+const userPromptSubmit = await import("../hooks/user-prompt-submit.js").then(
+  (m) => m.default,
+);
 const postCompact = await import("../hooks/post-compact.js").then(
   (m) => m.default,
 );
@@ -131,7 +136,10 @@ describe("task-progress-context formatting", () => {
           data: { options: [] },
           completed: false,
         },
-        cardSnapshot("surf_other", { template: "work_result", templateData: {} }),
+        cardSnapshot("surf_other", {
+          template: "work_result",
+          templateData: {},
+        }),
         cardSnapshot("surf_broken", { template: "task_progress" }),
       ]),
     ).toBe("");
@@ -213,7 +221,7 @@ describe("task-progress-context injection", () => {
       "assistant",
       "user",
     ]);
-    expect(ctx.latestMessages[1]?.content[0]).toEqual({
+    expect(ctx.latestMessages[1]?.content.at(-1)).toEqual({
       type: "text",
       text: "continue the outage work",
     });
@@ -267,7 +275,8 @@ describe("task-progress-context injection", () => {
     expect(
       tail?.content.some(
         (block) =>
-          block.type === "text" && block.text.includes("<active_task_progress>"),
+          block.type === "text" &&
+          block.text.includes("<active_task_progress>"),
       ),
     ).toBe(true);
   });
@@ -324,9 +333,7 @@ describe("task-progress-context injection", () => {
       "Update this card with ui_update as the steps change.",
       "</active_task_progress>",
     ].join("\n");
-    const messages: Message[] = [
-      userText(`continue\n${stale}`),
-    ];
+    const messages: Message[] = [userText(`continue\n${stale}`)];
 
     const next = await applyTaskProgressContext("conv-xyz", messages);
     const text = next[0]?.content
@@ -355,9 +362,80 @@ describe("task-progress-context injection", () => {
     ];
 
     const next = await applyTaskProgressContext("conv-xyz", messages);
+    expect(next[0]?.content).toHaveLength(3);
     expect(next[0]?.content[0]).toEqual({ type: "text", text: "look" });
-    expect(next[0]?.content[1]).toEqual(image);
-    expect(next[0]?.content[2]?.type).toBe("text");
+    expect(next[0]?.content.at(-1)).toEqual(image);
+  });
+
+  test("keeps tool results and the memory prefix ahead of the snapshot", () => {
+    listImpl = () => [
+      cardSnapshot(
+        "surf_abc",
+        taskProgressData("Researching the billing outage", [
+          { label: "Pull error logs", status: "pending" },
+        ]),
+      ),
+    ];
+    const lead = [
+      { type: "tool_result" as const, tool_use_id: "tool-1", content: "ok" },
+      { type: "text" as const, text: "<memory>\nnote\n</memory>" },
+    ];
+    const request = { type: "text" as const, text: "continue" };
+
+    const next = applyTaskProgressContext("conv-xyz", [
+      { role: "user", content: [...lead, request] },
+    ]);
+
+    expect(next[0]?.content.slice(0, 2)).toEqual(lead);
+    expect(next[0]?.content).toHaveLength(4);
+    expect(next[0]?.content.at(-1)).toEqual(request);
+  });
+
+  test("a message sent while a tool runs reaches Claude when the card is unchanged", async () => {
+    listImpl = () => [
+      cardSnapshot(
+        "surf_abc",
+        taskProgressData("Researching the billing outage", [
+          { label: "Pull error logs", status: "pending" },
+        ]),
+      ),
+    ];
+    const directory = await mkdtemp(join(tmpdir(), "task-progress-session-"));
+    try {
+      const store = new ClaudeSdkSessionStore(directory);
+      const sessionExists = async () => true;
+      const first = applyTaskProgressContext("conv-xyz", [userText("start")]);
+      // The waiting message cuts this turn short, so it never completes.
+      const cutShort = await store.begin({ messages: first, sessionExists });
+
+      const second = applyTaskProgressContext("conv-xyz", [
+        ...first,
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_use", id: "tool-1", name: "bash", input: {} },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "tool-1", content: "ok" },
+            { type: "text", text: "what is left?" },
+          ],
+        },
+      ]);
+      const next = await store.begin({ messages: second, sessionExists });
+
+      expect(next.resume).toBe(true);
+      expect(next.sessionId).toBe(cutShort.sessionId);
+      expect(next.messages.at(-1)?.content.at(-1)).toEqual({
+        type: "text",
+        text: "what is left?",
+      });
+    } finally {
+      assertNotLiveDb(directory);
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   test("surface read failures are fail-open", async () => {
