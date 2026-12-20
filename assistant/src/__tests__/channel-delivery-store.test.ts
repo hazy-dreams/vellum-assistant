@@ -12,6 +12,7 @@ import {
   clearPayload,
   findMessageByProviderMessageId,
   findMessageBySourceId,
+  findOvertakenSourceMessageId,
   linkMessage,
   recordInbound,
   recordOutboundPost,
@@ -890,6 +891,32 @@ describe("channel-delivery-store", () => {
     expect(r1.duplicate).toBe(false);
     expect(r2.duplicate).toBe(false);
     expect(r1.eventId).not.toBe(r2.eventId);
+  });
+
+  // ── findOvertakenSourceMessageId ──────────────────────────────────
+
+  test("names the answered message only once a newer one has arrived", () => {
+    const text = (id: string, chat = "chat-1") =>
+      recordInbound("imessage", chat, id, { sourceMessageId: id });
+    const first = text("bubble-1");
+    insertMessage("row-1", first.conversationId);
+    linkMessage(first.eventId, "row-1");
+    expect(findOvertakenSourceMessageId("row-1")).toBeUndefined();
+
+    // An edit, a vote, a reaction or another chat's message is not one.
+    recordInbound("imessage", "chat-1", "edit-1", {
+      sourceMessageId: "bubble-1",
+    });
+    recordInbound("imessage", "chat-1", "reaction-1");
+    text("elsewhere", "chat-2");
+    expect(findOvertakenSourceMessageId("row-1")).toBeUndefined();
+
+    const second = text("bubble-2");
+    insertMessage("row-2", second.conversationId);
+    linkMessage(second.eventId, "row-2");
+    expect(findOvertakenSourceMessageId("row-1")).toBe("bubble-1");
+    expect(findOvertakenSourceMessageId("row-2")).toBeUndefined();
+    expect(findOvertakenSourceMessageId("unknown-row")).toBeUndefined();
   });
 
   // ── linkMessage + findMessageBySourceId ───────────────────────────

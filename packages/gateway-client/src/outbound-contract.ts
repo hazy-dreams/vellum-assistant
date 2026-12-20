@@ -278,6 +278,11 @@ export const ChannelReplyPayloadSchema = z.object({
    * Slack is the only channel acting on it today, where it becomes Block Kit.
    */
   renderRichly: z.boolean().optional(),
+  /**
+   * The inbound message this text answers, in the channel's own id space. A
+   * channel that can't attach a reply to a message ignores it.
+   */
+  replyToMessageId: z.string().optional(),
 });
 
 export type ChannelReplyPayload = z.infer<typeof ChannelReplyPayloadSchema>;

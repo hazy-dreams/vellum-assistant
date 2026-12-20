@@ -678,6 +678,51 @@ export function findMessageBySourceId(
 }
 
 /**
+ * The provider id of the message a stored user message came from, when the
+ * person has written again in that conversation since. Undefined while it is
+ * still the newest, and for a row no inbound message created.
+ *
+ * Only events that are themselves a message count: an edit or a button press
+ * names another message as its source.
+ */
+export function findOvertakenSourceMessageId(
+  userMessageId: string,
+): string | undefined {
+  const db = getDb();
+  const isMessage = eq(
+    channelInboundEvents.sourceMessageId,
+    channelInboundEvents.externalMessageId,
+  );
+  const own = db
+    .select({
+      rowid: sql<number>`rowid`,
+      conversationId: channelInboundEvents.conversationId,
+      sourceChannel: channelInboundEvents.sourceChannel,
+      sourceMessageId: channelInboundEvents.sourceMessageId,
+    })
+    .from(channelInboundEvents)
+    .where(and(eq(channelInboundEvents.messageId, userMessageId), isMessage))
+    .get();
+  if (!own?.sourceMessageId) {
+    return undefined;
+  }
+  const newer = db
+    .select({ id: channelInboundEvents.id })
+    .from(channelInboundEvents)
+    .where(
+      and(
+        eq(channelInboundEvents.conversationId, own.conversationId),
+        eq(channelInboundEvents.sourceChannel, own.sourceChannel),
+        isMessage,
+        sql`rowid > ${own.rowid}`,
+      ),
+    )
+    .limit(1)
+    .get();
+  return newer ? own.sourceMessageId : undefined;
+}
+
+/**
  * Whether any inbound-event row exists for this source message, linked or
  * not. Discriminates "never ingested" from "ingested, link still landing":
  * only the second justifies waiting out the link race, so a delete or edit

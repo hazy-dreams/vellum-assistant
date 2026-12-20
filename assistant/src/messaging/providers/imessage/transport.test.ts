@@ -325,6 +325,77 @@ test("does not repeat a send Linq refused outright", async () => {
   expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
+const sentMessages = () =>
+  fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).message);
+
+test("sends styles, effects and the message being answered", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () =>
+      Response.json({
+        chat_id: chatId,
+        message: { id: "m1", service: "iMessage" },
+      }),
+    ),
+  );
+  await deliverDirect(callback, {
+    ...payload,
+    text: "**yes**",
+    replyToMessageId: "question-1",
+  });
+  await deliverDirect(callback, { ...payload, text: "\u{1F389}" });
+  await deliverDirect(callback, { ...payload, text: "https://a.example/x" });
+  expect(sentMessages()).toMatchObject([
+    {
+      parts: [
+        {
+          type: "text",
+          value: "yes",
+          text_decorations: [{ range: [0, 3], style: "bold" }],
+        },
+      ],
+      reply_to: { message_id: "question-1" },
+    },
+    { effect: { type: "screen", name: "confetti" } },
+    { parts: [{ type: "link", value: "https://a.example/x" }] },
+  ]);
+});
+
+test("sends the words plain when Linq refuses the formatted text", async () => {
+  fetchSpy
+    .mockImplementationOnce(
+      fakeFetch(async () => new Response("no effects", { status: 403 })),
+    )
+    .mockImplementationOnce(
+      fakeFetch(async () =>
+        Response.json({
+          chat_id: chatId,
+          message: { id: "m1", service: "iMessage" },
+        }),
+      ),
+    );
+  await expect(
+    deliverDirect(callback, { ...payload, text: "**yes**" }),
+  ).resolves.toMatchObject({ ts: "m1" });
+  expect(sentMessages()[1]).toEqual({
+    parts: [{ type: "text", value: "**yes**" }],
+    idempotency_key: `${payload.idempotencyKey}:plain`,
+    preferred_service: "iMessage",
+  });
+});
+
+test("does not resend plain when the token or the guardian is refused", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response("bad token", { status: 401 })),
+  );
+  const styled = { ...payload, text: "**yes**" };
+  await expect(deliverDirect(callback, styled)).rejects.toThrow("API token");
+  ipc.mockResolvedValue({ guardians: [] });
+  await expect(deliverDirect(callback, styled)).rejects.toThrow(
+    "no active guardian",
+  );
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
 test("shows typing while busy and clears it when the turn ends", async () => {
   fetchSpy.mockImplementation(
     fakeFetch(async () => new Response(null, { status: 204 })),

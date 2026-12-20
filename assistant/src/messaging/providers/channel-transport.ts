@@ -177,6 +177,13 @@ export interface ChannelTransport {
    */
   readonly sendsEachMessageAsWritten?: boolean;
 
+  /**
+   * Whether a reply is attached to the message it answers once the person has
+   * written again since. Declared by a channel whose chat is one continuous
+   * thread, where a late answer otherwise reads as one to the newest message.
+   */
+  readonly threadsLateReplies?: boolean;
+
   /** Deliver a rendered reply (text / approval / attachments). */
   deliver(
     ctx: CallbackContext,

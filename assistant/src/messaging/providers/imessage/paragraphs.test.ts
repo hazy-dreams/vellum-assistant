@@ -55,6 +55,28 @@ describe("splitIntoTexts", () => {
     ).toEqual(["to do:", "- feed archie\n- feed luna\n1. sleep", "ok"]);
   });
 
+  it("gives a line that is only a URL its own text", () => {
+    const url = "https://a.example/x";
+    expect(splitIntoTexts(`here it is:\n${url}\nworth a read`)).toEqual([
+      "here it is:",
+      url,
+      "worth a read",
+    ]);
+  });
+
+  it("leaves URLs inside a sentence, a list or code where they are", () => {
+    const url = "https://a.example/x";
+    for (const text of [
+      `see ${url} ok`,
+      `- docs\n  ${url}`,
+      `docs:\n- here\n  ${url}`,
+      `\`\`\`\n${url}\n\`\`\``,
+      `copy this:\n\`\`\`text\n${url}\n\`\`\``,
+    ]) {
+      expect(splitIntoTexts(text)).toEqual([text]);
+    }
+  });
+
   it("cuts a long paragraph at sentence boundaries", () => {
     const sentence = "This sentence is about forty characters. ";
     const texts = splitIntoTexts(sentence.repeat(10).trim(), 100);
