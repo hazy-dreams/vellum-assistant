@@ -180,9 +180,34 @@ function attachmentType(
 }
 
 /**
+ * What a part says in text. One the channel can't read becomes a note, so the
+ * assistant knows something was sent.
+ */
+function partText(part: LinqPart): string {
+  switch (part.type) {
+    case "text":
+    case "link":
+      return part.value;
+    case "app_clip":
+      return [part.title, part.value].filter(Boolean).join("\n");
+    case "imessage_app": {
+      const { caption, subcaption } = part.layout ?? {};
+      const label = [caption, subcaption].filter(Boolean).join(", ");
+      return `[${part.app.name} card] ${label || part.fallback_text || ""}`
+        .trim()
+        .concat(`\n${part.url}`);
+    }
+    default: {
+      const kind = part.type === "other" ? part.kind : part.type;
+      return `[The user sent something iMessage can't pass on here (${kind}). Ask what it was if it matters.]`;
+    }
+  }
+}
+
+/**
  * Turn one {@link LinqInbound} into the gateway's inbound event.
  *
- * Text parts are joined with blank lines, the way they read on the phone.
+ * Parts are joined with blank lines, the way they read on the phone.
  * Media parts become attachments addressed by their CDN url; downloading
  * them is the ingress handler's job. Group chats and our own echoes are
  * dropped here: the home line is one-to-one by design.
@@ -246,9 +271,7 @@ export function normalizeLinqInbound(
   const text: string[] = [];
   const attachments: GatewayInboundAttachment[] = [];
   for (const part of inbound.parts) {
-    if (part.type === "text") {
-      if (part.value.trim().length > 0) text.push(part.value);
-    } else if (part.type === "media" && part.url) {
+    if (part.type === "media" && part.url) {
       attachments.push({
         type: attachmentType(part.mime_type),
         fileId: part.url,
@@ -258,6 +281,9 @@ export function normalizeLinqInbound(
           ? { fileSize: part.size_bytes }
           : {}),
       });
+    } else {
+      const said = partText(part);
+      if (said.trim().length > 0) text.push(said);
     }
   }
 

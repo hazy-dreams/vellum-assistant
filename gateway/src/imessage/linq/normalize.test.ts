@@ -279,7 +279,9 @@ describe("normalizeLinqInbound", () => {
         ),
       ),
     );
-    expect(event.message.content).toBe("look at luna\n\nshe is so round");
+    expect(event.message.content).toBe(
+      "look at luna\n\nshe is so round\n\nhttps://example.com",
+    );
     expect(event.message.attachments).toEqual([
       {
         type: "image",
@@ -289,6 +291,44 @@ describe("normalizeLinqInbound", () => {
         fileSize: 245678,
       },
     ]);
+  });
+
+  it("reads links and cards as text, and says when it can't read a part", () => {
+    const contentOf = (part: Record<string, unknown>) =>
+      eventOf(
+        normalizeLinqInbound(inboundOf(receivedEnvelope({ parts: [part] }))),
+      ).message.content;
+    const card = {
+      type: "imessage_app",
+      app: { name: "Example Game", team_id: "A1B2C3D4E5" },
+      url: "https://example.com/game",
+    };
+
+    expect(contentOf({ type: "link", value: "https://example.com" })).toBe(
+      "https://example.com",
+    );
+    expect(
+      contentOf({
+        type: "app_clip",
+        value: "https://example.com/clip",
+        title: "Pay Example",
+      }),
+    ).toBe("Pay Example\nhttps://example.com/clip");
+    expect(
+      contentOf({
+        ...card,
+        layout: { caption: "Your move", subcaption: null },
+      }),
+    ).toBe("[Example Game card] Your move\nhttps://example.com/game");
+    expect(
+      contentOf({ ...card, layout: {}, fallback_text: "Open the game" }),
+    ).toBe("[Example Game card] Open the game\nhttps://example.com/game");
+    expect(contentOf({ ...card, layout: null })).toBe(
+      "[Example Game card]\nhttps://example.com/game",
+    );
+    expect(contentOf({ type: "hologram" })).toContain("(hologram)");
+    expect(contentOf({ type: "link" })).toContain("(link)");
+    expect(contentOf({ type: "media" })).toContain("(media)");
   });
 
   it("drops messages with nothing to say", () => {

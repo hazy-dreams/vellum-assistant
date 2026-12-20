@@ -46,10 +46,39 @@ const LinqMediaPartSchema = z
   })
   .passthrough();
 
+/** A link sent as its own preview card. */
+const LinqLinkPartSchema = z
+  .object({ type: z.literal("link"), value: z.string() })
+  .passthrough();
+
+const LinqAppClipPartSchema = z
+  .object({
+    type: z.literal("app_clip"),
+    value: z.string(),
+    title: z.string().nullish(),
+  })
+  .passthrough();
+
+/** A card from an app inside Messages, such as a game or a shared event. */
+const LinqAppCardPartSchema = z
+  .object({
+    type: z.literal("imessage_app"),
+    app: z.object({ name: z.string() }).passthrough(),
+    url: z.string(),
+    fallback_text: z.string().nullish(),
+    layout: z
+      .object({
+        caption: z.string().nullish(),
+        subcaption: z.string().nullish(),
+      })
+      .passthrough()
+      .nullish(),
+  })
+  .passthrough();
+
 /**
- * Parts the channel does not render yet (links, iMessage app cards, app
- * clips) are kept as an opaque `other` so one unfamiliar part never fails the
- * whole message.
+ * A part of any other shape is kept as an opaque `other` so one unfamiliar
+ * part never fails the whole message.
  */
 const LinqOtherPartSchema = z
   .object({ type: z.string() })
@@ -59,6 +88,9 @@ const LinqOtherPartSchema = z
 export const LinqPartSchema = z.union([
   LinqTextPartSchema,
   LinqMediaPartSchema,
+  LinqLinkPartSchema,
+  LinqAppClipPartSchema,
+  LinqAppCardPartSchema,
   LinqOtherPartSchema,
 ]);
 export type LinqPart = z.infer<typeof LinqPartSchema>;

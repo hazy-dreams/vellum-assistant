@@ -42,7 +42,7 @@ initSigningKey(Buffer.from("test-signing-key-at-least-32-bytes-long"));
 
 /** Stands in for both Linq's CDN and the assistant's upload endpoint. */
 const requests: { path: string; authorization: string | null }[] = [];
-const uploads: { filename: string; mimeType: string; data: string }[] = [];
+const uploads: Record<string, unknown>[] = [];
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -262,6 +262,7 @@ describe("Linq ingress", () => {
         filename: "photo.png",
         mimeType: "image/png",
         data: PNG.toString("base64"),
+        trustedSource: true,
       },
     ]);
     // The url is the only credential the download needs.
@@ -352,14 +353,11 @@ describe("Linq ingress", () => {
     expect(h.calls).toHaveLength(1);
   });
 
-  it("does not forward a message with an unsupported part", async () => {
+  it("hands over a link sent with a preview", async () => {
     const h = harness();
-    const parts = [
-      { type: "text", value: "caption" } as const,
-      { type: "other", kind: "app_card" } as const,
-    ];
+    const parts = [{ type: "link", value: "https://example.com/a" } as const];
     expect(await h.ingress(inbound({ parts }))).toBe("handled");
-    expect(h.calls).toHaveLength(0);
+    expect(h.calls[0]!.event.message.content).toBe("https://example.com/a");
   });
 
   it("does not forward a pinned sender after its guardian channel is revoked", async () => {
