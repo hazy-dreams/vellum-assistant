@@ -142,7 +142,7 @@ describe("mail with a chosen conversation", () => {
       clientless: true,
       untrustedOutput: { source: "email" },
     });
-    expect(wakes[0]!.hint).toContain("your owner");
+    expect(wakes[0]!.hint).toContain("your guardian");
     expect(wakes[0]!.hint).toContain(`assistant email download ${ENCODED_ID}`);
     expect(wakes[0]!.hint).not.toContain("the body of the email");
     expect(turns).toEqual([]);
@@ -155,7 +155,7 @@ describe("mail with a chosen conversation", () => {
 
   test("says when the sender is a contact, with the address fenced", async () => {
     await receive("trusted_contact");
-    expect(wakes[0]!.hint).toContain("a trusted contact, not your owner");
+    expect(wakes[0]!.hint).toContain("a trusted contact, not your guardian");
     expect(wakes[0]!.hint).not.toContain("sender@example.com");
     expect(wakes[0]!.untrustedOutput?.content).toContain("sender@example.com");
   });

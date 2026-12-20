@@ -5,7 +5,7 @@ import type { CliCommandHelp } from "../lib/cli-command-help.js";
 export const emailHelp: CliCommandHelp = {
   name: "email",
   description:
-    "Your own email inbox: read what arrived, reply to your owner, and send email",
+    "Your own email inbox: read what arrived, reply to your guardian, and send email",
   options: [
     { flags: "--json", description: "Machine-readable compact JSON output" },
   ],
@@ -90,7 +90,7 @@ Examples:
     {
       name: "reply",
       args: "<message-id>",
-      description: "Reply to an email your owner sent you",
+      description: "Reply to an email your guardian sent you",
       options: [
         { flags: "-b, --body <text>", description: "Email body (plain text)" },
         { flags: "-f, --file <path>", description: "Read body from file" },
@@ -102,11 +102,11 @@ Examples:
       ],
       helpText: `
 Arguments:
-  message-id   Id of the owner's email (from \`assistant email list\`)
+  message-id   Id of the guardian's email (from \`assistant email list\`)
 
-Replies in the same thread, to the owner's verified address only. It needs no
+Replies in the same thread, to the guardian's verified address only. It needs no
 approval and refuses an email from anyone else. To answer someone else, use
-\`assistant email send\` with --reply-to, which asks the owner first.
+\`assistant email send\` with --reply-to, which asks the guardian first.
 
 Body source priority: --body flag > --file flag > stdin (if not a TTY).
 
