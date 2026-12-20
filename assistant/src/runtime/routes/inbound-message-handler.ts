@@ -52,6 +52,10 @@ import {
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
 import type { ProviderMessageMetadata } from "../../messaging/provider-message-metadata.js";
 import type { Message as ProviderMessage } from "../../messaging/provider-types.js";
+import {
+  isPollVote,
+  resolvePollVote,
+} from "../../messaging/providers/imessage/polls.js";
 import { editChannelMessage } from "../../messaging/providers/index.js";
 import {
   resolveSlackBotUserId,
@@ -331,6 +335,16 @@ export async function handleChannelInbound({
     callbackData?: string;
     clientTimezone?: unknown;
   };
+
+  if (body.callbackData && isPollVote(body.callbackData)) {
+    const picked = resolvePollVote(body.callbackData);
+    if (!picked) {
+      log.info("Ignoring a vote in a poll that asks for no decision");
+      return { accepted: true, vote: "unknown_poll" };
+    }
+    body.callbackData = picked;
+    body.content = picked;
+  }
 
   const {
     conversationExternalId,

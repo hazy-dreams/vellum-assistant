@@ -9,7 +9,7 @@
  * what it becomes, so polling and webhooks dedupe against each other on the same
  * `externalMessageId`.
  *
- * Reactions and edits arrive by webhook only: the message listing shows a
+ * Reactions, edits and poll votes arrive by webhook only: the message listing shows a
  * message as it stands now, not each change made to it.
  */
 
@@ -25,6 +25,7 @@ import { splitText } from "../../util/split-text.js";
 import {
   LinqEditedDataSchema,
   LinqMessageSchema,
+  LinqPollVoteDataSchema,
   LinqReactionDataSchema,
   LinqReceivedDataSchema,
   LinqWebhookEnvelopeSchema,
@@ -55,9 +56,9 @@ export interface LinqEdit {
   readonly raw: Record<string, unknown>;
 }
 
-/** One inbound message, edit or reaction, independent of how it reached us. */
+/** One inbound message, edit, reaction or poll vote, independent of how it reached us. */
 export interface LinqInbound {
-  /** One occurrence: Linq's message id, or the event id of an edit or reaction. */
+  /** One occurrence: Linq's message id, or the event id of anything else. */
   readonly messageId: string;
   readonly chatId: string;
   readonly isGroup: boolean;
@@ -78,6 +79,11 @@ export interface LinqInbound {
     /** Absent for a sticker or an image, which no emoji stands for. */
     readonly emoji: string | undefined;
     readonly targetMessageId: string;
+  };
+  /** Set when this is a vote in a poll rather than a message. */
+  readonly vote?: {
+    readonly pollMessageId: string;
+    readonly optionId: string;
   };
   /** The provider payload as received, kept for audit on the event. */
   readonly raw: Record<string, unknown>;
@@ -154,6 +160,9 @@ export function fromWebhookEnvelope(
   }
   if (envelope.data.event_type === "message.edited") {
     return editOf(envelope.data);
+  }
+  if (envelope.data.event_type === "poll.vote.added") {
+    return voteOf(envelope.data);
   }
   if (envelope.data.event_type !== "message.received") return "ignored";
   const data = LinqReceivedDataSchema.safeParse(envelope.data.data);
@@ -264,6 +273,28 @@ function reactionOf(
       emoji: tapbacks[data.reaction_type] ?? data.custom_emoji ?? undefined,
       targetMessageId: data.message_id,
     },
+    raw: envelope,
+  };
+}
+
+function voteOf(envelope: LinqWebhookEnvelope): LinqInbound | undefined {
+  const parsed = LinqPollVoteDataSchema.safeParse(envelope.data);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const data = parsed.data;
+  return {
+    messageId: envelope.event_id,
+    chatId: data.chat.id,
+    // Linq may leave the group flag out; ingress admits only the pinned chat,
+    // which startup verified as one-to-one.
+    isGroup: data.chat.is_group === true,
+    isFromMe: data.direction !== "inbound" || data.sender_handle.is_me === true,
+    handle: data.sender_handle.handle,
+    service: data.service ?? undefined,
+    parts: [],
+    sentAt: envelope.created_at,
+    vote: { pollMessageId: data.message_id, optionId: data.option_id },
     raw: envelope,
   };
 }
@@ -390,6 +421,29 @@ export function normalizeLinqInbound(
           ...source,
           updateId: targetMessageId,
           messageId: targetMessageId,
+        },
+      },
+    };
+  }
+
+  if (inbound.vote) {
+    const { pollMessageId, optionId } = inbound.vote;
+    const callbackData = `poll:${pollMessageId}:${optionId}`;
+    return {
+      dropped: false,
+      event: {
+        ...base,
+        message: {
+          eventKind: "button",
+          content: callbackData,
+          conversationExternalId: inbound.chatId,
+          externalMessageId: inbound.messageId,
+          callbackData,
+        },
+        source: {
+          ...source,
+          updateId: inbound.messageId,
+          messageId: pollMessageId,
         },
       },
     };

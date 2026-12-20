@@ -2,9 +2,9 @@
  * iMessage channel adapter: texts notifications to the guardian's pinned
  * direct chat through Linq.
  *
- * iMessage has no buttons, so an approval or question always arrives as text
- * carrying its typed-reply instructions, and the guardian reply router
- * resolves the answer. Each paragraph is its own text, as in a reply. The
+ * An approval or question arrives as text followed by a poll of its options,
+ * or by typed-reply instructions when there is no poll; the guardian reply
+ * router resolves either answer. Each paragraph is its own text, as in a reply. The
  * per-text idempotency key derives from the delivery id, so a retried
  * delivery does not text the same paragraph twice.
  */
@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 
 import { sendLinqText } from "../../messaging/providers/imessage/api.js";
 import { splitIntoTexts } from "../../messaging/providers/imessage/paragraphs.js";
+import { sendApproval } from "../../messaging/providers/imessage/polls.js";
 import { enabledIMessageAddress } from "../../messaging/providers/imessage/transport.js";
 import { getLogger } from "../../util/logger.js";
 import type {
@@ -22,7 +23,11 @@ import type {
   DeliveryResult,
   NotificationChannel,
 } from "../types.js";
-import { appendPlainTextFallback, resolveMessageText } from "./shared.js";
+import {
+  appendPlainTextFallback,
+  rendersActions,
+  resolveMessageText,
+} from "./shared.js";
 
 const log = getLogger("notif-adapter-imessage");
 
@@ -46,15 +51,22 @@ export class IMessageAdapter implements ChannelAdapter {
       };
     }
 
-    const texts = splitIntoTexts(
-      appendPlainTextFallback(
-        resolveMessageText(payload),
-        payload.approvalContext,
-      ),
-    );
+    const body = resolveMessageText(payload);
+    const approval = payload.approvalContext;
     const key = payload.deliveryId ?? randomUUID();
     try {
       let messageId: string | undefined;
+      if (rendersActions(approval)) {
+        messageId = await sendApproval(
+          chatId,
+          body,
+          approval,
+          key,
+          address.guardianHandle,
+        );
+        return { success: true, messageId };
+      }
+      const texts = splitIntoTexts(appendPlainTextFallback(body, approval));
       for (const [index, text] of texts.entries()) {
         messageId = await sendLinqText(
           chatId,

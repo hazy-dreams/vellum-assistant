@@ -148,12 +148,12 @@ test("fails locally for a mismatched pin, a non-text payload, or a disabled chan
   ).rejects.toThrow("does not match");
   for (const unsupported of [
     { ...payload, text: "" },
-    { ...payload, approval: { requestId: "r", actions: [] } },
+    { ...payload, text: "", approval: { requestId: "r", actions: [] } },
     { ...payload, audience: { kind: "oneReader", userId: "u" } },
   ]) {
     await expect(
       deliverDirect(callback, unsupported as typeof payload),
-    ).rejects.toThrow("text and file replies only");
+    ).rejects.toThrow("Unsupported iMessage payload");
   }
   configure(false);
   await expect(deliverDirect(callback, payload)).rejects.toThrow(

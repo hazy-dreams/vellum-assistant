@@ -15,6 +15,7 @@ describe("channelSupportsInlineOptions", () => {
     expect(channelSupportsInlineOptions("telegram")).toBe(true);
     expect(channelSupportsInlineOptions("whatsapp")).toBe(true);
     expect(channelSupportsInlineOptions("slack")).toBe(true);
+    expect(channelSupportsInlineOptions("imessage")).toBe(true);
   });
 
   test("false for the app and text/voice-only channels", () => {

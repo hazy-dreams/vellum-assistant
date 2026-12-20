@@ -55,6 +55,7 @@ const RELAY_EVENTS = [
   "message.edited",
   "reaction.added",
   "reaction.removed",
+  "poll.vote.added",
 ] as const;
 
 /** How long the relay has to hand back a connection id. */

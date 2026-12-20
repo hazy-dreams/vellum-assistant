@@ -192,6 +192,18 @@ export const LinqReactionDataSchema = z
   })
   .passthrough();
 
+/** `data` of a `poll.vote.added` webhook: one option someone picked. */
+export const LinqPollVoteDataSchema = z
+  .object({
+    message_id: z.string().min(1),
+    direction: z.string(),
+    chat: LinqChatSchema,
+    sender_handle: LinqHandleSchema,
+    option_id: z.string().min(1),
+    service: LinqServiceSchema.nullish(),
+  })
+  .passthrough();
+
 export const LinqWebhookEnvelopeSchema = z
   .object({
     api_version: z.string().optional(),

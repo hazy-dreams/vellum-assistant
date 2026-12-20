@@ -148,6 +148,15 @@ function reaction(overrides?: Partial<LinqInbound>): LinqInbound {
   });
 }
 
+function vote(overrides?: Partial<LinqInbound>): LinqInbound {
+  return inbound({
+    messageId: "event-1",
+    parts: [],
+    vote: { pollMessageId: "poll-1", optionId: "opt-a" },
+    ...overrides,
+  });
+}
+
 function harness(
   result: InboundResult | Error = { forwarded: true, rejected: false },
   isStopped?: () => boolean,
@@ -293,11 +302,32 @@ describe("Linq ingress", () => {
     expect(h.calls).toHaveLength(0);
   });
 
+  it("hands over a vote, and only the guardian's own", async () => {
+    const h = harness();
+    for (const overrides of [
+      { service: "SMS" as const },
+      { service: undefined },
+      { chatId: "chat-2" },
+      { handle: "+12025550100" },
+      { isFromMe: true },
+      { isGroup: true },
+    ]) {
+      expect(await h.ingress(vote(overrides))).toBe("handled");
+    }
+    expect(h.calls).toHaveLength(0);
+    expect(await h.ingress(vote())).toBe("handled");
+    expect(await h.ingress(vote())).toBe("handled");
+    expect(h.calls.map(({ event }) => event.message.callbackData)).toEqual([
+      "poll:poll-1:opt-a",
+    ]);
+  });
+
   it("marks the chat read once the assistant has a message", async () => {
     const h = harness();
     await h.ingress(inbound());
     expect(read).toEqual(["chat-1"]);
     await h.ingress(reaction());
+    await h.ingress(vote({ messageId: "event-2" }));
     await h.ingress(inbound({ handle: "+12025550100", messageId: "m-2" }));
     h.setResult({ forwarded: false, rejected: true });
     await h.ingress(inbound({ messageId: "m-3" }));
