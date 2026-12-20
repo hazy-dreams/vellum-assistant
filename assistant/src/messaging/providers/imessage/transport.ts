@@ -4,13 +4,22 @@ import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 
 import { loadRawConfig } from "../../../config/loader.js";
+import { MESSAGE_KEYS, t } from "../../../i18n/index.js";
+import { getAttachmentContent } from "../../../persistence/attachments-store.js";
+import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
 import {
   type CallbackContext,
   type ChannelTransport,
   isBusyActivityPhase,
 } from "../channel-transport.js";
-import { sendLinqReaction, sendLinqText, setLinqTyping } from "./api.js";
+import {
+  LINQ_MAX_FILE_BYTES,
+  sendLinqFile,
+  sendLinqReaction,
+  sendLinqText,
+  setLinqTyping,
+} from "./api.js";
 import { splitIntoTexts } from "./paragraphs.js";
 
 const log = getLogger("imessage-transport");
@@ -54,24 +63,81 @@ export const imessageTransport: ChannelTransport = {
     const { chatId, text, idempotencyKey, attachments, approval, audience } =
       payload;
     const address = pinnedAddress(ctx, chatId);
-    if (!text || (attachments?.length ?? 0) > 0 || approval || audience) {
+    if ((!text && !attachments?.length) || approval || audience) {
       throw new ChannelDeliveryError(
         400,
-        "iMessage supports text replies only",
+        "iMessage supports text and file replies only",
       );
     }
     // Persisted replies carry a stable key so a resumed delivery sends each
-    // text once. One-shot sends (guardian router replies, notices) carry none
-    // and are never resent, so each gets a fresh key.
-    const id = await sendLinqText(
-      chatId,
-      text,
-      idempotencyKey ?? `oneshot:${randomUUID()}`,
-      address.guardianHandle,
-    );
-    return { ok: true, ts: id, messageIds: [id] };
+    // message once. One-shot sends (guardian router replies, notices) carry
+    // none and are never resent, so each gets a fresh key.
+    const key = idempotencyKey ?? `oneshot:${randomUUID()}`;
+    const textId = text
+      ? await sendLinqText(chatId, text, key, address.guardianHandle)
+      : undefined;
+    const fileIds = attachments?.length
+      ? await sendFiles(chatId, attachments, key, address.guardianHandle)
+      : [];
+    if (!textId && fileIds.length === 0) {
+      throw new ChannelDeliveryError(502, "Every iMessage attachment failed");
+    }
+    return {
+      ok: true,
+      ts: textId ?? fileIds[0],
+      ...(textId ? { messageIds: [textId] } : {}),
+      ...(fileIds.length > 0 ? { attachmentMessageIds: fileIds } : {}),
+    };
   },
 };
+
+/**
+ * Send each file as its own message and return the ids of the ones that went
+ * out. Files that could not be sent are named in a text.
+ */
+async function sendFiles(
+  chatId: string,
+  attachments: RuntimeAttachmentMetadata[],
+  key: string,
+  guardianHandle: string,
+): Promise<string[]> {
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const { id, filename, mimeType, sizeBytes } of attachments) {
+    try {
+      // Checked before the read so an oversized file never fills memory.
+      const bytes =
+        sizeBytes > LINQ_MAX_FILE_BYTES ? null : getAttachmentContent(id);
+      if (!bytes) {
+        throw new Error("Attachment is missing or over Linq's size limit");
+      }
+      sent.push(
+        await sendLinqFile(
+          chatId,
+          { filename, mimeType, bytes: new Uint8Array(bytes) },
+          `${key}:${id}`,
+          guardianHandle,
+        ),
+      );
+    } catch (err) {
+      log.error({ err, attachmentId: id }, "Failed to send a file");
+      failed.push(filename);
+    }
+  }
+  if (failed.length > 0) {
+    try {
+      await sendLinqText(
+        chatId,
+        `\u26a0\ufe0f ${t(MESSAGE_KEYS.CHANNEL_FILES_UNDELIVERED)} ${failed.join(", ")}`,
+        `${key}:failed`,
+        guardianHandle,
+      );
+    } catch (err) {
+      log.error({ err }, "Failed to send the attachment failure notice");
+    }
+  }
+  return sent;
+}
 
 /** The enabled iMessage config, when it pins this chat. */
 export function enabledIMessageAddress(chatId: string) {

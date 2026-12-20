@@ -325,6 +325,11 @@ export const ChannelDeliveryResultSchema = z.object({
    * can name any chunk; `ts` alone names at most one.
    */
   messageIds: z.array(z.string()).optional(),
+  /**
+   * Every provider post made for this delivery's attachments, in send order,
+   * on channels that acknowledge them.
+   */
+  attachmentMessageIds: z.array(z.string()).optional(),
 });
 
 export type ChannelDeliveryResult = z.infer<typeof ChannelDeliveryResultSchema>;
