@@ -22,7 +22,10 @@ import type {
   InboundReplyTarget,
 } from "../../channels/inbound-event.js";
 import type { GatewayConfig } from "../../config.js";
-import type { ConversationTaskQueue } from "../../channels/conversation-queue.js";
+import {
+  createConversationTaskQueue,
+  type ConversationTaskQueue,
+} from "../../channels/conversation-queue.js";
 import {
   commitInboundEvent,
   releaseInboundEvent,
@@ -42,6 +45,8 @@ import {
   fromPolledMessage,
   normalizeLinqInbound,
   quoteOf,
+  withEdit,
+  type LinqEdit,
   type LinqInbound,
   type LinqReplyTarget,
 } from "./normalize.js";
@@ -246,5 +251,48 @@ export function createLinqIngress(
         return "handled";
       },
     );
+  };
+}
+
+/**
+ * Take in edits, one at a time so a slow lookup can't let an older edit
+ * overwrite a newer one. Each is rebuilt from Linq's copy of the message and
+ * then passes every check a new message does. Nothing lists past edits, so one
+ * that can't be looked up is logged and lost.
+ */
+export function createLinqEditIngress(
+  {
+    client,
+    chatId,
+    log,
+    isStopped,
+  }: Pick<LinqIngressOptions, "client" | "chatId" | "log" | "isStopped">,
+  ingress: (inbound: LinqInbound) => Promise<InboundOutcome>,
+): (edit: LinqEdit) => Promise<void> {
+  const edits = createConversationTaskQueue();
+  return (edit) => {
+    // The subscription covers the whole account, not just this chat.
+    if (edit.chatId !== chatId) {
+      return Promise.resolve();
+    }
+    return edits.enqueue(chatId, async () => {
+      if (isStopped?.()) {
+        return;
+      }
+      const messageId = edit.editedMessageId;
+      try {
+        const inbound = withEdit(
+          fromPolledMessage(await client.getMessage(messageId)),
+          edit,
+        );
+        if (!inbound) {
+          log.warn({ messageId }, "Linq edit did not match its message");
+          return;
+        }
+        await ingress(inbound);
+      } catch (err) {
+        log.warn({ err, messageId }, "Could not read an edited Linq message");
+      }
+    });
   };
 }

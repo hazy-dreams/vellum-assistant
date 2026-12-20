@@ -7,7 +7,9 @@ import {
   normalizeLinqInbound,
   quoteOf,
   transportOf,
+  withEdit,
   type IMessageNormalization,
+  type LinqEdit,
   type LinqInbound,
 } from "./normalize.js";
 
@@ -139,7 +141,11 @@ function polledMessage(overrides?: Record<string, unknown>): unknown {
 
 function inboundOf(raw: unknown): LinqInbound {
   const inbound = fromWebhookEnvelope(raw);
-  if (inbound === undefined || inbound === "ignored") {
+  if (
+    inbound === undefined ||
+    inbound === "ignored" ||
+    "partIndex" in inbound
+  ) {
     throw new Error(`expected a message, got ${String(inbound)}`);
   }
   return inbound;
@@ -471,9 +477,7 @@ describe("captured live delivery", () => {
   };
 
   it("normalizes to an iMessage DM from the sender handle", () => {
-    const inbound = fromWebhookEnvelope(captured);
-    if (!inbound || inbound === "ignored") throw new Error("not read");
-    const result = normalizeLinqInbound(inbound, RECEIVED_AT);
+    const result = normalizeLinqInbound(inboundOf(captured), RECEIVED_AT);
     if (result.dropped) throw new Error(`dropped: ${result.reason}`);
     expect(result.event.actor.actorExternalId).toBe(GUARDIAN);
     expect(result.event.message.content).toBe("Hi");
@@ -547,6 +551,74 @@ describe("reactions", () => {
   it("rejects a reaction that names no message", () => {
     expect(
       fromWebhookEnvelope(reactionEnvelope({ message_id: undefined })),
+    ).toBeUndefined();
+  });
+});
+
+describe("edits", () => {
+  const MESSAGE_ID = "89e3566e-1d13-49e5-a8ee-48490d5bfeb7";
+  const image = {
+    type: "media",
+    url: "https://cdn.test/a.png",
+    mime_type: "image/png",
+  };
+
+  function editedEnvelope(overrides?: Record<string, unknown>): unknown {
+    return {
+      webhook_version: "2026-02-03",
+      event_type: "message.edited",
+      event_id: "edit-event-1",
+      created_at: "2026-02-05T19:33:00.000Z",
+      data: {
+        chat: { id: "8f392755-6865-4b18-880a-227f9d8b458f", is_group: false },
+        id: MESSAGE_ID,
+        direction: "inbound",
+        edited_at: "2026-02-05T19:32:59.000Z",
+        part: { index: 1, text: "Hello, edited" },
+        sender_handle: { handle: GUARDIAN, service: "iMessage" },
+        ...overrides,
+      },
+    };
+  }
+
+  it("turns an edit into a new version of the stored message", () => {
+    const edit = fromWebhookEnvelope(editedEnvelope()) as LinqEdit;
+    const stored = fromPolledMessage(
+      polledMessage({ parts: [image, { type: "text", value: "Hello!" }] }),
+    );
+    const event = eventOf(
+      normalizeLinqInbound(withEdit(stored, edit)!, RECEIVED_AT),
+    );
+    expect(event.message).toEqual({
+      eventKind: "edit",
+      content: "Hello, edited",
+      conversationExternalId: "8f392755-6865-4b18-880a-227f9d8b458f",
+      externalMessageId: "edit-event-1",
+    });
+    expect(event.source.messageId).toBe(MESSAGE_ID);
+    expect(event.source.chatType).toBe("imessage");
+  });
+
+  it("applies an edit only to the text part and message it names", () => {
+    const edit = fromWebhookEnvelope(editedEnvelope()) as LinqEdit;
+    for (const overrides of [
+      {},
+      { parts: [{ type: "text", value: "Hello!" }, image] },
+      { id: "another-message", parts: [image, { type: "text", value: "a" }] },
+      { chat_id: "another-chat", parts: [image, { type: "text", value: "a" }] },
+    ]) {
+      expect(
+        withEdit(fromPolledMessage(polledMessage(overrides)), edit),
+      ).toBeUndefined();
+    }
+  });
+
+  it("ignores the assistant's own edits and rejects unreadable ones", () => {
+    expect(fromWebhookEnvelope(editedEnvelope({ direction: "outbound" }))).toBe(
+      "ignored",
+    );
+    expect(
+      fromWebhookEnvelope(editedEnvelope({ part: undefined })),
     ).toBeUndefined();
   });
 });

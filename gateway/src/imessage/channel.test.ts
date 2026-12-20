@@ -22,7 +22,10 @@ import { contacts, contactChannels } from "../db/schema.js";
 import { applyVerifiedChannelGatewayWrites } from "../verification/contact-helpers.js";
 import { IMessageChannel } from "./channel.js";
 import { LinqClient } from "./linq/client.js";
-import { LinqRelayListener } from "./linq/relay.js";
+import {
+  LinqRelayListener,
+  type LinqRelayListenerOptions,
+} from "./linq/relay.js";
 import { LinqStateFile } from "./linq/state.js";
 
 const LINE = "+12025550155";
@@ -149,6 +152,10 @@ function fixture(
           return Response.json(validChat);
         }
         if (path.endsWith(`/chats/${CHAT}/messages`)) return messages();
+        if (path.endsWith("/v3/messages/edited-1")) {
+          reads.push("edited message");
+          return Response.json({});
+        }
         throw new Error(`Unexpected fixture request: ${path}`);
       },
     }),
@@ -270,6 +277,26 @@ test("never links an unattested, revoked, denied, missing or already differently
     expect(startRelay).not.toHaveBeenCalled();
     await h.channel.stop();
   }
+});
+
+test("looks up an edited message the relay reports", async () => {
+  const h = fixture();
+  await h.channel.start();
+  const relay = startRelay.mock.contexts[0] as unknown as {
+    options: LinqRelayListenerOptions;
+  };
+  relay.options.onEvent({
+    event_type: "message.edited",
+    event_id: "edit-1",
+    data: {
+      id: "edited-1",
+      direction: "inbound",
+      chat: { id: CHAT },
+      part: { index: 0, text: "new words" },
+    },
+  });
+  await settle();
+  expect(h.reads).toContain("edited message");
 });
 
 describe("catch-up cadence", () => {

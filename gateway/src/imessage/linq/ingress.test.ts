@@ -33,8 +33,12 @@ import {
   resetAdmissionPolicyCache,
 } from "../../risk/admission-policy-cache.js";
 import type { GatewayInboundEvent } from "../../types.js";
-import { createLinqIngress, reachedAnOutcome } from "./ingress.js";
-import type { LinqInbound } from "./normalize.js";
+import {
+  createLinqEditIngress,
+  createLinqIngress,
+  reachedAnOutcome,
+} from "./ingress.js";
+import type { LinqEdit, LinqInbound } from "./normalize.js";
 
 const GUARDIAN = "+12025550142";
 
@@ -478,6 +482,95 @@ describe("Linq ingress", () => {
       "handled",
     );
     expect(h.calls).toHaveLength(0);
+  });
+});
+
+describe("Linq edits", () => {
+  const edit = (overrides?: Partial<LinqEdit>): LinqEdit => ({
+    eventId: "edit-1",
+    editedMessageId: "earlier-1",
+    chatId: "chat-1",
+    partIndex: 0,
+    text: "dinner at 8?",
+    ...overrides,
+  });
+  const fromGuardian = (overrides?: Record<string, unknown>) =>
+    storedMessage({ is_from_me: false, from: GUARDIAN, ...overrides });
+
+  it("hands over the edited message once", async () => {
+    stored.set("earlier-1", fromGuardian());
+    const h = harness();
+    const ingressEdit = createLinqEditIngress(
+      { client, chatId: "chat-1", log },
+      h.ingress,
+    );
+    await ingressEdit(edit());
+    await ingressEdit(edit());
+
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]!.event.message).toMatchObject({
+      eventKind: "edit",
+      content: "dinner at 8?",
+      externalMessageId: "edit-1",
+    });
+    expect(h.calls[0]!.event.source.messageId).toBe("earlier-1");
+  });
+
+  it("holds edits to the same transport, chat and sender checks", async () => {
+    const h = harness();
+    const ingressEdit = createLinqEditIngress(
+      { client, chatId: "chat-1", log },
+      h.ingress,
+    );
+    await ingressEdit(edit({ chatId: "chat-2" }));
+    expect(lookups).toEqual([]);
+    for (const overrides of [
+      { service: "SMS" },
+      { service: null },
+      { from: "+12025550100" },
+      { is_from_me: true },
+      { chat_id: "chat-2" },
+    ]) {
+      stored.set("earlier-1", fromGuardian(overrides));
+      await ingressEdit(edit());
+    }
+    stored.clear();
+    await ingressEdit(edit());
+    expect(h.calls).toEqual([]);
+  });
+
+  it("keeps quick edits in order when the first lookup is slow", async () => {
+    stored.set("earlier-1", fromGuardian());
+    const firstLookup = Promise.withResolvers<void>();
+    let looked = 0;
+    const h = harness();
+    const ingressEdit = createLinqEditIngress(
+      {
+        client: {
+          getMessage: async (id) => {
+            if (++looked === 1) {
+              await firstLookup.promise;
+            }
+            return client.getMessage(id);
+          },
+        },
+        chatId: "chat-1",
+        log,
+      },
+      h.ingress,
+    );
+    const edits = [
+      ingressEdit(edit()),
+      ingressEdit(edit({ eventId: "edit-2", text: "dinner at 9?" })),
+    ];
+    await Bun.sleep(5);
+    firstLookup.resolve();
+    await Promise.all(edits);
+
+    expect(h.calls.map(({ event }) => event.message.content)).toEqual([
+      "dinner at 8?",
+      "dinner at 9?",
+    ]);
   });
 });
 

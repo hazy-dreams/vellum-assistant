@@ -9,8 +9,8 @@
  * what it becomes, so polling and webhooks dedupe against each other on the same
  * `externalMessageId`.
  *
- * Reactions arrive by webhook only: the message listing shows which reactions
- * a message carries, not when each was added or removed.
+ * Reactions and edits arrive by webhook only: the message listing shows a
+ * message as it stands now, not each change made to it.
  */
 
 import { canonicalHandle } from "@vellumai/service-contracts/linq";
@@ -23,6 +23,7 @@ import type {
 } from "../../channels/inbound-event.js";
 import { splitText } from "../../util/split-text.js";
 import {
+  LinqEditedDataSchema,
   LinqMessageSchema,
   LinqReactionDataSchema,
   LinqReceivedDataSchema,
@@ -39,9 +40,21 @@ export interface LinqReplyTarget {
   readonly partIndex?: number;
 }
 
-/** One inbound message or reaction, independent of how it reached us. */
+/**
+ * An edit as its webhook describes it: only the part that changed, without the
+ * service the message travelled on. {@link withEdit} turns it into an inbound.
+ */
+export interface LinqEdit {
+  readonly eventId: string;
+  readonly editedMessageId: string;
+  readonly chatId: string;
+  readonly partIndex: number;
+  readonly text: string;
+}
+
+/** One inbound message, edit or reaction, independent of how it reached us. */
 export interface LinqInbound {
-  /** One occurrence: Linq's message id, or the event id of a reaction. */
+  /** One occurrence: Linq's message id, or the event id of an edit or reaction. */
   readonly messageId: string;
   readonly chatId: string;
   readonly isGroup: boolean;
@@ -54,6 +67,8 @@ export interface LinqInbound {
   readonly sentAt: string | undefined;
   /** The message this one was sent as a reply to. */
   readonly replyTo?: LinqReplyTarget;
+  /** Set when this is a new version of an earlier message. */
+  readonly editedMessageId?: string;
   /** Set when this is a reaction to a message rather than a message. */
   readonly reaction?: {
     readonly op: "added" | "removed";
@@ -118,13 +133,14 @@ export function fromPolledMessage(raw: unknown): LinqInbound | undefined {
 }
 
 /**
- * Read a webhook envelope into a {@link LinqInbound}. Returns `"ignored"` for
- * a well-formed event of another type (delivery receipts, typing), so the
+ * Read a webhook envelope into a {@link LinqInbound}, or a {@link LinqEdit}
+ * for an edit someone else made. Returns `"ignored"` for a well-formed event
+ * of another type (delivery receipts, typing), so the
  * caller can acknowledge it without logging a malformed delivery.
  */
 export function fromWebhookEnvelope(
   raw: unknown,
-): LinqInbound | "ignored" | undefined {
+): LinqInbound | LinqEdit | "ignored" | undefined {
   const envelope = LinqWebhookEnvelopeSchema.safeParse(raw);
   if (!envelope.success) return undefined;
   if (envelope.data.event_type === "reaction.added") {
@@ -132,6 +148,9 @@ export function fromWebhookEnvelope(
   }
   if (envelope.data.event_type === "reaction.removed") {
     return reactionOf(envelope.data, "removed");
+  }
+  if (envelope.data.event_type === "message.edited") {
+    return editOf(envelope.data);
   }
   if (envelope.data.event_type !== "message.received") return "ignored";
   const data = LinqReceivedDataSchema.safeParse(envelope.data.data);
@@ -165,6 +184,51 @@ function replyTargetOf(
         ? { partIndex: replyTo.part_index }
         : {}),
     },
+  };
+}
+
+function editOf(
+  envelope: LinqWebhookEnvelope,
+): LinqEdit | "ignored" | undefined {
+  const parsed = LinqEditedDataSchema.safeParse(envelope.data);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const { id, direction, chat, part } = parsed.data;
+  if (direction === "outbound") {
+    return "ignored";
+  }
+  return {
+    eventId: envelope.event_id,
+    editedMessageId: id,
+    chatId: chat.id,
+    partIndex: part.index,
+    text: part.text,
+  };
+}
+
+/**
+ * The edited message as a new inbound: Linq's stored copy with the edited part
+ * replaced. Undefined when the copy isn't the message the edit names.
+ */
+export function withEdit(
+  message: LinqInbound | undefined,
+  edit: LinqEdit,
+): LinqInbound | undefined {
+  if (
+    message?.messageId !== edit.editedMessageId ||
+    message.chatId !== edit.chatId ||
+    message.parts[edit.partIndex]?.type !== "text"
+  ) {
+    return undefined;
+  }
+  return {
+    ...message,
+    messageId: edit.eventId,
+    editedMessageId: edit.editedMessageId,
+    parts: message.parts.map((part, index) =>
+      index === edit.partIndex ? { type: "text", value: edit.text } : part,
+    ),
   };
 }
 
@@ -329,6 +393,8 @@ export function normalizeLinqInbound(
   const attachments: GatewayInboundAttachment[] = [];
   for (const part of inbound.parts) {
     if (part.type === "media" && part.url) {
+      // The assistant already stored the files of a message being edited.
+      if (inbound.editedMessageId) continue;
       attachments.push({
         type: attachmentType(part.mime_type),
         fileId: part.url,
@@ -354,7 +420,7 @@ export function normalizeLinqInbound(
     event: {
       ...base,
       message: {
-        eventKind: "message",
+        eventKind: inbound.editedMessageId ? "edit" : "message",
         content,
         conversationExternalId: inbound.chatId,
         externalMessageId: inbound.messageId,
@@ -363,7 +429,7 @@ export function normalizeLinqInbound(
       source: {
         ...source,
         updateId: inbound.messageId,
-        messageId: inbound.messageId,
+        messageId: inbound.editedMessageId ?? inbound.messageId,
       },
     },
   };

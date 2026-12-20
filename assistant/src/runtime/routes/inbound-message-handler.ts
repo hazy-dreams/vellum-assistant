@@ -143,7 +143,10 @@ import { handleBootstrapIntercept } from "./inbound-stages/bootstrap-intercept.j
 import { handleEditIntercept } from "./inbound-stages/edit-intercept.js";
 import { handleGuardianActivationIntercept } from "./inbound-stages/guardian-activation-intercept.js";
 import { handleGuardianReplyIntercept } from "./inbound-stages/guardian-reply-intercept.js";
-import { prepareChannelInboundContent } from "./inbound-stages/inbound-content-prep.js";
+import {
+  prepareChannelInboundContent,
+  withReplyTarget,
+} from "./inbound-stages/inbound-content-prep.js";
 import {
   handleReactionIntercept,
   isReactionEvent,
@@ -823,7 +826,8 @@ export async function handleChannelInbound({
       sourceMessageId,
       sourceThreadId: channelThreadId,
       assistantId,
-      content,
+      // Stored the way the first version was, quote included.
+      content: withReplyTarget(content ?? "", sourceMetadata?.replyTo),
       channelId: resolvedMember?.channelId,
       slackEditedTs,
     });

@@ -52,6 +52,7 @@ const LINQ_RELAY_HTTP_URL = "https://webhook.linqapp.com";
 /** Events the home channel acts on. Receipts and the rest stay unsubscribed. */
 const RELAY_EVENTS = [
   "message.received",
+  "message.edited",
   "reaction.added",
   "reaction.removed",
 ] as const;
