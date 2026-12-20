@@ -3,9 +3,6 @@
  * AgentMail API.
  */
 
-// Must be first, before any imports that resolve socket paths
-delete process.env.ASSISTANT_IPC_SOCKET_DIR;
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -57,6 +57,13 @@ const savedCesCredentialUrl = process.env.CES_CREDENTIAL_URL;
 delete process.env.IS_CONTAINERIZED;
 delete process.env.CES_CREDENTIAL_URL;
 
+// These outrank the workspace when a socket path is resolved, so a server
+// started by a test would replace the running assistant's socket.
+const savedGatewayIpcSocketDir = process.env.GATEWAY_IPC_SOCKET_DIR;
+const savedAssistantIpcSocketDir = process.env.ASSISTANT_IPC_SOCKET_DIR;
+delete process.env.GATEWAY_IPC_SOCKET_DIR;
+delete process.env.ASSISTANT_IPC_SOCKET_DIR;
+
 // Config defaults to Qdrant's standard port, where a locally running assistant
 // keeps its real search index. This variable outranks the config and
 // `QDRANT_URL`, and nothing listens on port 1.
@@ -90,6 +97,12 @@ afterAll(() => {
   }
   if (savedCesCredentialUrl !== undefined) {
     process.env.CES_CREDENTIAL_URL = savedCesCredentialUrl;
+  }
+  if (savedGatewayIpcSocketDir !== undefined) {
+    process.env.GATEWAY_IPC_SOCKET_DIR = savedGatewayIpcSocketDir;
+  }
+  if (savedAssistantIpcSocketDir !== undefined) {
+    process.env.ASSISTANT_IPC_SOCKET_DIR = savedAssistantIpcSocketDir;
   }
   try {
     rmSync(tmpRoot, { recursive: true, force: true });
