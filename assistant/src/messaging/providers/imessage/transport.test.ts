@@ -588,7 +588,7 @@ test("names the files it could not send and still sends the rest", async () => {
     { type: "media", attachment_id: "linq-report.pdf" },
   ]);
   expect(notice.parts[0].value).toContain(
-    "3 attachment(s) could not be delivered: refused.bin, missing.jpg, huge.mov",
+    "These files could not be delivered: refused.bin, missing.jpg, huge.mov",
   );
   expect(notice.idempotency_key).toBe("reply:row-1:0:failed");
   expect(getContent).not.toHaveBeenCalledWith("huge");

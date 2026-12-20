@@ -4,6 +4,7 @@ import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import { EnabledIMessageConfigSchema } from "@vellumai/service-contracts/channels";
 
 import { loadRawConfig } from "../../../config/loader.js";
+import { MESSAGE_KEYS, t } from "../../../i18n/index.js";
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
@@ -127,7 +128,7 @@ async function sendFiles(
     try {
       await sendLinqText(
         chatId,
-        `\u26a0\ufe0f ${failed.length} attachment(s) could not be delivered: ${failed.join(", ")}`,
+        `\u26a0\ufe0f ${t(MESSAGE_KEYS.CHANNEL_FILES_UNDELIVERED)} ${failed.join(", ")}`,
         `${key}:failed`,
         guardianHandle,
       );

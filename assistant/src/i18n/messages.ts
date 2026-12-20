@@ -14,6 +14,7 @@
 import { DEFAULT_LOCALE, type SupportedLocale } from "./locales.js";
 
 export const MESSAGE_KEYS = {
+  CHANNEL_FILES_UNDELIVERED: "channel.files.undelivered",
   CONVERSATION_CLEAN_SELF_MANAGED: "conversation.clean.selfManaged",
   CONVERSATION_TITLE_GENERATING: "conversation.title.generating",
   CONVERSATION_TITLE_UNTITLED: "conversation.title.untitled",
@@ -37,6 +38,7 @@ export const MESSAGE_CATALOGS: Record<
   en: {
     "agentLoop.unparseableToolRetryStop":
       "I stopped after repeated malformed tool calls to keep this conversation from growing indefinitely. Please try again, or switch models if the problem continues.",
+    "channel.files.undelivered": "These files could not be delivered:",
     "conversation.clean.selfManaged":
       "Nothing to clean. Claude manages its own context in this conversation; use /compact to compact it.",
     "conversation.title.generating": "Generating title...",
@@ -57,6 +59,7 @@ export const MESSAGE_CATALOGS: Record<
   es: {
     "agentLoop.unparseableToolRetryStop":
       "Me detuve después de varias llamadas de herramienta con formato incorrecto para evitar que esta conversación creciera indefinidamente. Inténtalo de nuevo o cambia de modelo si el problema continúa.",
+    "channel.files.undelivered": "No se pudieron entregar estos archivos:",
     "conversation.clean.selfManaged":
       "No hay nada que limpiar. Claude gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
     "conversation.title.generating": "Generando título...",
@@ -77,6 +80,7 @@ export const MESSAGE_CATALOGS: Record<
   ru: {
     "agentLoop.unparseableToolRetryStop":
       "Выполнение остановлено после нескольких некорректных вызовов инструментов, чтобы этот разговор не рос бесконечно. Попробуйте ещё раз или смените модель, если проблема не исчезнет.",
+    "channel.files.undelivered": "Не удалось доставить эти файлы:",
     "conversation.clean.selfManaged":
       "Очищать нечего. Claude сам управляет контекстом в этом разговоре; используйте /compact, чтобы сжать его.",
     "conversation.title.generating": "Создание названия...",
@@ -97,6 +101,7 @@ export const MESSAGE_CATALOGS: Record<
   zh: {
     "agentLoop.unparseableToolRetryStop":
       "在工具调用多次格式错误后，我已停止运行，以免此对话无限增长。请重试；如果问题仍然存在，请切换模型。",
+    "channel.files.undelivered": "以下文件无法送达：",
     "conversation.clean.selfManaged":
       "没有需要清理的内容。Claude 在此对话中自行管理上下文；使用 /compact 进行压缩。",
     "conversation.title.generating": "标题生成中...",
@@ -117,6 +122,7 @@ export const MESSAGE_CATALOGS: Record<
   "zh-TW": {
     "agentLoop.unparseableToolRetryStop":
       "在工具呼叫多次格式錯誤後，我已停止執行，以免此對話無限增長。請重試；如果問題仍然存在，請切換模型。",
+    "channel.files.undelivered": "以下檔案無法送達：",
     "conversation.clean.selfManaged":
       "沒有需要清理的內容。Claude 在此對話中自行管理上下文；使用 /compact 進行壓縮。",
     "conversation.title.generating": "標題產生中...",
