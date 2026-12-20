@@ -278,7 +278,7 @@ describe("avatar middleware", () => {
   });
 
   test("serves an image avatar as base64", async () => {
-    const png = Buffer.from("not-really-a-png");
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
     fs.writeFileSync(path.join(avatarDir, AVATAR_IMAGE_FILENAME), png);
     fs.writeFileSync(
       path.join(avatarDir, AVATAR_MANIFEST_FILENAME),

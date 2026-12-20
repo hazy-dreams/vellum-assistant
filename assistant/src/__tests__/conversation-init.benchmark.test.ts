@@ -93,6 +93,7 @@ mock.module("../util/logger.js", () => ({
   truncateForLog: (value: string, maxLen = 500) =>
     value.length > maxLen ? value.slice(0, maxLen) + "..." : value,
   initLogger: () => {},
+  getCurrentLogFilePath: () => "/tmp/test-assistant.log",
   pruneOldLogFiles: () => 0,
 }));
 

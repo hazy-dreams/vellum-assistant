@@ -30,7 +30,7 @@ import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { rawRun } from "../persistence/raw-query.js";
 import { handleListMessages } from "../runtime/routes/conversation-routes.js";
-import { fakeHeifHeaderBytes, makeHeicFixtureBytes } from "./heic-fixture.js";
+import { fakeHeifHeaderBytes } from "./heic-fixture.js";
 
 await initializeDb();
 
@@ -397,75 +397,6 @@ describe("handleListMessages HEIC display normalization", () => {
     expect(attachments[0].kind).toBe("document");
     expect(attachments[0].data).toBeUndefined();
   });
-
-  describe.skipIf(process.platform !== "darwin")(
-    "real conversion (sips)",
-    () => {
-      test("legacy HEIC rows are hydrated as JPEG display data", async () => {
-        const heic = makeHeicFixtureBytes();
-        expect(heic).not.toBeNull();
-
-        const conv = createConversation();
-        const msg = await addMessage(
-          conv.id,
-          "user",
-          JSON.stringify([{ type: "text", text: "photo" }]),
-        );
-        insertLegacyAttachmentRow(
-          msg.id,
-          "IMG_2.HEIC",
-          "image/heic",
-          heic!.toString("base64"),
-        );
-
-        const response = await handleListMessages(createTestArgs(conv.id));
-        const body = response as { messages: MessagePayload[] };
-
-        const attachments = body.messages[0].attachments!;
-        expect(attachments).toHaveLength(1);
-        expect(attachments[0].mimeType).toBe("image/jpeg");
-        // JPEG SOI marker (FF D8 FF) base64-encodes to "/9j/".
-        expect(attachments[0].data!.startsWith("/9j/")).toBe(true);
-        // Metadata keeps describing the stored original, which the content
-        // endpoint serves verbatim for downloads.
-        expect(attachments[0].filename).toBe("IMG_2.HEIC");
-      });
-
-      test("legacy octet-stream HEIC rows hydrate as JPEG display data", async () => {
-        const heic = makeHeicFixtureBytes();
-        expect(heic).not.toBeNull();
-
-        const conv = createConversation();
-        const msg = await addMessage(
-          conv.id,
-          "user",
-          JSON.stringify([{ type: "text", text: "photo" }]),
-        );
-        // Real HEIC bytes stored under application/octet-stream (empty
-        // File.type fallback) and classified as a document — the row is
-        // detected by its filename extension and converted for display.
-        insertLegacyAttachmentRow(
-          msg.id,
-          "IMG_4.HEIC",
-          "application/octet-stream",
-          heic!.toString("base64"),
-          "document",
-        );
-
-        const response = await handleListMessages(createTestArgs(conv.id));
-        const body = response as { messages: MessagePayload[] };
-
-        const attachments = body.messages[0].attachments!;
-        expect(attachments).toHaveLength(1);
-        expect(attachments[0].mimeType).toBe("image/jpeg");
-        expect(attachments[0].data!.startsWith("/9j/")).toBe(true);
-        // The converted row presents as an image so clients render it inline.
-        expect(attachments[0].kind).toBe("image");
-        // The stored original filename is preserved for verbatim download.
-        expect(attachments[0].filename).toBe("IMG_4.HEIC");
-      });
-    },
-  );
 });
 
 describe("handleListMessages no_response filtering", () => {

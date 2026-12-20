@@ -65,12 +65,13 @@ function seedDb(): void {
         id TEXT PRIMARY KEY
       );
     `);
-    // 100 messages, 5 small
+    // `messages` is largest by rows and by bytes, since the command reports
+    // whichever the SQLite build can measure.
     const insertMsg = db.prepare(
       "INSERT INTO messages (id, content) VALUES (?, ?)",
     );
     for (let i = 0; i < 100; i++) {
-      insertMsg.run(`m-${i}`, `row ${i}`);
+      insertMsg.run(`m-${i}`, `row ${i} `.repeat(50));
     }
     const insertSmall = db.prepare("INSERT INTO small (id) VALUES (?)");
     for (let i = 0; i < 5; i++) {
@@ -165,8 +166,6 @@ describe("assistant db status — happy path", () => {
     expect(stdout).toContain(dbPath);
     expect(stdout).toContain("Tables");
     expect(stdout).toMatch(/Tables\s+3/);
-    // Largest by row count — `messages` (100) leads, `small` (5) trails.
-    // (memory_checkpoints has 3 rows.)
     expect(stdout).toContain("Largest tables");
     expect(stdout.indexOf("messages")).toBeLessThan(stdout.indexOf("small"));
     expect(stdout).toContain("Schema contract");
