@@ -11,6 +11,7 @@
  *   because splitting it would scatter the code across bubbles.
  * - A list stays in one text even when its items are spaced apart, because a
  *   list reads as one thought and a bubble per item reads as spam.
+ * - A line that is only a URL is its own text, so it can show a preview card.
  * - A paragraph longer than `maxChars` is cut at sentence boundaries, then at
  *   word boundaries, never mid-word, so no single text runs past what reads
  *   comfortably on a phone.
@@ -19,6 +20,8 @@
  * sent and resumes from that index on retry, so the same input must always
  * split the same way.
  */
+
+import { previewableUrl } from "./format.js";
 
 export const DEFAULT_MAX_TEXT_CHARS = 1200;
 
@@ -83,6 +86,31 @@ function joinLists(blocks: string[]): string[] {
   return out;
 }
 
+/** Give each line that is only a URL its own block. */
+function splitOutUrls(block: string): string[] {
+  if (FENCE.test(block) || isListBlock(block)) {
+    return [block];
+  }
+  const out: string[] = [];
+  let lines: string[] = [];
+  const flush = () => {
+    if (lines.length > 0) {
+      out.push(lines.join("\n"));
+    }
+    lines = [];
+  };
+  for (const line of block.split("\n")) {
+    if (previewableUrl(line.trim())) {
+      flush();
+      out.push(line.trim());
+    } else {
+      lines.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
 /** Cut text at the last boundary at or before `limit`, by preference order. */
 function cutPoint(text: string, limit: number): number {
   const window = text.slice(0, limit + 1);
@@ -135,5 +163,7 @@ export function splitIntoTexts(
   text: string,
   maxChars: number = DEFAULT_MAX_TEXT_CHARS,
 ): string[] {
-  return joinLists(blocksOf(text)).flatMap((block) => chunk(block, maxChars));
+  return joinLists(blocksOf(text))
+    .flatMap(splitOutUrls)
+    .flatMap((block) => chunk(block, maxChars));
 }

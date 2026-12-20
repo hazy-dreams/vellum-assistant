@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ChannelDeliveryError } from "@vellumai/gateway-client/http-delivery";
 import {
   classifyReactionEmojiSpelling,
@@ -13,6 +15,11 @@ import { credentialKey } from "../../../security/credential-key.js";
 import { getSecureKeyAsync } from "../../../security/secure-keys.js";
 import { getLogger } from "../../../util/logger.js";
 import { retryableCall } from "../retry-policy.js";
+import {
+  formatForIMessage,
+  type FormattedText,
+  type LinqContentPart,
+} from "./format.js";
 
 const log = getLogger("linq-send");
 export const BASE = "https://api.linqapp.com/api/partner/v3";
@@ -36,9 +43,14 @@ const uploadSlotSchema = z.object({
   required_headers: z.record(z.string(), z.string()),
 });
 
-type LinqPart =
-  | { type: "text"; value: string }
-  | { type: "media"; attachment_id: string };
+interface LinqMessageContent {
+  parts: [LinqContentPart | { type: "media"; attachment_id: string }];
+  effect?: FormattedText["effect"];
+  reply_to?: { message_id: string };
+}
+
+/** Linq answered and won't send this message as it is. */
+class LinqRefusedError extends ChannelDeliveryError {}
 
 async function linqToken(): Promise<string> {
   const token = await getSecureKeyAsync(credentialKey("linq", "api_token"));
@@ -72,21 +84,50 @@ async function requireGuardianBinding(
   }
 }
 
+/**
+ * Send one text, formatted for iMessage. When Linq refuses the formatted
+ * version, the same words go out as plain text: a style or a card it won't
+ * take must never cost the message.
+ */
 export async function sendLinqText(
   chatId: string,
   text: string,
   idempotencyKey: string,
   guardianHandle: string,
+  replyToMessageId?: string,
 ): Promise<string> {
   if (!text.trim() || text.length > 10_000) {
     throw new ChannelDeliveryError(400, "Unsupported iMessage text length");
   }
-  return sendLinqPart(
-    chatId,
-    { type: "text", value: text },
-    idempotencyKey,
-    guardianHandle,
-  );
+  const { part, effect } = formatForIMessage(text);
+  const plain: LinqMessageContent = { parts: [{ type: "text", value: text }] };
+  const formatted: LinqMessageContent = {
+    parts: [part],
+    ...(effect ? { effect } : {}),
+    ...(replyToMessageId ? { reply_to: { message_id: replyToMessageId } } : {}),
+  };
+  try {
+    return await sendLinqMessage(
+      chatId,
+      formatted,
+      idempotencyKey,
+      guardianHandle,
+    );
+  } catch (err) {
+    if (
+      !(err instanceof LinqRefusedError) ||
+      isDeepStrictEqual(formatted, plain)
+    ) {
+      throw err;
+    }
+    log.warn({ err }, "Linq refused a formatted text; sending it plain");
+    return sendLinqMessage(
+      chatId,
+      plain,
+      `${idempotencyKey}:plain`,
+      guardianHandle,
+    );
+  }
 }
 
 /** Upload a file to Linq and send it as its own message. */
@@ -98,9 +139,9 @@ export async function sendLinqFile(
 ): Promise<string> {
   await requireGuardianBinding(chatId, guardianHandle);
   const attachmentId = await uploadLinqFile(file);
-  return sendLinqPart(
+  return sendLinqMessage(
     chatId,
-    { type: "media", attachment_id: attachmentId },
+    { parts: [{ type: "media", attachment_id: attachmentId }] },
     idempotencyKey,
     guardianHandle,
   );
@@ -162,9 +203,9 @@ async function uploadLinqFile(file: {
   return slot.data.attachment_id;
 }
 
-async function sendLinqPart(
+async function sendLinqMessage(
   chatId: string,
-  part: LinqPart,
+  content: LinqMessageContent,
   idempotencyKey: string,
   guardianHandle: string,
 ): Promise<string> {
@@ -188,14 +229,16 @@ async function sendLinqPart(
         },
         body: JSON.stringify({
           message: {
-            parts: [part],
+            ...content,
             idempotency_key: idempotencyKey,
             preferred_service: "iMessage",
           },
         }),
       }),
     nonRetryableError: ({ status }) =>
-      new ChannelDeliveryError(status, "Linq refused the iMessage send"),
+      status === 401
+        ? new ChannelDeliveryError(status, "Linq refused the API token")
+        : new LinqRefusedError(status, "Linq refused the iMessage send"),
     decode: (body) => sendResultSchema.safeParse(parseJson(body)),
   });
   if (!parsed.success || parsed.data.chat_id !== chatId) {

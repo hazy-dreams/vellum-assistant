@@ -78,7 +78,11 @@ const editCalls: { callbackUrl: string; target: Record<string, unknown> }[] =
 mock.module("../messaging/providers/index.js", () => ({
   getTransportForCallback: (url: string) =>
     url.endsWith("/deliver/imessage")
-      ? { segmentReply: splitIntoTexts, sendsEachMessageAsWritten: true }
+      ? {
+          segmentReply: splitIntoTexts,
+          sendsEachMessageAsWritten: true,
+          threadsLateReplies: true,
+        }
       : undefined,
   editChannelMessage: async (
     callbackUrl: string,
@@ -114,6 +118,13 @@ mock.module("../runtime/gateway-client.js", () => ({
     }
     return { ok: true };
   },
+}));
+
+const overtaken = new Map<string, string>();
+const actualDeliveryCrud = await import("../persistence/delivery-crud.js");
+mock.module("../persistence/delivery-crud.js", () => ({
+  ...actualDeliveryCrud,
+  findOvertakenSourceMessageId: (id: string) => overtaken.get(id),
 }));
 
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -2343,6 +2354,42 @@ describe("a turn on a channel that sends each message as written", () => {
       ["on it", "reply:user-target:0"],
       ["all done", "reply:user-target:1"],
     ]);
+  });
+
+  it("attaches only the first message of a late reply to what it answers", async () => {
+    seedTurn();
+    overtaken.set("user-target", "bubble-1");
+    const attached = () =>
+      deliveryCalls.splice(0).map(({ payload }) => payload.replyToMessageId);
+    const turn = {
+      messageId: "assistant-result",
+      sinceMessageId: "user-target",
+    };
+    try {
+      await deliverReplyViaCallback(
+        "conv-1",
+        "chat-1",
+        IMESSAGE,
+        undefined,
+        turn,
+      );
+      expect(attached()).toEqual(["bubble-1", undefined]);
+      await deliverReplyViaCallback("conv-1", "chat-1", IMESSAGE, undefined, {
+        ...turn,
+        startFromSegment: 1,
+      });
+      expect(attached()).toEqual([undefined]);
+      await deliverReplyViaCallback(
+        "conv-1",
+        "chat-1",
+        "https://callback.example.com/reply",
+        undefined,
+        turn,
+      );
+      expect(attached()).toEqual([undefined]);
+    } finally {
+      overtaken.clear();
+    }
   });
 
   it("leaves a message still being written to the turn's delivery", async () => {

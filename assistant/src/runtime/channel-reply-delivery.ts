@@ -15,6 +15,7 @@ import {
   parseMessageMetadata,
 } from "../persistence/conversation-crud.js";
 import { isReactionMessageMetadata } from "../persistence/conversation-types.js";
+import { findOvertakenSourceMessageId } from "../persistence/delivery-crud.js";
 import { isPrivateAssistantText } from "../persistence/user-facing-content.js";
 import { getLogger } from "../util/logger.js";
 import { joinWithSpacing } from "../util/text-spacing.js";
@@ -38,6 +39,8 @@ type DeliverRenderedReplyParams = {
   fallbackText?: string;
   /** Stable across delivery attempts for one stored assistant reply. */
   replyId?: string;
+  /** The stored user message this reply answers. */
+  answersMessageId?: string;
   attachments?: RuntimeAttachmentMetadata[];
   assistantId?: string;
   interSegmentDelayMs?: number;
@@ -149,6 +152,7 @@ export async function deliverRenderedReplyViaCallback(
     textSegments,
     fallbackText,
     replyId,
+    answersMessageId,
     attachments,
     assistantId,
     interSegmentDelayMs = INTER_SEGMENT_DELAY_MS,
@@ -229,6 +233,12 @@ export async function deliverRenderedReplyViaCallback(
     return;
   }
 
+  // The reply's first message carries the attachment; the rest follow it.
+  const replyToMessageId =
+    transport?.threadsLateReplies && answersMessageId && startFromSegment === 0
+      ? findOvertakenSourceMessageId(answersMessageId)
+      : undefined;
+
   // Only the first segment uses messageTs for in-place update;
   // subsequent segments are posted as new messages.
   let currentMessageTs = messageTs;
@@ -277,6 +287,7 @@ export async function deliverRenderedReplyViaCallback(
         chatId,
         text: segmentText,
         ...keyFor(i),
+        ...(isFirstSegment && replyToMessageId ? { replyToMessageId } : {}),
         renderRichly: true,
         attachments: segmentAttachments,
         assistantId,
@@ -589,6 +600,7 @@ async function deliverPersistedAssistantMessageViaCallback(
     // Scoped to the turn when its boundary is known: a turn delivered one
     // message at a time numbers its segments the same way on every pass.
     replyId: options?.sinceMessageId ?? msg.id,
+    answersMessageId: options?.sinceMessageId,
     attachments: replyAttachments,
     assistantId,
     startFromSegment: options?.startFromSegment,

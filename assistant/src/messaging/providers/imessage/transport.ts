@@ -28,6 +28,7 @@ export const imessageTransport: ChannelTransport = {
   channel: "imessage",
   segmentReply: splitIntoTexts,
   sendsEachMessageAsWritten: true,
+  threadsLateReplies: true,
 
   // Linq holds the indicator for about 90 seconds, but each sent bubble clears
   // it, so it is re-asserted often enough to come back soon after one.
@@ -60,8 +61,15 @@ export const imessageTransport: ChannelTransport = {
   },
 
   async deliver(ctx, payload) {
-    const { chatId, text, idempotencyKey, attachments, approval, audience } =
-      payload;
+    const {
+      chatId,
+      text,
+      idempotencyKey,
+      attachments,
+      approval,
+      audience,
+      replyToMessageId,
+    } = payload;
     const address = pinnedAddress(ctx, chatId);
     if ((!text && !attachments?.length) || approval || audience) {
       throw new ChannelDeliveryError(
@@ -74,7 +82,13 @@ export const imessageTransport: ChannelTransport = {
     // none and are never resent, so each gets a fresh key.
     const key = idempotencyKey ?? `oneshot:${randomUUID()}`;
     const textId = text
-      ? await sendLinqText(chatId, text, key, address.guardianHandle)
+      ? await sendLinqText(
+          chatId,
+          text,
+          key,
+          address.guardianHandle,
+          replyToMessageId,
+        )
       : undefined;
     const fileIds = attachments?.length
       ? await sendFiles(chatId, attachments, key, address.guardianHandle)
