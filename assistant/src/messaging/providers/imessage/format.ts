@@ -54,7 +54,7 @@ export function previewableUrl(text: string): string | undefined {
 }
 
 export function formatForIMessage(text: string): FormattedText {
-  const trimmed = text.trim();
+  const trimmed = text.trimEnd();
   const url = previewableUrl(trimmed) ?? loneMarkdownLink(trimmed);
   if (url) {
     return { part: { type: "link", value: url } };
