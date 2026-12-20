@@ -1,7 +1,4 @@
-import {
-  type ContentBlock,
-  type Message,
-} from "@vellumai/plugin-api";
+import { type ContentBlock, type Message } from "@vellumai/plugin-api";
 
 import {
   type ConversationSurfaceSnapshot,
@@ -48,6 +45,12 @@ function stripActiveTaskProgressBlocks(messages: Message[]): Message[] {
   return changed ? next : messages;
 }
 
+/**
+ * Goes just before the message's last block. The snapshot moves to the newest
+ * message every turn, and the Claude session store bookmarks the last block it
+ * sent, so a trailing snapshot would make the next message look already seen.
+ * Tool results must stay ahead of text.
+ */
 function attachToTrailingUserMessage(
   messages: Message[],
   snapshot: string,
@@ -63,11 +66,22 @@ function attachToTrailingUserMessage(
     return messages;
   }
   const user = messages[userIndex]!;
+  const last = user.content.at(-1);
+  const insertAt =
+    last &&
+    last.type !== "tool_result" &&
+    last.type !== "web_search_tool_result"
+      ? user.content.length - 1
+      : user.content.length;
   return [
     ...messages.slice(0, userIndex),
     {
       ...user,
-      content: [...user.content, { type: "text" as const, text: snapshot }],
+      content: [
+        ...user.content.slice(0, insertAt),
+        { type: "text" as const, text: snapshot },
+        ...user.content.slice(insertAt),
+      ],
     },
     ...messages.slice(userIndex + 1),
   ];
