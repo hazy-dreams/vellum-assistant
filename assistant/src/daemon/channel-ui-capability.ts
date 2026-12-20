@@ -36,8 +36,8 @@ export function conversationSupportsDynamicUi(
 }
 
 /**
- * Channels whose adapter can render inline tappable options — approval buttons
- * today, question option pickers next. Single source of truth: `resolveChannelCapabilities`
+ * Channels whose adapter can render inline tappable options — approval buttons,
+ * or a poll of them (iMessage). Single source of truth: `resolveChannelCapabilities`
  * populates `ChannelCapabilities.supportsInlineOptions` from this, and the approval
  * delivery path reads it directly, so no feature re-hardcodes its own channel set.
  *
@@ -48,6 +48,7 @@ const INLINE_OPTIONS_CHANNELS: ReadonlySet<string> = new Set([
   "telegram",
   "whatsapp",
   "slack",
+  "imessage",
 ]);
 
 /**
@@ -61,8 +62,7 @@ export function channelSupportsInlineOptions(channel: string): boolean {
 /**
  * Channels where a parked `ask_question` can be delivered as a guardian-request
  * card — i.e. channels with a notification adapter (`notifications/adapters/`)
- * that delivers it, as tappable options or as text with typed-reply
- * instructions (iMessage). WhatsApp renders approval buttons on direct sends
+ * that delivers it, as tappable options. WhatsApp renders approval buttons on direct sends
  * but has no notification adapter yet, so parking a question for it would hang
  * the turn with no card ever delivered.
  *

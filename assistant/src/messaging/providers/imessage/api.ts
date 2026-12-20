@@ -43,6 +43,16 @@ const uploadSlotSchema = z.object({
   required_headers: z.record(z.string(), z.string()),
 });
 
+const pollSchema = z.object({
+  chat_id: z.string(),
+  message_id: z.string().min(1),
+  poll: z.object({
+    options: z.array(
+      z.object({ option_id: z.string().min(1), text: z.string().nullish() }),
+    ),
+  }),
+});
+
 interface LinqMessageContent {
   parts: [LinqContentPart | { type: "media"; attachment_id: string }];
   effect?: FormattedText["effect"];
@@ -263,6 +273,59 @@ async function sendLinqMessage(
     );
   }
   return message.id;
+}
+
+/**
+ * Send a poll and return its message id with the option ids in the order the
+ * labels were given. A poll has no question of its own.
+ */
+export async function sendLinqPoll(
+  chatId: string,
+  labels: string[],
+  idempotencyKey: string,
+  guardianHandle: string,
+): Promise<{ messageId: string; optionIds: string[] }> {
+  const token = await linqToken();
+  await requireGuardianBinding(chatId, guardianHandle);
+  const parsed = await retryableCall({
+    provider: "Linq",
+    operation: "poll",
+    maxRetries: SEND_RETRIES,
+    initialBackoffMs: SEND_INITIAL_BACKOFF_MS,
+    log,
+    doFetch: () =>
+      fetch(`${BASE}/chats/${encodeURIComponent(chatId)}/polls`, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          poll: {
+            options: labels.map((text) => ({ text })),
+            idempotency_key: idempotencyKey,
+          },
+        }),
+      }),
+    nonRetryableError: ({ status }) =>
+      new ChannelDeliveryError(status, "Linq refused the poll"),
+    decode: (body) => pollSchema.safeParse(parseJson(body)),
+  });
+  if (!parsed.success || parsed.data.chat_id !== chatId) {
+    throw new ChannelDeliveryError(502, "Linq did not acknowledge the poll");
+  }
+  const { message_id: messageId, poll } = parsed.data;
+  // Each id decides something, so an option that isn't the one asked for at
+  // that place makes the whole poll unusable. Some lines never return texts.
+  if (
+    poll.options.length !== labels.length ||
+    poll.options.some(({ text }, i) => text && text !== labels[i])
+  ) {
+    throw new ChannelDeliveryError(502, "Linq returned different poll options");
+  }
+  return { messageId, optionIds: poll.options.map((o) => o.option_id) };
 }
 
 function parseJson(body: string): unknown {

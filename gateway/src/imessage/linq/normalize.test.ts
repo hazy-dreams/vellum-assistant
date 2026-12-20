@@ -491,6 +491,57 @@ describe("captured live delivery", () => {
   });
 });
 
+describe("poll votes", () => {
+  const envelope = (overrides?: Record<string, unknown>) => ({
+    event_type: "poll.vote.added",
+    event_id: "vote-event-1",
+    created_at: "2026-11-23T17:35:00.000Z",
+    data: {
+      message_id: "poll-1",
+      direction: "inbound",
+      chat: { id: "chat-1", is_group: null },
+      sender_handle: { handle: GUARDIAN, is_me: false },
+      option_id: "opt-a",
+      service: "iMessage",
+      ...overrides,
+    },
+  });
+
+  it("reads one as a press of the option on its poll", () => {
+    const result = normalizeLinqInbound(inboundOf(envelope()));
+    expect(result.dropped).toBe(false);
+    if (result.dropped) {
+      return;
+    }
+    expect(result.event.message).toMatchObject({
+      eventKind: "button",
+      content: "",
+      callbackData: "poll:poll-1:opt-a",
+      externalMessageId: "vote-event-1",
+      conversationExternalId: "chat-1",
+    });
+    expect(result.event.source).toMatchObject({
+      chatType: "imessage",
+      messageId: "poll-1",
+    });
+  });
+
+  it("never counts the assistant's own vote, a group's, or a withdrawn one", () => {
+    for (const overrides of [
+      { direction: "outbound" },
+      { sender_handle: { handle: GUARDIAN, is_me: true } },
+      { chat: { id: "chat-1", is_group: true } },
+    ]) {
+      expect(normalizeLinqInbound(inboundOf(envelope(overrides))).dropped).toBe(
+        true,
+      );
+    }
+    expect(
+      fromWebhookEnvelope({ ...envelope(), event_type: "poll.vote.removed" }),
+    ).toBe("ignored");
+  });
+});
+
 describe("reactions", () => {
   it("normalizes Linq's documented reaction.added example", () => {
     const inbound = inboundOf(reactionEnvelope());

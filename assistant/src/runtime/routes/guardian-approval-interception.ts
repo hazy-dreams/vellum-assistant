@@ -8,6 +8,7 @@
 import { audienceForReader } from "../../channels/message-audience.js";
 import type { ChannelId } from "../../channels/types.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
+import { isPollVote } from "../../messaging/providers/imessage/polls.js";
 import { editChannelMessage } from "../../messaging/providers/index.js";
 import { getLogger } from "../../util/logger.js";
 import { resolveCapabilities } from "../capabilities.js";
@@ -307,7 +308,8 @@ export async function handleApprovalInterception(
     // letting it fall through would hand the raw callback to the
     // conversational and natural-language parsers, which can read a token
     // like `approve_always` as an approval. Consume it as a stale button.
-    if (callbackData.startsWith("apr:")) {
+    // A vote still unresolved here is in a poll that asked for no decision.
+    if (callbackData.startsWith("apr:") || isPollVote(callbackData)) {
       log.warn(
         { conversationId, callbackData },
         "Approval callback carries no approval action, ignoring stale button press",

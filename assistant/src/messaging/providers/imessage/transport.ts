@@ -21,6 +21,7 @@ import {
   setLinqTyping,
 } from "./api.js";
 import { splitIntoTexts } from "./paragraphs.js";
+import { sendApproval } from "./polls.js";
 
 const log = getLogger("imessage-transport");
 
@@ -71,16 +72,27 @@ export const imessageTransport: ChannelTransport = {
       replyToMessageId,
     } = payload;
     const address = pinnedAddress(ctx, chatId);
-    if ((!text && !attachments?.length) || approval || audience) {
-      throw new ChannelDeliveryError(
-        400,
-        "iMessage supports text and file replies only",
-      );
+    if (
+      (!text && !attachments?.length) ||
+      audience ||
+      (approval && (!text || attachments?.length))
+    ) {
+      throw new ChannelDeliveryError(400, "Unsupported iMessage payload");
     }
     // Persisted replies carry a stable key so a resumed delivery sends each
     // message once. One-shot sends (guardian router replies, notices) carry
     // none and are never resent, so each gets a fresh key.
     const key = idempotencyKey ?? `oneshot:${randomUUID()}`;
+    if (text && approval) {
+      const ts = await sendApproval(
+        chatId,
+        text,
+        approval,
+        key,
+        address.guardianHandle,
+      );
+      return { ok: true, ts, ...(ts ? { messageIds: [ts] } : {}) };
+    }
     const textId = text
       ? await sendLinqText(
           chatId,

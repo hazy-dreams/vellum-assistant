@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 const CHAT = "3f6c2a5e-1b8d-4c7e-9a2f-0d4b6e8c1a3f";
 const HANDLE = "+15555550123";
 
+const polls: string[][] = [];
 const sends: Array<{ chatId: string; text: string; key: string }> = [];
 let failAt: number | undefined;
 let imessageConfig: unknown;
@@ -31,8 +32,16 @@ mock.module("../messaging/providers/imessage/api.js", () => ({
     sends.push({ chatId, text, key });
     return `msg-${sends.length}`;
   },
+  sendLinqPoll: async (_chatId: string, labels: string[]) => {
+    polls.push(labels);
+    return { messageId: "poll-1", optionIds: labels.map((_, i) => `opt-${i}`) };
+  },
 }));
 
+const { initializeDb } = await import("../persistence/db-init.js");
+await initializeDb();
+const { resolvePollVote } =
+  await import("../messaging/providers/imessage/polls.js");
 const { IMessageAdapter } =
   await import("../notifications/adapters/imessage.js");
 import type {
@@ -48,7 +57,7 @@ function payload(
   return {
     deliveryId: "delivery-1",
     sourceEventName: "schedule.notify",
-    copy: { title: "Reminder", body: "Feed Archie and Luna." },
+    copy: { title: "Reminder", body: "Water the plants." },
     urgency: "medium",
     ...overrides,
   } as ChannelDeliveryPayload;
@@ -65,7 +74,7 @@ describe("IMessageAdapter", () => {
     const result = await new IMessageAdapter().send(payload(), destination);
     expect(result).toEqual({ success: true, messageId: "msg-1" });
     expect(sends).toEqual([
-      { chatId: CHAT, text: "Feed Archie and Luna.", key: "delivery-1:0" },
+      { chatId: CHAT, text: "Water the plants.", key: "delivery-1:0" },
     ]);
   });
 
@@ -79,6 +88,27 @@ describe("IMessageAdapter", () => {
       ["First thought.", "delivery-1:0"],
       ["Second one.", "delivery-1:1"],
     ]);
+  });
+
+  test("an approval with options arrives as text and a poll", async () => {
+    const result = await new IMessageAdapter().send(
+      payload({
+        copy: { title: "q", body: "Which city?" },
+        approvalContext: {
+          requestId: "req-1",
+          actions: [
+            { id: "answer_0", label: "Rome" },
+            { id: "answer_1", label: "Oslo" },
+          ],
+          plainTextFallback: 'Reply "K7Q2XM 1" for Rome.',
+        },
+      }),
+      destination,
+    );
+    expect(result).toEqual({ success: true, messageId: "poll-1" });
+    expect(sends.map((s) => s.text)).toEqual(["Which city?"]);
+    expect(polls).toEqual([["Rome", "Oslo"]]);
+    expect(resolvePollVote("poll:poll-1:opt-1")).toBe("apr:req-1:answer_1");
   });
 
   test("an approval arrives as text with its typed-reply instructions", async () => {

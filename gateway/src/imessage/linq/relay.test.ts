@@ -172,7 +172,7 @@ describe("LinqRelayListener", () => {
     );
     expect(JSON.parse(h.sockets[0]!.sent[0]!)).toEqual({ action: "init" });
     expect(h.calls).toEqual([
-      `create https://webhook.test/relay/conn-1?format=signed&version=2026-02-03 message.received,message.edited,reaction.added,reaction.removed`,
+      `create https://webhook.test/relay/conn-1?format=signed&version=2026-02-03 message.received,message.edited,reaction.added,reaction.removed,poll.vote.added`,
     ]);
     expect(h.store.id).toBe("sub-1");
     expect(h.lifecycle).toEqual(["connected"]);
