@@ -377,6 +377,14 @@ describe("replies", () => {
     expect(quoteOf(message).text).toBe("look at this\n\n[image: cat.png]");
   });
 
+  it("never cuts an emoji in half when it shortens a quote", () => {
+    const value = `${"a".repeat(499)}\u{1F600} and more`;
+    const message = fromPolledMessage(
+      polledMessage({ parts: [{ type: "text", value }] }),
+    )!;
+    expect(quoteOf(message).text).toBe(`${"a".repeat(499)}…`);
+  });
+
   it("shortens a long quote", () => {
     const message = fromPolledMessage(
       polledMessage({ parts: [{ type: "text", value: "a".repeat(2_000) }] }),

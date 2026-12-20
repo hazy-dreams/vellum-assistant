@@ -21,6 +21,7 @@ import type {
   GatewayInboundEvent,
   InboundReplyTarget,
 } from "../../channels/inbound-event.js";
+import { splitText } from "../../util/split-text.js";
 import {
   LinqMessageSchema,
   LinqReactionDataSchema,
@@ -245,16 +246,10 @@ export function quoteOf(
     .map(quotedPartText)
     .join("\n\n")
     .trim();
+  const [start, rest] = splitText(text, MAX_QUOTE_CHARS);
   return {
     fromAssistant: message.isFromMe,
-    ...(text
-      ? {
-          text:
-            text.length > MAX_QUOTE_CHARS
-              ? `${text.slice(0, MAX_QUOTE_CHARS)}…`
-              : text,
-        }
-      : {}),
+    ...(text ? { text: rest ? `${start}…` : text } : {}),
   };
 }
 
