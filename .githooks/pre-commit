@@ -1099,8 +1099,15 @@ fi
 # --- Repo rule checks ---
 # No workflow runs on this fork, so the quick guard tests run here.
 run_guards() {
-    local DIR="$1" OUTPUT
+    local DIR="$1" OUTPUT TEST_FILE
     shift
+    # bun test silently ignores a path that matches nothing.
+    for TEST_FILE in "$@"; do
+        if [ ! -f "$DIR/$TEST_FILE" ]; then
+            echo -e "${RED}Rule check not found: ${DIR}/${TEST_FILE}${NC}"
+            return 1
+        fi
+    done
     if [ ! -d "$DIR/node_modules" ]; then
         echo -e "${YELLOW}⚠️  ${DIR}/node_modules is missing, skipping its rule checks${NC}"
         return 0
@@ -1120,7 +1127,7 @@ if [ -x "$GE_BUN" ]; then
         src/__tests__/shipped-migrations-guard.test.ts \
         src/__tests__/dependency-pins-guard.test.ts \
         src/__tests__/doc-links-guard.test.ts \
-        src/__tests__/feature-flag-registry-guard.test.ts || exit 1
+        src/config/__tests__/feature-flag-registry-guard.test.ts || exit 1
     run_guards gateway src/__tests__/cross-package-parity.test.ts || exit 1
     if tr '\0' '\n' < "$STAGED_ALL_FILE" | grep -q '^cli/'; then
         run_guards cli src/lib/__tests__/docker.test.ts || exit 1
