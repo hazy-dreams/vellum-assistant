@@ -139,7 +139,7 @@ describe("ContactsList screen surface", () => {
 
     expect(screen.getByText("Guardian")).toBeTruthy();
     expect(screen.getAllByText("Human").length).toBe(3);
-    expect(screen.getAllByText("Assistant").length).toBe(2);
+    expect(screen.getAllByText("AI").length).toBe(2);
   });
 
   test("joins a contact's channels into the subtitle", () => {

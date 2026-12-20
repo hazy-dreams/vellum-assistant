@@ -1700,19 +1700,7 @@ export function createContactsControlPlaneProxyHandler(config: GatewayConfig) {
         | { species?: unknown; metadata?: unknown }
         | undefined;
 
-      if (body.contactType === "assistant") {
-        if (!assistantMeta) {
-          return Response.json(
-            {
-              error: {
-                code: "BAD_REQUEST",
-                message:
-                  'assistantMetadata is required when contactType is "assistant"',
-              },
-            },
-            { status: 400 },
-          );
-        }
+      if (body.contactType === "assistant" && assistantMeta) {
         if (!isAssistantSpecies(assistantMeta.species)) {
           return Response.json(
             {

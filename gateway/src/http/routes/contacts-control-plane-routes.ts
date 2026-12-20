@@ -122,7 +122,9 @@ const UpsertContactRequestSchema = z.object({
       metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     })
     .optional()
-    .describe("Required when contactType is 'assistant'"),
+    .describe(
+      "Connection details, allowed only when contactType is 'assistant'",
+    ),
   channels: z.array(UpsertContactChannelInputSchema).optional(),
 });
 

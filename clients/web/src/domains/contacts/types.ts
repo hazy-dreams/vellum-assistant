@@ -8,6 +8,11 @@ import type {
 // ---------------------------------------------------------------------------
 
 export type ContactPayload = ContactsGetResponse["contacts"][number];
+/** What a contact's detail form saves. An omitted type keeps the stored one. */
+export type ContactPatch = Pick<ContactPayload, "displayName"> & {
+  notes: string;
+  contactType?: ContactPayload["contactType"];
+};
 export type ContactChannelPayload = ContactPayload["channels"][number];
 
 export type ChannelInfo = ChannelsAvailableGetResponse["channels"][number];

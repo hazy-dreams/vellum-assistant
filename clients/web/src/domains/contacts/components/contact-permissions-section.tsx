@@ -56,9 +56,12 @@ function thresholdDescription(
 }
 
 export function canEditContactPermissions(
-  contact: Pick<ContactPayload, "role" | "contactType">,
+  contact: Pick<ContactPayload, "role" | "channels">,
 ): boolean {
-  return contact.role !== "guardian" && contact.contactType !== "assistant";
+  return (
+    contact.role !== "guardian" &&
+    !contact.channels.some((channel) => channel.type === "a2a")
+  );
 }
 
 export function ContactPermissionsSection({

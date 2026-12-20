@@ -26,6 +26,11 @@
   "contact": {
     "nameLabel": "名稱",
     "notesLabel": "備註",
+    "typeLabel": "類型",
+    "type": {
+      "human": "人類",
+      "assistant": "AI"
+    },
     "draftName": "新增聯絡人",
     "interactions": "{count, plural, other {# 次互動}}",
     "mergeBlockedNoCandidates": "沒有其他聯絡人可供合併",
@@ -55,8 +60,8 @@
     "youNamed": "{name} (您)"
   },
   "contactDetailView": {
-    "namePlaceholder": "為此人命名",
-    "notesPlaceholder": "關於此人的選填備註，AI 將會納入考量",
+    "namePlaceholder": "為此聯絡人命名",
+    "notesPlaceholder": "關於此聯絡人的選填備註，AI 將會納入考量",
     "mergeBlockedUnsavedDraft": "請先儲存此聯絡人再合併",
     "delete": "刪除聯絡人",
     "linkedAccountsTitle": "已連結的帳號",
