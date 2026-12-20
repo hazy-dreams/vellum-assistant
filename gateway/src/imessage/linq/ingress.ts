@@ -13,6 +13,11 @@
 import { canonicalHandle } from "@vellumai/service-contracts/linq";
 import type { Logger } from "pino";
 
+import {
+  appendFailedAttachmentNotice,
+  ingestAttachments,
+} from "../../attachments/ingest.js";
+import type { GatewayInboundEvent } from "../../channels/inbound-event.js";
 import type { GatewayConfig } from "../../config.js";
 import type { ConversationTaskQueue } from "../../channels/conversation-queue.js";
 import {
@@ -25,6 +30,8 @@ import {
   type InboundResult,
 } from "../../handlers/handle-inbound.js";
 import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
+import { uploadAttachment } from "../../runtime/client.js";
+import { downloadLinqFile } from "./download.js";
 import type { InboundOutcome } from "./poller.js";
 import { normalizeLinqInbound, type LinqInbound } from "./normalize.js";
 
@@ -58,6 +65,35 @@ export function reachedAnOutcome(result: InboundResult): boolean {
   );
 }
 
+/**
+ * Fetch the event's photos and files and store them with the assistant. One
+ * that can't be fetched becomes a note in the text instead of a retry, since
+ * a file that never downloads would hold up every later message.
+ */
+async function receiveAttachments(
+  config: GatewayConfig,
+  event: GatewayInboundEvent,
+  log: Logger,
+): Promise<string[]> {
+  const result = await ingestAttachments(
+    config,
+    "imessage",
+    event.message.attachments ?? [],
+    log,
+    {
+      download: downloadLinqFile,
+      upload: (downloaded) =>
+        uploadAttachment(config, downloaded, { skipCircuitBreaker: true }),
+      failurePolicy: { mode: "skip" },
+    },
+  );
+  event.message.content = appendFailedAttachmentNotice(
+    event.message.content,
+    result,
+  );
+  return result.attachmentIds;
+}
+
 export function createLinqIngress(
   options: LinqIngressOptions,
 ): (inbound: LinqInbound) => Promise<InboundOutcome> {
@@ -74,7 +110,11 @@ export function createLinqIngress(
         return Promise.resolve("handled");
       }
     }
-    if (inbound.parts.some((part) => part.type !== "text")) {
+    if (inbound.parts.some((part) => part.type === "other")) {
+      log.info(
+        { messageId: inbound.messageId },
+        "Linq message dropped: it has a part the channel does not support",
+      );
       return Promise.resolve("handled");
     }
     const result = normalizeLinqInbound(inbound);
@@ -88,9 +128,6 @@ export function createLinqIngress(
       return Promise.resolve("handled");
     }
     const event = result.event;
-    if (!event.message.reaction && !event.message.content.trim()) {
-      return Promise.resolve("handled");
-    }
     if (
       !guardianHandle ||
       event.source.chatType !== "imessage" ||
@@ -140,8 +177,14 @@ export function createLinqIngress(
             return "handled";
           }
           options.notifyRecordActivity();
+          const attachmentIds = await receiveAttachments(config, event, log);
+          if (options.isStopped?.()) {
+            releaseInboundEvent(key);
+            return "retry";
+          }
           const result = await deliver(config, event, {
             replyCallbackUrl: callback.href,
+            ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
           });
           failed = !reachedAnOutcome(result);
         } catch (err) {

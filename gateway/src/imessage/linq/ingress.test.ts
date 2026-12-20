@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 
 import "../../__tests__/test-preload.js";
+import { initSigningKey } from "../../auth/token-service.js";
 import { createConversationTaskQueue } from "../../channels/conversation-queue.js";
 import type { GatewayConfig } from "../../config.js";
 import {
@@ -31,8 +32,41 @@ import { createLinqIngress, reachedAnOutcome } from "./ingress.js";
 import type { LinqInbound } from "./normalize.js";
 
 const GUARDIAN = "+12025550142";
+
+initSigningKey(Buffer.from("test-signing-key-at-least-32-bytes-long"));
+
+/** Stands in for both Linq's CDN and the assistant's upload endpoint. */
+const requests: { path: string; authorization: string | null }[] = [];
+const uploads: { filename: string; mimeType: string; data: string }[] = [];
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+let onDownload: () => void = () => {};
+const server = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    requests.push({ path, authorization: req.headers.get("authorization") });
+    if (path === "/v1/attachments") {
+      uploads.push((await req.json()) as (typeof uploads)[number]);
+      return Response.json({ id: `att-${uploads.length}` });
+    }
+    onDownload();
+    return path.startsWith("/cdn/gone")
+      ? new Response("gone", { status: 404 })
+      : new Response(PNG);
+  },
+});
+const cdn = `http://127.0.0.1:${server.port}/cdn`;
+
 const config = {
   gatewayInternalBaseUrl: "http://gateway.test",
+  assistantRuntimeBaseUrl: `http://127.0.0.1:${server.port}`,
+  maxAttachmentBytes: { default: 1024 * 1024 },
+  maxAttachmentConcurrency: 3,
+  runtimeTimeoutMs: 5_000,
 } as GatewayConfig;
 const log = pino({ level: "silent" });
 
@@ -51,6 +85,16 @@ function inbound(overrides?: Partial<LinqInbound>): LinqInbound {
   };
 }
 
+function photo(name = "photo.png", size = PNG.length) {
+  return {
+    type: "media",
+    url: `${cdn}/${name}?signature=abc`,
+    filename: name,
+    mime_type: "image/png",
+    size_bytes: size,
+  } as const;
+}
+
 function reaction(overrides?: Partial<LinqInbound>): LinqInbound {
   return inbound({
     messageId: "event-1",
@@ -62,6 +106,7 @@ function reaction(overrides?: Partial<LinqInbound>): LinqInbound {
 
 function harness(
   result: InboundResult | Error = { forwarded: true, rejected: false },
+  isStopped?: () => boolean,
 ) {
   const calls: {
     event: GatewayInboundEvent;
@@ -75,6 +120,7 @@ function harness(
     guardianHandle: GUARDIAN,
     queue: createConversationTaskQueue(),
     notifyRecordActivity: () => {},
+    ...(isStopped ? { isStopped } : {}),
     deliver: async (_config, event, options) => {
       calls.push({ event, options });
       if (next instanceof Error) throw next;
@@ -121,11 +167,15 @@ beforeAll(async () => {
     .run();
 });
 
-afterAll(() => {
+afterAll(async () => {
   resetGatewayDb();
+  await server.stop(true);
 });
 
 beforeEach(() => {
+  requests.length = 0;
+  uploads.length = 0;
+  onDownload = () => {};
   getGatewayDb().delete(inboundSeenEvents).run();
   getGatewayDb()
     .update(contactChannels)
@@ -192,26 +242,102 @@ describe("Linq ingress", () => {
     expect(h.calls).toHaveLength(0);
   });
 
-  it("does not forward media or other non-text parts, even with a caption", async () => {
+  it("stores a photo with the assistant and hands it over with its caption", async () => {
     const h = harness();
-    const caption = { type: "text", value: "caption" } as const;
-    const photo = {
-      type: "media",
-      url: "https://example.invalid/photo.jpg",
-    } as const;
-    for (const [index, parts] of [
-      [photo],
-      [caption, photo],
-      [caption, { type: "media" } as const],
-      [caption, { type: "other", kind: "app_card" } as const],
-    ].entries()) {
-      expect(
-        await h.ingress(inbound({ messageId: `mixed-${index}`, parts })),
-      ).toBe("handled");
-    }
-    expect(h.calls).toHaveLength(0);
-    expect(await h.ingress(inbound())).toBe("handled");
+    const parts = [{ type: "text", value: "look at this" } as const, photo()];
+    expect(await h.ingress(inbound({ parts }))).toBe("handled");
+
     expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]!.event.message.content).toBe("look at this");
+    expect(h.calls[0]!.options?.attachmentIds).toEqual(["att-1"]);
+    expect(uploads).toEqual([
+      {
+        filename: "photo.png",
+        mimeType: "image/png",
+        data: PNG.toString("base64"),
+      },
+    ]);
+    // The url is the only credential the download needs.
+    expect(requests[0]).toEqual({
+      path: "/cdn/photo.png",
+      authorization: null,
+    });
+  });
+
+  it("hands over photos sent without any text", async () => {
+    const h = harness();
+    const parts = [photo("a.png"), photo("b.png")];
+    expect(await h.ingress(inbound({ parts }))).toBe("handled");
+    expect(h.calls[0]!.event.message.content).toBe("");
+    expect(h.calls[0]!.options?.attachmentIds).toEqual(["att-1", "att-2"]);
+  });
+
+  it("still delivers the caption and the other photos when one can't be fetched", async () => {
+    const h = harness();
+    const parts = [
+      { type: "text", value: "look" } as const,
+      photo("gone.png"),
+      photo("huge.png", 2 * 1024 * 1024),
+      photo("ok.png"),
+    ];
+    expect(await h.ingress(inbound({ parts }))).toBe("handled");
+    const { event, options } = h.calls[0]!;
+    expect(options?.attachmentIds).toEqual(["att-1"]);
+    expect(event.message.content).toStartWith("look\n\n");
+    expect(event.message.content).toContain(
+      'could not be retrieved: "gone.png"',
+    );
+    expect(event.message.content).toContain('too large to receive: "huge.png"');
+    expect(requests.map(({ path }) => path)).not.toContain("/cdn/huge.png");
+  });
+
+  it("downloads nothing for a message that fails a gate", async () => {
+    const h = harness();
+    const parts = [photo()];
+    for (const [index, overrides] of [
+      { service: "SMS" as const },
+      { chatId: "chat-2" },
+      { handle: "+12025550100" },
+      { isFromMe: true },
+      { isGroup: true },
+    ].entries()) {
+      await h.ingress(
+        inbound({ messageId: `g-${index}`, parts, ...overrides }),
+      );
+    }
+    getGatewayDb()
+      .update(contactChannels)
+      .set({ status: "revoked" })
+      .where(eq(contactChannels.id, "guardian-channel"))
+      .run();
+    await h.ingress(inbound({ parts }));
+    expect(requests).toEqual([]);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("holds a message back when the channel stops during its download", async () => {
+    let stopped = false;
+    onDownload = () => {
+      stopped = true;
+    };
+    const h = harness(undefined, () => stopped);
+    expect(await h.ingress(inbound({ parts: [photo()] }))).toBe("retry");
+    expect(h.calls).toHaveLength(0);
+
+    stopped = false;
+    onDownload = () => {};
+    expect(await h.ingress(inbound({ parts: [photo()] }))).toBe("handled");
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not forward a message with an unsupported part", async () => {
+    const h = harness();
+    const parts = [
+      { type: "text", value: "caption" } as const,
+      { type: "other", kind: "app_card" } as const,
+    ];
+    expect(await h.ingress(inbound({ parts }))).toBe("handled");
+    expect(h.calls).toHaveLength(0);
   });
 
   it("does not forward a pinned sender after its guardian channel is revoked", async () => {
