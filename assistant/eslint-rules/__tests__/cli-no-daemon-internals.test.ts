@@ -1,7 +1,13 @@
-import tsParser from "@typescript-eslint/parser";
+import { describe, it } from "bun:test";
+
 import { RuleTester } from "eslint";
+import { parser as tsParser } from "typescript-eslint";
 
 import rule from "../cli-no-daemon-internals.js";
+
+// Without these RuleTester runs its cases outside the test runner, uncounted.
+RuleTester.describe = describe;
+RuleTester.it = it;
 
 const tester = new RuleTester({
   languageOptions: {

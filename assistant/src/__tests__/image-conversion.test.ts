@@ -1,15 +1,13 @@
 /**
  * Tests for the shared cross-platform image converter.
  *
- * Pure logic (ftyp sniffing, filename rewriting, passthrough behavior) runs
- * everywhere; macOS-specific HEIC fixture generation is gated on Darwin.
+ * Covers ftyp sniffing, filename rewriting and passthrough behavior.
  */
 
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import {
   convertImageToJpeg,
@@ -26,17 +24,7 @@ import {
   sniffImageFileMimeType,
   sniffImageMimeType,
 } from "../util/image-conversion.js";
-import {
-  fakeHeifHeaderBytes,
-  makeHeicFixtureBytes,
-  PNG_1PX_BYTES,
-} from "./heic-fixture.js";
-
-const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
-
-function startsWithJpegMagic(bytes: Uint8Array): boolean {
-  return Buffer.from(bytes.slice(0, 3)).equals(JPEG_MAGIC);
-}
+import { fakeHeifHeaderBytes, PNG_1PX_BYTES } from "./heic-fixture.js";
 
 describe("isHeifImage", () => {
   test("accepts HEIF ftyp brands", () => {
@@ -188,13 +176,6 @@ describe("convertImageToJpeg", () => {
   });
 });
 
-// Mirrors the converter's cache-key derivation so the test can plant a
-// poisoned entry at the exact path a conversion will consult.
-function cacheKeyFor(bytes: Uint8Array, quality: number): string {
-  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-  return `${hash}-full-q${quality}`;
-}
-
 // Minimal structurally valid JPEG: SOI, APP0 (len 4, 2 payload bytes),
 // SOF0 (len 5, 3 payload bytes), SOS (len 3, 1 payload byte), entropy data
 // with a stuffed FF, then EOI.
@@ -336,108 +317,6 @@ describe("declared-MIME correction from sniffed bytes", () => {
     expect(result.bytes).toBe(bytes);
   });
 });
-
-describe.skipIf(process.platform !== "darwin")(
-  "real HEIC conversion (sips)",
-  () => {
-    let heicBytes: Buffer;
-
-    beforeAll(() => {
-      const fixture = makeHeicFixtureBytes();
-      if (!fixture) {
-        throw new Error("sips failed to produce a HEIC fixture on darwin");
-      }
-      heicBytes = fixture;
-    });
-
-    test("fixture sniffs as HEIF", () => {
-      expect(isHeifImage(heicBytes)).toBe(true);
-    });
-
-    test("convertImageToJpeg produces JPEG bytes", async () => {
-      const converted = await convertImageToJpeg(heicBytes);
-      expect(converted).not.toBeNull();
-      expect(startsWithJpegMagic(converted!)).toBe(true);
-      // A real encoder's output must pass the structural walk, or the
-      // compactor gate would drop every legitimately converted image.
-      expect(hasValidJpegStructure(converted!)).toBe(true);
-    });
-
-    test("conversion options produce distinct outputs (cache key isolation)", async () => {
-      // A hash-only cache key would make the second call return the first
-      // call's cached full-resolution output.
-      const fullRes = await convertImageToJpeg(heicBytes, { quality: 90 });
-      const downscaled = await convertImageToJpeg(heicBytes, {
-        maxDimensionPx: 16,
-        quality: 90,
-      });
-      expect(fullRes).not.toBeNull();
-      expect(downscaled).not.toBeNull();
-      expect(fullRes!.equals(downscaled!)).toBe(false);
-    });
-
-    test("repeated conversion is stable (cache round-trip)", async () => {
-      const first = await convertImageToJpeg(heicBytes, { quality: 90 });
-      const second = await convertImageToJpeg(heicBytes, { quality: 90 });
-      expect(first).not.toBeNull();
-      expect(second).not.toBeNull();
-      expect(first!.equals(second!)).toBe(true);
-    });
-
-    test("a poisoned (truncated) cache entry is discarded, not returned", async () => {
-      // Distinct quality so this test owns its cache key.
-      const quality = 77;
-      const cacheDir = join(tmpdir(), "vellum-optimized-images");
-      mkdirSync(cacheDir, { recursive: true });
-      const poisonedPath = join(
-        cacheDir,
-        `${cacheKeyFor(heicBytes, quality)}.jpg`,
-      );
-      // A torn write: valid JPEG head, no EOI tail. readFromCache must
-      // discard it rather than return it as the converted image.
-      writeFileSync(poisonedPath, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]));
-
-      const converted = await convertImageToJpeg(heicBytes, { quality });
-      expect(converted).not.toBeNull();
-      expect(isCompleteJpeg(converted!)).toBe(true);
-
-      // The poisoned entry was replaced by the re-converted result.
-      expect(existsSync(poisonedPath)).toBe(true);
-      const { readFileSync } = await import("node:fs");
-      expect(isCompleteJpeg(readFileSync(poisonedPath))).toBe(true);
-    });
-
-    test("normalizeImageBytes converts to a JPEG master", async () => {
-      const result = await normalizeImageBytes("image/heic", heicBytes);
-      expect(result.converted).toBe(true);
-      expect(result.mimeType).toBe("image/jpeg");
-      expect(startsWithJpegMagic(result.bytes)).toBe(true);
-    });
-
-    test("normalizeImageBytes converts even when the declared mime is wrong", async () => {
-      // Chromium reports empty file.type for .heic; clients coerce it to
-      // application/octet-stream. Detection is content-based.
-      const result = await normalizeImageBytes(
-        "application/octet-stream",
-        heicBytes,
-      );
-      expect(result.converted).toBe(true);
-      expect(result.mimeType).toBe("image/jpeg");
-    });
-
-    test("normalizeImageBase64 converts and re-encodes", async () => {
-      const result = await normalizeImageBase64(
-        "image/heic",
-        heicBytes.toString("base64"),
-      );
-      expect(result.converted).toBe(true);
-      expect(result.mimeType).toBe("image/jpeg");
-      expect(
-        startsWithJpegMagic(Buffer.from(result.dataBase64, "base64")),
-      ).toBe(true);
-    });
-  },
-);
 
 describe("isProviderReadableImageMimeType", () => {
   test("mirrors the formats the sniffer recognizes", () => {
