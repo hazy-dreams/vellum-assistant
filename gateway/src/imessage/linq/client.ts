@@ -1,8 +1,9 @@
 /**
- * The read side of Linq's v3 partner API, for the gateway.
+ * The inbound side of Linq's v3 partner API, for the gateway.
  *
  * The gateway only listens. It reads lines, chats and messages to catch up,
- * and it manages the one webhook subscription the relay listener points at.
+ * marks what it took in as read, and manages the one webhook subscription the
+ * relay listener points at.
  * Sending, typing, reactions and edits are the assistant's transport and live
  * there, next to the delivery state they have to agree with.
  *
@@ -126,6 +127,15 @@ export class LinqClient {
       "GET",
       `/v3/messages/${encodeURIComponent(messageId)}`,
       "getMessage",
+    );
+  }
+
+  /** Show the sender that every message in the chat was read. */
+  async markChatRead(chatId: string): Promise<void> {
+    await this.request(
+      "POST",
+      `/v3/chats/${encodeURIComponent(chatId)}/read`,
+      "markChatRead",
     );
   }
 
