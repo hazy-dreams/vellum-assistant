@@ -18,6 +18,7 @@ import {
   initGatewayDb,
   resetGatewayDb,
 } from "../../db/connection.js";
+import { AdmissionPolicyStore } from "../../db/admission-policy-store.js";
 import {
   contactChannels,
   contacts,
@@ -27,6 +28,10 @@ import type {
   HandleInboundOptions,
   InboundResult,
 } from "../../handlers/handle-inbound.js";
+import {
+  initAdmissionPolicyCache,
+  resetAdmissionPolicyCache,
+} from "../../risk/admission-policy-cache.js";
 import type { GatewayInboundEvent } from "../../types.js";
 import { createLinqIngress, reachedAnOutcome } from "./ingress.js";
 import type { LinqInbound } from "./normalize.js";
@@ -139,6 +144,7 @@ function harness(
 beforeAll(async () => {
   resetGatewayDb();
   await initGatewayDb();
+  initAdmissionPolicyCache();
   const db = getGatewayDb();
   const now = Date.now();
   db.insert(contacts)
@@ -168,6 +174,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  resetAdmissionPolicyCache();
   resetGatewayDb();
   await server.stop(true);
 });
@@ -313,6 +320,21 @@ describe("Linq ingress", () => {
     await h.ingress(inbound({ parts }));
     expect(requests).toEqual([]);
     expect(h.calls).toHaveLength(0);
+  });
+
+  it("downloads nothing while the channel is turned off", async () => {
+    const store = new AdmissionPolicyStore();
+    store.set("imessage", "no_one");
+    initAdmissionPolicyCache();
+    try {
+      const h = harness({ forwarded: false, rejected: true });
+      expect(await h.ingress(inbound({ parts: [photo()] }))).toBe("handled");
+      expect(h.calls).toHaveLength(1);
+      expect(requests).toEqual([]);
+    } finally {
+      store.remove("imessage");
+      initAdmissionPolicyCache();
+    }
   });
 
   it("holds a message back when the channel stops during its download", async () => {

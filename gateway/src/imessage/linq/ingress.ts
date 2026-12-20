@@ -29,6 +29,7 @@ import {
   handleInbound,
   type InboundResult,
 } from "../../handlers/handle-inbound.js";
+import { resolveAdmissionPolicy } from "../../risk/admission-policy-cache.js";
 import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
 import { uploadAttachment } from "../../runtime/client.js";
 import { downloadLinqFile } from "./download.js";
@@ -177,7 +178,11 @@ export function createLinqIngress(
             return "handled";
           }
           options.notifyRecordActivity();
-          const attachmentIds = await receiveAttachments(config, event, log);
+          // `deliver` refuses every message while the channel is turned off.
+          const attachmentIds =
+            resolveAdmissionPolicy("imessage") === "no_one"
+              ? []
+              : await receiveAttachments(config, event, log);
           if (options.isStopped?.()) {
             releaseInboundEvent(key);
             return "retry";
