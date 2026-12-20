@@ -120,4 +120,16 @@ describe("formatForIMessage", () => {
     expect(formatForIMessage("\u{1F44D}").effect).toBeUndefined();
     expect(formatForIMessage("constructor").effect).toBeUndefined();
   });
+
+  it("keeps a URL in an indented code block as text", () => {
+    const url = "https://a.example/x";
+    expect(formatForIMessage(`    ${url}`).part).toEqual({
+      type: "text",
+      value: `    ${url}`,
+    });
+    expect(formatForIMessage(`${url}\n`).part).toEqual({
+      type: "link",
+      value: url,
+    });
+  });
 });
