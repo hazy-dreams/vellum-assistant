@@ -4,8 +4,6 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-delete process.env.ASSISTANT_IPC_SOCKET_DIR;
-
 import { exitFromIpcResult } from "../cli-client.js";
 
 // ---------------------------------------------------------------------------

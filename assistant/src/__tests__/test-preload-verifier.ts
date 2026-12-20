@@ -22,7 +22,8 @@
  * Positive assertion: both variables MUST resolve under `os.tmpdir()`. This
  * mirrors exactly what test-preload.ts does
  * (`mkdtempSync(join(tmpdir(), "vellum-test-"))`), so any other value
- * indicates the preload either didn't run or didn't take effect.
+ * indicates the preload either didn't run or didn't take effect. The IPC
+ * socket overrides MUST be unset, so sockets resolve from the workspace.
  */
 
 import { realpathSync } from "node:fs";
@@ -62,5 +63,11 @@ for (const name of ["VELLUM_WORKSPACE_DIR", "CES_BOOTSTRAP_SOCKET_DIR"]) {
   const resolved = canonicalize(dir);
   if (resolved !== tmpRoot && !resolved.startsWith(tmpRoot + sep)) {
     fail(`${name} resolves to ${resolved}, which is not under ${tmpRoot}`);
+  }
+}
+
+for (const name of ["GATEWAY_IPC_SOCKET_DIR", "ASSISTANT_IPC_SOCKET_DIR"]) {
+  if (process.env[name]?.trim()) {
+    fail(`${name} is still set after main preload`);
   }
 }

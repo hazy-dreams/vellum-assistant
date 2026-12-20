@@ -45,6 +45,8 @@ const savedSecurityDir = process.env.GATEWAY_SECURITY_DIR;
 const savedWorkspaceDir = process.env.VELLUM_WORKSPACE_DIR;
 const savedCesCredentialUrl = process.env.CES_CREDENTIAL_URL;
 const savedCesServiceToken = process.env.CES_SERVICE_TOKEN;
+const savedGatewayIpcSocketDir = process.env.GATEWAY_IPC_SOCKET_DIR;
+const savedAssistantIpcSocketDir = process.env.ASSISTANT_IPC_SOCKET_DIR;
 
 process.env.GATEWAY_SECURITY_DIR = testSecurityDir;
 process.env.VELLUM_WORKSPACE_DIR = testWorkspaceDir;
@@ -54,6 +56,11 @@ process.env.VELLUM_WORKSPACE_DIR = testWorkspaceDir;
 // the live credential store instead of test fixtures.
 delete process.env.CES_CREDENTIAL_URL;
 delete process.env.CES_SERVICE_TOKEN;
+
+// These outrank the workspace when a socket path is resolved, so a server
+// started by a test would replace the running assistant's socket.
+delete process.env.GATEWAY_IPC_SOCKET_DIR;
+delete process.env.ASSISTANT_IPC_SOCKET_DIR;
 
 // ---------------------------------------------------------------------------
 // Restore and cleanup
@@ -82,6 +89,18 @@ afterAll(() => {
     delete process.env.CES_SERVICE_TOKEN;
   } else {
     process.env.CES_SERVICE_TOKEN = savedCesServiceToken;
+  }
+
+  if (savedGatewayIpcSocketDir === undefined) {
+    delete process.env.GATEWAY_IPC_SOCKET_DIR;
+  } else {
+    process.env.GATEWAY_IPC_SOCKET_DIR = savedGatewayIpcSocketDir;
+  }
+
+  if (savedAssistantIpcSocketDir === undefined) {
+    delete process.env.ASSISTANT_IPC_SOCKET_DIR;
+  } else {
+    process.env.ASSISTANT_IPC_SOCKET_DIR = savedAssistantIpcSocketDir;
   }
 
   try {
