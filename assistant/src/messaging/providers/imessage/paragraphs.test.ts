@@ -69,7 +69,9 @@ describe("splitIntoTexts", () => {
     for (const text of [
       `see ${url} ok`,
       `- docs\n  ${url}`,
+      `docs:\n- here\n  ${url}`,
       `\`\`\`\n${url}\n\`\`\``,
+      `copy this:\n\`\`\`text\n${url}\n\`\`\``,
     ]) {
       expect(splitIntoTexts(text)).toEqual([text]);
     }
