@@ -13629,8 +13629,8 @@ paths:
   /v1/email/reply:
     post:
       operationId: email_reply_post
-      summary: Reply to the owner's email
-      description: Reply in the thread of an email the owner sent. Refuses any other sender.
+      summary: Reply to the guardian's email
+      description: Reply in the thread of an email the guardian sent. Refuses any other sender.
       tags:
         - email
       requestBody:
@@ -13667,7 +13667,7 @@ paths:
                 message_id:
                   type: string
                   minLength: 1
-                  description: ID of the owner's email
+                  description: ID of the guardian's email
               required:
                 - text
                 - message_id

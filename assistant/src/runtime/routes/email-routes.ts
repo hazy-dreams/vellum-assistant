@@ -67,7 +67,7 @@ const SendBodySchema = EmailContentSchema.extend({
 });
 
 const ReplyBodySchema = EmailContentSchema.extend({
-  message_id: z.string().min(1).describe("ID of the owner's email"),
+  message_id: z.string().min(1).describe("ID of the guardian's email"),
 });
 
 const SentSchema = z.object({ message_id: z.string(), thread_id: z.string() });
@@ -232,8 +232,8 @@ async function handleEmailSend({ body = {} }: RouteHandlerArgs) {
 }
 
 /**
- * Reply to the owner, and only the owner. This is the one send that skips
- * approval, so the recipient is the owner's verified address on file rather
+ * Reply to the guardian, and only the guardian. This is the one send that skips
+ * approval, so the recipient is the guardian's verified address on file rather
  * than anything the caller or the email says.
  */
 async function handleEmailReply({ body = {} }: RouteHandlerArgs) {
@@ -242,25 +242,28 @@ async function handleEmailReply({ body = {} }: RouteHandlerArgs) {
   const guardians = await getGuardianDeliveryFresh({ channelTypes: ["email"] });
   if (guardians === null) {
     throw new ServiceUnavailableError(
-      "The owner's email address could not be looked up",
+      "The guardian's email address could not be looked up",
     );
   }
   const message = await viaAgentMail(getEmail(messageId));
   const sender = extractEmail(message.from);
-  const owner = guardians.find(
+  const guardian = guardians.find(
     (g) =>
       g.channelType === "email" &&
       g.status === "active" &&
       g.address.toLowerCase() === sender,
   );
-  if (!owner || !message.labels.includes("received")) {
+  if (!guardian || !message.labels.includes("received")) {
     throw new ForbiddenError(
-      "`assistant email reply` only answers the owner's own emails. For anyone else use `assistant email send`, which asks the owner first.",
+      "`assistant email reply` only answers the guardian's own emails. For anyone else use `assistant email send`, which asks the guardian first.",
     );
   }
   return toSent(
     await viaAgentMail(
-      replyToEmail(messageId, { to: [owner.address], ...toContent(content) }),
+      replyToEmail(messageId, {
+        to: [guardian.address],
+        ...toContent(content),
+      }),
     ),
   );
 }
@@ -409,9 +412,9 @@ export const ROUTES: RouteDefinition[] = [
       allowedPrincipalTypes: LOCAL_PRINCIPALS,
     },
     handler: handleEmailReply,
-    summary: "Reply to the owner's email",
+    summary: "Reply to the guardian's email",
     description:
-      "Reply in the thread of an email the owner sent. Refuses any other sender.",
+      "Reply in the thread of an email the guardian sent. Refuses any other sender.",
     tags: ["email"],
     requestBody: ReplyBodySchema,
     responseBody: SentSchema,

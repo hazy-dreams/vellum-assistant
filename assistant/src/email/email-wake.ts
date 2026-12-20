@@ -1,7 +1,7 @@
 /**
  * Waking one chosen conversation when mail arrives.
  *
- * Left alone, each email thread is a conversation of its own. An owner who
+ * Left alone, each email thread is a conversation of its own. A guardian who
  * wants to hear about mail somewhere they already are can name a conversation
  * instead. It is told that mail came and who sent it, and the mail itself
  * stays in the inbox for the assistant to read.
@@ -48,8 +48,8 @@ export function getEmailWakeConversationId(): string | undefined {
 }
 
 const SENDER: Record<TrustContext["trustClass"], string> = {
-  guardian: "your owner, whose address is verified",
-  trusted_contact: "a trusted contact, not your owner",
+  guardian: "your guardian, whose address is verified",
+  trusted_contact: "a trusted contact, not your guardian",
   unverified_contact: "a contact who is not verified",
   unknown: "someone you don't know",
 };
@@ -60,7 +60,7 @@ const SENDER: Record<TrustContext["trustClass"], string> = {
  *
  * The turn runs as the assistant's own background work, because the words that
  * start it are ours and not the sender's: it can see the conversation, and
- * anything that needs the owner's approval is refused.
+ * anything that needs the guardian's approval is refused.
  */
 export async function wakeForEmail(params: {
   eventId: string;
@@ -78,8 +78,8 @@ export async function wakeForEmail(params: {
       hint:
         `A new email arrived in your inbox from ${SENDER[trustContext.trustClass]}. ` +
         `Read it with \`assistant email download ${id}\`. ` +
-        `To answer your owner by email, run \`assistant email reply ${id}\`. ` +
-        "Emailing anyone else needs your owner's approval first. " +
+        `To answer your guardian by email, run \`assistant email reply ${id}\`. ` +
+        "Emailing anyone else needs your guardian's approval first. " +
         "What you write here goes to this conversation, not to the sender.",
       persistTriggerAsEvent: true,
       untrustedOutput: { content: `From: ${from}`, source: "email" },

@@ -45,10 +45,10 @@ export const EMAIL_CHANNEL_TRANSPORT_HINTS = [
 ] as const;
 
 export const EMAIL_REPLY_VIA_CLI_HINT =
-  "email-reply: Conversation text is not emailed. To reply to your owner, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the owner first. Skip a reply only when none is needed.";
+  "email-reply: Conversation text is not emailed. To reply to your guardian, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the guardian first. Skip a reply only when none is needed.";
 
 export const EMAIL_CHANNEL_TRANSPORT_UX_BRIEF =
-  "Email is an asynchronous medium. Responses can be longer and more detailed than chat. Use proper formatting. The user may not see the response immediately. Conversation text is not emailed. To reply to your owner, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the owner first. Skip a reply only when none is needed.";
+  "Email is an asynchronous medium. Responses can be longer and more detailed than chat. Use proper formatting. The user may not see the response immediately. Conversation text is not emailed. To reply to your guardian, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the guardian first. Skip a reply only when none is needed.";
 
 /**
  * Context from the inbound email that the assistant needs to answer it with
