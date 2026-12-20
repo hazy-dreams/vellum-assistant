@@ -83,8 +83,13 @@ async function receiveAttachments(
     log,
     {
       download: downloadLinqFile,
+      // Only the guardian gets this far, so any file type is accepted.
       upload: (downloaded) =>
-        uploadAttachment(config, downloaded, { skipCircuitBreaker: true }),
+        uploadAttachment(
+          config,
+          { ...downloaded, trustedSource: true },
+          { skipCircuitBreaker: true },
+        ),
       failurePolicy: { mode: "skip" },
     },
   );
@@ -110,13 +115,6 @@ export function createLinqIngress(
       if (!Number.isFinite(sent) || sent < options.admissionFloorMs) {
         return Promise.resolve("handled");
       }
-    }
-    if (inbound.parts.some((part) => part.type === "other")) {
-      log.info(
-        { messageId: inbound.messageId },
-        "Linq message dropped: it has a part the channel does not support",
-      );
-      return Promise.resolve("handled");
     }
     const result = normalizeLinqInbound(inbound);
     if (result.dropped) {
