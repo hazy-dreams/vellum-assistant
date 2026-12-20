@@ -2180,6 +2180,38 @@ it("resumes a persisted iMessage reply at the next paragraph with its stable key
   expect(delivered).toEqual([1, 2]);
 });
 
+it("keys an iMessage reply's files the same whether or not its text already went out", async () => {
+  const params = {
+    callbackUrl: "http://gateway/deliver/imessage",
+    chatId: "chat-1",
+    textSegments: ["first paragraph\n\nsecond paragraph"],
+    replyId: "reply-1",
+    attachments: [
+      {
+        id: "att-1",
+        filename: "photo.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 1,
+        kind: "image",
+      },
+    ],
+    interSegmentDelayMs: 0,
+  };
+  const keysWithFiles = () =>
+    deliveryCalls
+      .filter(({ payload }) => payload.attachments)
+      .map(({ payload }) => payload.idempotencyKey);
+
+  await deliverRenderedReplyViaCallback(params);
+  await deliverRenderedReplyViaCallback({ ...params, startFromSegment: 2 });
+  await deliverRenderedReplyViaCallback({ ...params, textSegments: [] });
+  expect(keysWithFiles()).toEqual([
+    "reply:reply-1:1",
+    "reply:reply-1:1",
+    "reply:reply-1:0",
+  ]);
+});
+
 /**
  * iMessage shows each message on its own and has no live stream, so a turn
  * that writes "on it" before its tool work sends that message as soon as it

@@ -166,6 +166,10 @@ export async function deliverRenderedReplyViaCallback(
     : segments;
   const replyAttachments =
     attachments && attachments.length > 0 ? attachments : undefined;
+  const keyFor = (segment: number) =>
+    segmentReply && replyId
+      ? { idempotencyKey: `reply:${replyId}:${segment}` }
+      : {};
 
   // If the model output <no_response/> and no other deliverable text remains,
   // suppress all delivery — including attachments — so nothing is posted.
@@ -179,6 +183,7 @@ export async function deliverRenderedReplyViaCallback(
         callbackUrl,
         {
           chatId,
+          ...keyFor(0),
           attachments: replyAttachments,
           assistantId,
           audience,
@@ -197,6 +202,9 @@ export async function deliverRenderedReplyViaCallback(
         callbackUrl,
         {
           chatId,
+          // The key this segment's text carried, so its files keep one
+          // identity however the delivery was split.
+          ...keyFor(deliverableSegments.length - 1),
           attachments: replyAttachments,
           assistantId,
           audience,
@@ -259,9 +267,7 @@ export async function deliverRenderedReplyViaCallback(
       result = await deliverChannelReply(callbackUrl, {
         chatId,
         text: segmentText,
-        ...(segmentReply && replyId
-          ? { idempotencyKey: `reply:${replyId}:${i}` }
-          : {}),
+        ...keyFor(i),
         renderRichly: true,
         attachments: segmentAttachments,
         assistantId,
