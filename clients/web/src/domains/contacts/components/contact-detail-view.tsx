@@ -20,6 +20,7 @@ import type {
   ContactPayload,
 } from "@/domains/contacts/types";
 import { useTranslation } from "@/i18n";
+import { useSupportsContactTypeEdit } from "@/lib/backwards-compat/use-supports-contact-type-edit";
 
 interface ContactDetailViewProps {
   contact: ContactPayload;
@@ -75,7 +76,10 @@ function ContactDetailViewInner({
     isNewContactDraft ? "" : contact.displayName,
   );
   const [notes, setNotes] = useState(contact.notes ?? "");
-  const [contactType, setContactType] = useState(contact.contactType);
+  // Set only by an edit here, so a type changed elsewhere is not saved over.
+  const [editedType, setEditedType] = useState<ContactPatch["contactType"]>();
+  const contactType = editedType ?? contact.contactType;
+  const canEditType = useSupportsContactTypeEdit();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const trimmedName = displayName.trim();
@@ -147,26 +151,28 @@ function ContactDetailViewInner({
             fullWidth
           />
 
-          <div className="flex flex-col gap-1">
-            <Typography
-              as="span"
-              variant="body-small-default"
-              className="text-[var(--content-tertiary)]"
-            >
-              {t("contact.typeLabel")}
-            </Typography>
-            <SegmentControl
-              ariaLabel={t("contact.typeLabel")}
-              className="max-w-[280px]"
-              value={contactType}
-              onChange={setContactType}
-              items={(["human", "assistant"] as const).map((value) => ({
-                value,
-                label: t(`contact.type.${value}`),
-                disabled: savePending || deletePending,
-              }))}
-            />
-          </div>
+          {canEditType ? (
+            <div className="flex flex-col gap-1">
+              <Typography
+                as="span"
+                variant="body-small-default"
+                className="text-[var(--content-tertiary)]"
+              >
+                {t("contact.typeLabel")}
+              </Typography>
+              <SegmentControl
+                ariaLabel={t("contact.typeLabel")}
+                className="max-w-[280px]"
+                value={contactType}
+                onChange={setEditedType}
+                items={(["human", "assistant"] as const).map((value) => ({
+                  value,
+                  label: t(`contact.type.${value}`),
+                  disabled: savePending || deletePending,
+                }))}
+              />
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <Button

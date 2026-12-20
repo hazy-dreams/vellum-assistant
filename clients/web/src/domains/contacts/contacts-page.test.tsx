@@ -48,6 +48,7 @@ import * as rqGen from "@/generated/daemon/@tanstack/react-query.gen";
 import * as sdkGen from "@/generated/daemon/sdk.gen";
 import type { UseEdgeSwipeBackArgs } from "@/hooks/use-edge-swipe-back";
 import * as useIsMobileModule from "@/hooks/use-is-mobile";
+import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { routes } from "@/utils/routes";
 
 // ---------------------------------------------------------------------------
@@ -1253,6 +1254,24 @@ describe("ContactsPage URL-owned selection", () => {
 });
 
 describe("ContactsPage contact type", () => {
+  beforeEach(() => {
+    useAssistantIdentityStore.getState().setIdentity("test-asst", "1.0.10");
+  });
+
+  afterEach(() => {
+    useAssistantIdentityStore.getState().clearIdentity();
+  });
+
+  test("offers no choice on an assistant that would refuse it", async () => {
+    useAssistantIdentityStore.getState().setIdentity("test-asst", "1.0.9");
+    renderContactsPage();
+    await waitFor(() => getInputByPlaceholder("Your name"));
+    fireEvent.click(getButtonByText("Alice"));
+    await waitFor(() => getInputByPlaceholder("Give this contact a name"));
+
+    expect(document.querySelector('[role="radio"]')).toBeNull();
+  });
+
   test("marks a contact as an AI", async () => {
     renderContactsPage();
     await waitFor(() => getInputByPlaceholder("Your name"));
@@ -1280,6 +1299,33 @@ describe("ContactsPage contact type", () => {
     const name = await waitFor(() =>
       getInputByPlaceholder("Give this contact a name"),
     );
+    fireEvent.change(name, { target: { value: "Alice B" } });
+    fireEvent.click(getButton("Save"));
+
+    await waitFor(() => {
+      expect(lastUpsertBody).toEqual({
+        id: "c-alice",
+        displayName: "Alice B",
+        notes: "",
+      });
+    });
+  });
+
+  test("keeps a type that changed elsewhere while the contact was open", async () => {
+    const queryClient = makeQueryClient();
+    renderContactsPage({ queryClient });
+    await waitFor(() => getInputByPlaceholder("Your name"));
+    fireEvent.click(getButtonByText("Alice"));
+    const name = await waitFor(() =>
+      getInputByPlaceholder("Give this contact a name"),
+    );
+
+    contactsFixture = [GUARDIAN, { ...ALICE, contactType: "assistant" }, PEER];
+    await act(() => queryClient.invalidateQueries({ queryKey: CONTACTS_KEY }));
+    await waitFor(() => {
+      expect(getButton("AI").getAttribute("aria-checked")).toBe("true");
+    });
+    expect(getButton("Save").disabled).toBe(true);
     fireEvent.change(name, { target: { value: "Alice B" } });
     fireEvent.click(getButton("Save"));
 
