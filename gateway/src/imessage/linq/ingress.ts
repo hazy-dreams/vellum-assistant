@@ -255,8 +255,8 @@ export function createLinqIngress(
 }
 
 /**
- * Take in edits, one at a time so a slow lookup can't let an older edit
- * overwrite a newer one. Each is rebuilt from Linq's copy of the message and
+ * Take in edits, one at a time and skipping any older than the one already
+ * applied, so the latest wording wins however they arrive. Each is rebuilt from Linq's copy of the message and
  * then passes every check a new message does. Nothing lists past edits, so one
  * that can't be looked up is logged and lost.
  */
@@ -270,6 +270,9 @@ export function createLinqEditIngress(
   ingress: (inbound: LinqInbound) => Promise<InboundOutcome>,
 ): (edit: LinqEdit) => Promise<void> {
   const edits = createConversationTaskQueue();
+  // In memory is enough: a restart opens a new subscription, so an edit still
+  // on its way to the old one never arrives.
+  const appliedAt = new Map<string, number>();
   return (edit) => {
     // The subscription covers the whole account, not just this chat.
     if (edit.chatId !== chatId) {
@@ -280,6 +283,12 @@ export function createLinqEditIngress(
         return;
       }
       const messageId = edit.editedMessageId;
+      const part = `${messageId}:${edit.partIndex}`;
+      const editedAt = Date.parse(edit.editedAt);
+      if (editedAt < (appliedAt.get(part) ?? 0)) {
+        log.info({ messageId }, "Skipped a Linq edit older than the last one");
+        return;
+      }
       try {
         const inbound = withEdit(
           fromPolledMessage(await client.getMessage(messageId)),
@@ -289,7 +298,9 @@ export function createLinqEditIngress(
           log.warn({ messageId }, "Linq edit did not match its message");
           return;
         }
-        await ingress(inbound);
+        if ((await ingress(inbound)) === "handled") {
+          appliedAt.set(part, editedAt);
+        }
       } catch (err) {
         log.warn({ err, messageId }, "Could not read an edited Linq message");
       }

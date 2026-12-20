@@ -293,6 +293,7 @@ test("looks up an edited message the relay reports", async () => {
       direction: "inbound",
       chat: { id: CHAT },
       part: { index: 0, text: "new words" },
+      edited_at: "2026-11-12T06:00:00.000Z",
     },
   });
   await settle();

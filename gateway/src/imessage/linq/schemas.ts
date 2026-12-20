@@ -174,6 +174,7 @@ export const LinqEditedDataSchema = z
     direction: z.string().optional(),
     chat: LinqChatSchema,
     part: z.object({ index: z.number().int().nonnegative(), text: z.string() }),
+    edited_at: z.string(),
   })
   .passthrough();
 

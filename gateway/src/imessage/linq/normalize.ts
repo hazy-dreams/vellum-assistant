@@ -50,6 +50,9 @@ export interface LinqEdit {
   readonly chatId: string;
   readonly partIndex: number;
   readonly text: string;
+  readonly editedAt: string;
+  /** The webhook as received, kept for audit on the event. */
+  readonly raw: Record<string, unknown>;
 }
 
 /** One inbound message, edit or reaction, independent of how it reached us. */
@@ -194,7 +197,7 @@ function editOf(
   if (!parsed.success) {
     return undefined;
   }
-  const { id, direction, chat, part } = parsed.data;
+  const { id, direction, chat, part, edited_at } = parsed.data;
   if (direction === "outbound") {
     return "ignored";
   }
@@ -204,6 +207,8 @@ function editOf(
     chatId: chat.id,
     partIndex: part.index,
     text: part.text,
+    editedAt: edited_at,
+    raw: envelope,
   };
 }
 
@@ -226,6 +231,7 @@ export function withEdit(
     ...message,
     messageId: edit.eventId,
     editedMessageId: edit.editedMessageId,
+    raw: edit.raw,
     parts: message.parts.map((part, index) =>
       index === edit.partIndex ? { type: "text", value: edit.text } : part,
     ),

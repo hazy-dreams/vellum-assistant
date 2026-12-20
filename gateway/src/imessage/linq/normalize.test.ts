@@ -597,6 +597,7 @@ describe("edits", () => {
     });
     expect(event.source.messageId).toBe(MESSAGE_ID);
     expect(event.source.chatType).toBe("imessage");
+    expect(event.raw).toEqual(editedEnvelope() as Record<string, unknown>);
   });
 
   it("applies an edit only to the text part and message it names", () => {

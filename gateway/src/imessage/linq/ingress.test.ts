@@ -492,6 +492,8 @@ describe("Linq edits", () => {
     chatId: "chat-1",
     partIndex: 0,
     text: "dinner at 8?",
+    editedAt: "2026-11-12T06:00:00.000Z",
+    raw: {},
     ...overrides,
   });
   const fromGuardian = (overrides?: Record<string, unknown>) =>
@@ -537,6 +539,34 @@ describe("Linq edits", () => {
     stored.clear();
     await ingressEdit(edit());
     expect(h.calls).toEqual([]);
+  });
+
+  it("skips an older edit of the same bubble that arrives late", async () => {
+    stored.set(
+      "earlier-1",
+      fromGuardian({
+        parts: [
+          { type: "text", value: "one" },
+          { type: "text", value: "two" },
+        ],
+      }),
+    );
+    const h = harness();
+    const ingressEdit = createLinqEditIngress(
+      { client, chatId: "chat-1", log },
+      h.ingress,
+    );
+    const late = "2026-11-12T05:59:00.000Z";
+    await ingressEdit(edit({ text: "newest" }));
+    await ingressEdit(edit({ eventId: "edit-2", editedAt: late }));
+    await ingressEdit(
+      edit({ eventId: "edit-3", editedAt: late, partIndex: 1, text: "other" }),
+    );
+
+    expect(h.calls.map(({ event }) => event.message.content)).toEqual([
+      "newest\n\ntwo",
+      "one\n\nother",
+    ]);
   });
 
   it("keeps quick edits in order when the first lookup is slow", async () => {
