@@ -19,11 +19,13 @@ import { readIngressState } from "./nginx-ingress.js";
 const AFTER_SWITCH_TIMEOUT_MS = 120_000;
 const RETRY_INTERVAL_MS = 2_000;
 const REQUEST_TIMEOUT_MS = 5_000;
+/** Leaves room for the assistant's own calls to each channel's provider. */
+const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
 
 export interface UpgradeBaseline {
   /** Origins that served the web app before the switch. */
   webOrigins: string[];
-  /** Channels that were ready before the switch. */
+  /** Channels confirmed ready before the switch, provider checks included. */
   readyChannels: string[];
 }
 
@@ -43,11 +45,17 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-async function readyChannels(assistantId: string): Promise<string[] | null> {
+async function readyChannels(
+  assistantId: string,
+  { includeRemote }: { includeRemote: boolean },
+): Promise<string[] | null> {
   try {
     const response = await new AssistantClient({ assistantId }).get(
       "/channels/readiness",
-      { query: { includeRemote: "false" }, timeout: REQUEST_TIMEOUT_MS },
+      {
+        query: { includeRemote: String(includeRemote) },
+        timeout: includeRemote ? PROVIDER_CHECK_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+      },
     );
     if (!response.ok) {
       return null;
@@ -93,13 +101,15 @@ export async function captureUpgradeBaseline(
   );
   return {
     webOrigins: candidates.filter((_, i) => serving[i]),
-    readyChannels: (await readyChannels(entry.assistantId)) ?? [],
+    readyChannels:
+      (await readyChannels(entry.assistantId, { includeRemote: true })) ?? [],
   };
 }
 
 /**
  * Wait for everything in `baseline` to work again on the new release, and
  * name what still does not when time runs out. Empty means nothing regressed.
+ * Provider checks are left out, so an outage elsewhere never undoes an upgrade.
  */
 export async function findUpgradeRegressions(
   entry: AssistantEntry,
@@ -120,7 +130,10 @@ export async function findUpgradeRegressions(
       }
     }
     if (baseline.readyChannels.length) {
-      const ready = new Set((await readyChannels(entry.assistantId)) ?? []);
+      const ready = new Set(
+        (await readyChannels(entry.assistantId, { includeRemote: false })) ??
+          [],
+      );
       for (const channel of baseline.readyChannels) {
         if (!ready.has(channel)) {
           regressions.push(`the ${channel} channel`);

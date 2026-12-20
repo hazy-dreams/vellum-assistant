@@ -23,6 +23,8 @@ let serving: Set<string>;
 let fetched: string[];
 /** Ready channels per readiness call, in order; the last one repeats. */
 let readinessAnswers: Array<string[] | "error">;
+/** Channels whose own configuration passes but whose provider check fails. */
+let failingRemotely: Set<string>;
 
 mock.module("../lib/loopback-fetch.js", () => ({
   ...realLoopbackFetch,
@@ -35,8 +37,9 @@ mock.module("../lib/loopback-fetch.js", () => ({
 mock.module("../lib/assistant-client.js", () => ({
   ...realAssistantClient,
   AssistantClient: class {
-    async get(path: string) {
+    async get(path: string, opts?: { query?: Record<string, string> }) {
       expect(path).toBe("/channels/readiness");
+      const remote = opts?.query?.includeRemote === "true";
       const answer =
         readinessAnswers.length > 1
           ? readinessAnswers.shift()!
@@ -46,7 +49,10 @@ mock.module("../lib/assistant-client.js", () => ({
       }
       return Response.json({
         snapshots: [
-          ...answer.map((channel) => ({ channel, ready: true })),
+          ...answer.map((channel) => ({
+            channel,
+            ready: !(remote && failingRemotely.has(channel)),
+          })),
           { channel: "telegram", ready: false },
         ],
       });
@@ -114,6 +120,7 @@ beforeEach(() => {
   serving = new Set();
   fetched = [];
   readinessAnswers = [[]];
+  failingRemotely = new Set();
 });
 
 afterEach(() => {
@@ -158,6 +165,26 @@ describe("upgrade checks", () => {
     const baseline = await captureUpgradeBaseline(entry());
 
     expect(baseline).toEqual({ webOrigins: [], readyChannels: [] });
+  });
+
+  test("a channel that only looks ready without its provider check is never checked", async () => {
+    readinessAnswers = [["imessage", "slack"]];
+    failingRemotely = new Set(["slack"]);
+
+    const baseline = await captureUpgradeBaseline(entry());
+
+    expect(baseline.readyChannels).toEqual(["imessage"]);
+  });
+
+  test("a provider failing after the switch is not a regression", async () => {
+    readinessAnswers = [["slack"]];
+    const baseline = await captureUpgradeBaseline(entry());
+    failingRemotely = new Set(["slack"]);
+
+    expect(baseline.readyChannels).toEqual(["slack"]);
+    expect(
+      await findUpgradeRegressions(entry(), baseline, webDistDir, 0),
+    ).toEqual([]);
   });
 
   test("a webhooks-only proxy is not a web app to check", async () => {
