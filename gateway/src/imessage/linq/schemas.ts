@@ -167,6 +167,17 @@ export const LinqReceivedDataSchema = z
   .passthrough();
 export type LinqReceivedData = z.infer<typeof LinqReceivedDataSchema>;
 
+/** `data` of a `message.edited` webhook: one text part and its new words. */
+export const LinqEditedDataSchema = z
+  .object({
+    id: z.string().min(1),
+    direction: z.string().optional(),
+    chat: LinqChatSchema,
+    part: z.object({ index: z.number().int().nonnegative(), text: z.string() }),
+    edited_at: z.string(),
+  })
+  .passthrough();
+
 /** `data` of a `reaction.added` or `reaction.removed` webhook. */
 export const LinqReactionDataSchema = z
   .object({

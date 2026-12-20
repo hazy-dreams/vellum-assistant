@@ -73,7 +73,7 @@ async function seedSlackMessage(opts: {
   conversationExternalId: string;
   channelTs: string;
   initialContent: string;
-  sourceChannel?: "slack" | "telegram";
+  sourceChannel?: "slack" | "telegram" | "imessage";
 }): Promise<SeededFixture> {
   const { conversationExternalId, channelTs, initialContent } = opts;
   const sourceChannel = opts.sourceChannel ?? "slack";
@@ -209,6 +209,73 @@ describe("Slack edit propagation", () => {
     expect(neutral!.messageId).toBe(seeded.channelTs);
     expect(typeof neutral!.editedAt).toBe("number");
     expect(neutral!.editedAt!).toBeGreaterThanOrEqual(t0);
+  });
+
+  for (const sourceChannel of ["imessage", "slack"] as const) {
+    test(`a ${sourceChannel} edit keeps the photo sent with the message`, async () => {
+      const image = {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: "aGk=" },
+      };
+      const seeded = await seedSlackMessage({
+        conversationExternalId: "chat-1",
+        channelTs: "1234.5678",
+        initialContent: JSON.stringify([
+          { type: "text", text: "my dog" },
+          image,
+        ]),
+        sourceChannel,
+      });
+      const send = (content: string, slackEditedTs: string) =>
+        handleEditIntercept({
+          sourceChannel,
+          conversationExternalId: "chat-1",
+          externalMessageId: nextEditEventId(),
+          sourceMessageId: seeded.channelTs,
+          assistantId: "self",
+          content,
+          ...(sourceChannel === "slack" ? { slackEditedTs } : {}),
+        });
+
+      await send("my cat", "1235.0000");
+      const edited = [{ type: "text", text: "my cat" }, image];
+      expect(JSON.parse(readMessageRow(seeded.messageId).content)).toEqual(
+        edited,
+      );
+      // The same words again change nothing, the photo included.
+      await send("my cat", "1236.0000");
+      expect(JSON.parse(readMessageRow(seeded.messageId).content)).toEqual(
+        edited,
+      );
+    });
+  }
+
+  test("an edit finds its message while that message's turn still runs", async () => {
+    const { conversationId } = recordInbound("imessage", "chat-1", "msg-1", {
+      sourceMessageId: "msg-1",
+    });
+    const { id } = await addMessage(conversationId, "user", "original text", {
+      metadata: {
+        providerMeta: JSON.stringify({
+          source: "imessage",
+          conversationExternalId: "chat-1",
+          messageId: "msg-1",
+          eventKind: "message",
+        }),
+      },
+      skipIndexing: true,
+    });
+
+    await handleEditIntercept({
+      sourceChannel: "imessage",
+      conversationExternalId: "chat-1",
+      externalMessageId: nextEditEventId(),
+      sourceMessageId: "msg-1",
+      assistantId: "self",
+      content: "new text",
+    });
+
+    expect(readMessageRow(id).content).toBe("new text");
   });
 
   // Times out on the default budget: an unresolvable target pays the full

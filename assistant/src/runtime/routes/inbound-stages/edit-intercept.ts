@@ -26,10 +26,13 @@ import type { MessageRow } from "../../../persistence/conversation-crud.js";
 import {
   getMessageById,
   updateMessageContentAndMetadata,
+  updateMessageMetadata,
 } from "../../../persistence/conversation-crud.js";
 import {
   findInboundEvent,
+  findMessageByProviderMessageId,
   findMessageBySourceId,
+  hasInboundEventForSource,
   recordInbound,
 } from "../../../persistence/delivery-crud.js";
 import { markProcessed } from "../../../persistence/delivery-status.js";
@@ -108,11 +111,17 @@ export async function handleEditIntercept(
 
   let original: { messageId: string; conversationId: string } | null = null;
   for (let attempt = 0; attempt <= EDIT_LOOKUP_RETRIES; attempt++) {
-    original = findMessageBySourceId(
+    const target = [
       sourceChannel,
       conversationExternalId,
       sourceMessageId,
-    );
+    ] as const;
+    original = findMessageBySourceId(...target);
+    // The link lands only when the message's turn ends, which can outlast
+    // these retries. The stored row names its source message from the start.
+    if (!original && hasInboundEventForSource(...target)) {
+      original = findMessageByProviderMessageId(...target);
+    }
     if (original) {
       break;
     }
@@ -215,6 +224,7 @@ export async function handleEditIntercept(
       eventId: editResult.eventId,
     };
   }
+  const newStoredContent = replaceText(existingRow, newContent);
   if (sourceChannel === "slack") {
     // Slack edits stamp `slackMeta.editedAt` so the chronological
     // transcript renderer can surface the edited marker. The merge
@@ -226,7 +236,7 @@ export async function handleEditIntercept(
       conversationExternalId,
       sourceMessageId,
       sourceThreadId,
-      newContent,
+      newStoredContent,
       slackEditedTs,
     });
     if (!applied) {
@@ -261,7 +271,7 @@ export async function handleEditIntercept(
       },
       { editedAt: Date.now() },
     );
-    updateMessageContentAndMetadata(original.messageId, newContent, {
+    updateMessageContentAndMetadata(original.messageId, newStoredContent, {
       providerMeta,
     });
   }
@@ -291,6 +301,17 @@ export async function handleEditIntercept(
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The row's content with its text replaced. An edit changes a message's words,
+ * so the photos and files sent with them stay.
+ */
+function replaceText(row: MessageRow | null, text: string): string {
+  const media = row?.content.filter((block) => block.type !== "text") ?? [];
+  return media.length > 0
+    ? JSON.stringify([{ type: "text", text }, ...media])
+    : text;
+}
 
 /**
  * Advance `slackMeta.editedAt` for a no-op edit (identical text) whose
@@ -348,11 +369,7 @@ function advanceSlackEditedAtWatermark(params: {
     editedAt: incomingEditedAt,
   });
 
-  updateMessageContentAndMetadata(
-    messageId,
-    row != null ? stringifyMessageContent(row.content) : "",
-    { slackMeta: mergedSlackMeta },
-  );
+  updateMessageMetadata(messageId, { slackMeta: mergedSlackMeta });
 }
 
 /**
@@ -377,7 +394,7 @@ function applySlackEditMetadata(params: {
   conversationExternalId: string;
   sourceMessageId: string;
   sourceThreadId?: string;
-  newContent: string;
+  newStoredContent: string;
   slackEditedTs?: string;
 }): boolean {
   const {
@@ -386,7 +403,7 @@ function applySlackEditMetadata(params: {
     conversationExternalId,
     sourceMessageId,
     sourceThreadId,
-    newContent,
+    newStoredContent,
     slackEditedTs,
   } = params;
 
@@ -429,7 +446,7 @@ function applySlackEditMetadata(params: {
     editedAt,
   });
 
-  updateMessageContentAndMetadata(messageId, newContent, {
+  updateMessageContentAndMetadata(messageId, newStoredContent, {
     slackMeta: mergedSlackMeta,
   });
   return true;

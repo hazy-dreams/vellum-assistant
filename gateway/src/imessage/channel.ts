@@ -27,7 +27,7 @@ import { createConversationTaskQueue } from "../channels/conversation-queue.js";
 import type { ChannelConnectionHealth } from "../channels/types.js";
 import { computeRetryDelayMs } from "../util/retryable-fetch.js";
 import { LinqApiError, LinqClient } from "./linq/client.js";
-import { createLinqIngress } from "./linq/ingress.js";
+import { createLinqEditIngress, createLinqIngress } from "./linq/ingress.js";
 import { fromWebhookEnvelope } from "./linq/normalize.js";
 import { LinqPoller } from "./linq/poller.js";
 import { LinqRelayListener } from "./linq/relay.js";
@@ -148,6 +148,16 @@ export class IMessageChannel {
       admissionFloorMs: state.admissionFloorMs,
     });
 
+    const ingressEdit = createLinqEditIngress(
+      {
+        client: this.client,
+        chatId,
+        log,
+        isStopped: () => this.isStopped(),
+      },
+      ingress,
+    );
+
     this.poller = new LinqPoller({
       client: this.client,
       store: state,
@@ -173,6 +183,10 @@ export class IMessageChannel {
         if (inbound === "ignored") return;
         if (!inbound) {
           log.warn("Verified Linq event did not match the message schema");
+          return;
+        }
+        if ("partIndex" in inbound) {
+          void ingressEdit(inbound);
           return;
         }
         void ingress(inbound).then((outcome) => {

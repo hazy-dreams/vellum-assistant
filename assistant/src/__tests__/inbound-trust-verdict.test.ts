@@ -21,9 +21,12 @@ mock.module("../runtime/gateway-client.js", () => ({
 import type { TrustVerdict } from "@vellumai/gateway-client";
 
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { getMessageById } from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { findMessageBySourceId } from "../persistence/delivery-crud.js";
 import { getBindingByChannelChat } from "../persistence/external-conversation-store.js";
+import { stringifyMessageContent } from "../persistence/message-content.js";
 import { messages } from "../persistence/schema/index.js";
 import {
   handleChannelInbound,
@@ -201,6 +204,59 @@ describe("inbound trust verdict → TrustContext", () => {
     }
     expect(new Set(ids).size).toBe(1);
     expect(captured.ctx?.trustClass).toBe("guardian");
+  });
+
+  test("an edited iMessage reply keeps the message it answers", async () => {
+    const chatId = "chat-edit";
+    const sender = "+12025550142";
+    const verdict = memberVerdict("guardian", {
+      type: "imessage",
+      canonicalSenderId: sender,
+      address: sender,
+      externalChatId: chatId,
+      guardianExternalUserId: sender,
+      guardianDeliveryChatId: chatId,
+      guardianPrincipalId: "principal-1",
+    });
+    setAdapterProcessMessage(captureTrustContextProcessor({}));
+    const send = (
+      externalMessageId: string,
+      overrides: Record<string, unknown>,
+    ) =>
+      handleChannelInbound(
+        makeInboundRequest(
+          {
+            chatType: "imessage",
+            conversationType: "dm",
+            messageId: "message-one",
+            replyTo: { text: "dinner at 7?", fromAssistant: true },
+            trustVerdict: verdict,
+            admissionPolicy: "guardian_only",
+          },
+          {
+            sourceChannel: "imessage",
+            interface: "imessage",
+            conversationExternalId: chatId,
+            externalMessageId,
+            actorExternalId: sender,
+            replyCallbackUrl: `http://gateway.test/deliver/imessage?chatId=${chatId}`,
+            ...overrides,
+          },
+        ),
+      );
+    const stored = () =>
+      findMessageBySourceId("imessage", chatId, "message-one");
+
+    await send("message-one", { content: "yes" });
+    for (let i = 0; i < 400 && !stored(); i++) {
+      await Bun.sleep(5);
+    }
+    await send("edit-one", { content: "yes, at 8", eventKind: "edit" });
+
+    const row = getMessageById(stored()!.messageId)!;
+    expect(stringifyMessageContent(row.content)).toBe(
+      "[Replying to your message]\n> dinner at 7?\n\nyes, at 8",
+    );
   });
 
   test("trusted_contact admitted under a trusted_contacts floor", async () => {

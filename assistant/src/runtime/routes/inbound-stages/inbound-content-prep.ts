@@ -141,6 +141,14 @@ function renderReplyTarget(
   return `[Replying to ${whose}]\n${text.replace(/^/gm, "> ")}`;
 }
 
+/** The sender's words, under the message they replied to when there is one. */
+export function withReplyTarget(
+  text: string,
+  replyTo: SourceMetadata["replyTo"],
+): string {
+  return replyTo ? `${renderReplyTarget(replyTo)}\n\n${text}`.trim() : text;
+}
+
 export interface PreparedChannelInboundContent {
   /**
    * Model-facing content. For non-guardian senders this is `trimmedContent`
@@ -188,9 +196,7 @@ export function prepareChannelInboundContent(params: {
 
   const isGuardian = trustClass === "guardian";
   // Inside the fence, since the quoted words may be the sender's own.
-  const said = replyTo
-    ? `${renderReplyTarget(replyTo)}\n\n${trimmedContent}`.trim()
-    : trimmedContent;
+  const said = withReplyTarget(trimmedContent, replyTo);
   const messageContent = isGuardian
     ? said
     : wrapUntrustedContent(said, {
