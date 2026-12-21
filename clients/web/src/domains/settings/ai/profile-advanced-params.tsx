@@ -71,6 +71,8 @@ interface ProfileAdvancedParamsProps {
    * unset. Undefined when the config omits it.
    */
   defaultContextWindowMaxInputTokens?: number;
+  /** Smallest context window the provider honors. */
+  minContextWindowTokens?: number;
 
   // Value + setter pairs for each advanced param
   maxTokens: number | null;
@@ -109,6 +111,8 @@ interface TokenBudgetFieldProps {
   onChange: (next: number | null) => void;
   /** Value the daemon applies when no override is set. */
   defaultValue: number;
+  /** Lower bound the provider honors. */
+  min?: number;
   /** Upper bound the model supports — the slider max and clamp ceiling. */
   max: number;
 }
@@ -125,6 +129,7 @@ function TokenBudgetField({
   value,
   onChange,
   defaultValue,
+  min = TOKEN_SLIDER_MIN_TOKENS,
   max,
 }: TokenBudgetFieldProps) {
   const { t } = useTranslation("settings");
@@ -155,11 +160,7 @@ function TokenBudgetField({
     // Commit live only while in range so the slider tracks typing without
     // snapping partial or out-of-range entries; the blur handler clamps the
     // rest.
-    if (
-      Number.isFinite(parsed) &&
-      parsed >= TOKEN_SLIDER_MIN_TOKENS &&
-      parsed <= max
-    ) {
+    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
       onChange(parsed);
     }
   }
@@ -175,7 +176,7 @@ function TokenBudgetField({
       setDraft(value === null ? "" : String(value));
       return;
     }
-    const clamped = clampTokenBudget(parsed, max);
+    const clamped = clampTokenBudget(parsed, max, min);
     setDraft(String(clamped));
     onChange(clamped);
   }
@@ -199,7 +200,7 @@ function TokenBudgetField({
           <Slider
             value={effectiveValue}
             onValueChange={(v) => onChange(typeof v === "number" ? v : v[0])}
-            min={TOKEN_SLIDER_MIN_TOKENS}
+            min={min}
             max={max}
             step={TOKEN_SLIDER_STEP_TOKENS}
             aria-label={label}
@@ -217,7 +218,7 @@ function TokenBudgetField({
               commitText(e.currentTarget.value);
             }
           }}
-          min={TOKEN_SLIDER_MIN_TOKENS}
+          min={min}
           max={max}
           step={TOKEN_SLIDER_STEP_TOKENS}
           aria-label={t("profileAdvancedParams.tokensAriaLabel", { label })}
@@ -249,6 +250,7 @@ export function ProfileAdvancedParams({
   selectedModel,
   defaultMaxOutputTokens,
   defaultContextWindowMaxInputTokens,
+  minContextWindowTokens,
   maxTokens,
   onMaxTokensChange,
   contextWindowMaxInputTokens,
@@ -319,6 +321,7 @@ export function ProfileAdvancedParams({
           value={contextWindowMaxInputTokens}
           onChange={onContextWindowChange}
           defaultValue={resolvedContextWindowDefault}
+          min={minContextWindowTokens}
           max={contextWindowCeiling}
         />
       )}

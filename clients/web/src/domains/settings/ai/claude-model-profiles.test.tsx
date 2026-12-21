@@ -158,7 +158,6 @@ test("model-first selects a runtime-only model and uses the same discovered effo
   expect(screen.getByRole("radio", { name: "high" })).toBeTruthy();
   expect(screen.queryByRole("radio", { name: "max" })).toBeNull();
   expect(screen.queryByRole("radio", { name: "none" })).toBeNull();
-  expect(screen.queryByRole("slider")).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "high" }));
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
   await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
@@ -229,6 +228,97 @@ test("an unavailable saved model and untouched effort survive editing after logi
     model: "retired-model",
     effort: "high",
   });
+});
+
+const SAVED_CLAUDE: ProfileWithName = {
+  name: "saved",
+  label: "Claude Opus 5.5",
+  provider: "claude-agent-sdk",
+  model: "claude-future",
+  effort: "high",
+  maxTokens: 48_000,
+  contextWindow: { maxInputTokens: 300_000, compactThreshold: 0.7 },
+  thinking: { enabled: true, streamThinking: true },
+  openrouter: { only: ["anthropic"] },
+  status: "active",
+};
+
+test("renaming a Claude profile keeps the settings its form does not show", async () => {
+  render(<Editor initialValues={SAVED_CLAUDE} />, { wrapper: Wrapper });
+  fireEvent.change(screen.getByDisplayValue("Claude Opus 5.5"), {
+    target: { value: "Claude Opus" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(saved.mock.calls[0]?.[1]).toMatchObject({
+    label: "Claude Opus",
+    maxTokens: 48_000,
+    contextWindow: { maxInputTokens: 300_000, compactThreshold: 0.7 },
+    thinking: { enabled: true, streamThinking: true },
+    openrouter: { only: ["anthropic"] },
+  });
+});
+
+test("a Claude profile's context window can be changed up to its model's limit", async () => {
+  render(<Editor initialValues={{ ...SAVED_CLAUDE, model: "opus" }} />, {
+    wrapper: Wrapper,
+  });
+  const input = screen.getByLabelText<HTMLInputElement>(
+    "Context Window (tokens)",
+  );
+  expect(input.value).toBe("300000");
+  expect(input.max).toBe("1000000");
+  fireEvent.change(input, { target: { value: "400000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(saved.mock.calls[0]?.[1]).toMatchObject({
+    contextWindow: { maxInputTokens: 400_000, compactThreshold: 0.7 },
+  });
+});
+
+test("a Claude context window below Claude's minimum is raised to it", () => {
+  render(<Editor initialValues={{ ...SAVED_CLAUDE, model: "opus" }} />, {
+    wrapper: Wrapper,
+  });
+  const input = screen.getByLabelText<HTMLInputElement>(
+    "Context Window (tokens)",
+  );
+  fireEvent.change(input, { target: { value: "50000" } });
+  fireEvent.blur(input);
+  expect(input.value).toBe("100000");
+});
+
+test("switching a Claude profile to another model drops the old model's settings", async () => {
+  post.mockResolvedValue(
+    response([
+      model,
+      { ...model, id: "claude-other", displayName: "Other Claude" },
+    ]),
+  );
+  render(<Editor initialValues={SAVED_CLAUDE} />, { wrapper: Wrapper });
+  await waitFor(() => expect(modelField().value).toBe("Future Claude"));
+  fireEvent.focus(modelField());
+  fireEvent.click(screen.getByRole("option", { name: "Other Claude" }));
+  await waitFor(() => expect(modelField().value).toBe("Other Claude"));
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  const entry = saved.mock.calls[0]?.[1];
+  expect(entry).toMatchObject({ model: "claude-other" });
+  expect(entry).not.toHaveProperty("contextWindow");
+  expect(entry).not.toHaveProperty("maxTokens");
+});
+
+test("choosing the default effort still clears a saved effort", async () => {
+  render(<Editor initialValues={SAVED_CLAUDE} />, { wrapper: Wrapper });
+  await waitFor(() =>
+    expect(screen.getByRole("radio", { name: "high" })).toBeTruthy(),
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "default" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  const entry = saved.mock.calls[0]?.[1];
+  expect(entry).not.toHaveProperty("effort");
+  expect(entry).toMatchObject({ contextWindow: { maxInputTokens: 300_000 } });
 });
 
 test("model-first API-only users do not start Claude discovery", () => {
