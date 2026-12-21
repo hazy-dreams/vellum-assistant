@@ -143,9 +143,8 @@ restarting the session.
 `claude-agent-sdk` is listed in `SELF_COMPACTING_PROVIDER_KINDS`
 (`config/llm-context-resolution.ts`), which sets `compactsItself` on the
 effective context window. For those routes Vellum does not compact: the
-turn-start budget gate and the context overflow recovery pipeline are off,
-`Conversation.maybeCompact` returns nothing (covering the wake pre-run check),
-and idle compaction skips the conversation.
+turn-start budget gate and the context overflow recovery pipeline are off, and
+`Conversation.maybeCompact` returns nothing (covering the wake pre-run check).
 
 Manual compaction goes to Claude too (`agent/claude-sdk/compact.ts`). `/compact`
 resumes the conversation's Claude session with Claude Code's own `/compact`
@@ -160,6 +159,19 @@ compaction summarized it away), since it is then unknown which messages
 Claude's summary would cover. `/clean` does nothing in
 a Claude chat: Claude never sees Vellum's copy of past turns, so there is
 nothing of Claude's to clean.
+
+Idle compaction (`daemon/idle-compaction.ts`) runs the same `/compact` on a
+large iMessage conversation that has gone quiet, with instructions to keep
+anything pending and quote the person's own messages.
+
+Claude keeps a conversation cached for about an hour after a request, but only
+rereads it for a request that starts the same way: same model, effort, thinking,
+system prompt and tools. The runtime remembers what each session's last turn
+sent (`agent/claude-sdk/session-prefix.ts`), and `/compact` repeats it while the
+cache lasts. The tools are listed only to match; none of them run. Once the hour
+is up, after a restart or on another model there is no cache to match, so
+`/compact` sends no prompt or tools. Idle compaction waits 50 minutes and checks
+every 5, which lands inside that hour.
 
 When Claude compacts during a foreground turn, the runtime captures the summary
 from the `PostCompact` hook and the `compact_boundary` event, then saves it into

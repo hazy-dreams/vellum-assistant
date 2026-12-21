@@ -19,9 +19,9 @@ mock.module("../persistence/conversation-queries.js", () => ({
 class FakeConversation {
   tokens = 0;
   busy = false;
-  selfCompacting = false;
   claimLost = false;
   compactCalls = 0;
+  instructions: string | undefined;
   released: number[] = [];
   drained = 0;
   contextWindowManager = { estimateInputTokens: () => this.tokens };
@@ -30,9 +30,6 @@ class FakeConversation {
   }
   hasInFlightWork() {
     return this.busy;
-  }
-  compactsItself() {
-    return this.selfCompacting;
   }
   async acquireProcessingFenced() {
     return this.claimLost ? null : 7;
@@ -44,8 +41,9 @@ class FakeConversation {
   async kickDrainQueue() {
     this.drained++;
   }
-  async forceCompact() {
+  async forceCompact(_onEvent?: unknown, instructions?: string) {
     this.compactCalls++;
+    this.instructions = instructions;
     return {
       compacted: true,
       previousEstimatedInputTokens: this.tokens,
@@ -59,8 +57,10 @@ mock.module("../daemon/conversation-store.js", () => ({
   getConversationIfExists: async (id: string) => conversations.get(id) ?? null,
 }));
 
-const { runIdleCompaction, QUIET_MS, MIN_TOKENS } =
+const { runIdleCompaction, CHECK_INTERVAL_MS, QUIET_MS, MIN_TOKENS } =
   await import("../daemon/idle-compaction.js");
+const { CLAUDE_CACHE_MS } =
+  await import("../agent/claude-sdk/session-prefix.js");
 
 const NOW = 1_800_000_000_000;
 
@@ -95,7 +95,7 @@ describe("runIdleCompaction", () => {
     expect(listFilters).toEqual([{ originChannel: "imessage" }]);
   });
 
-  test("compacts a conversation quiet for 4h and over 200k, then releases and drains", async () => {
+  test("compacts a conversation quiet long enough and over 200k, then releases and drains", async () => {
     const c = add("quiet-big", QUIET_MS, MIN_TOKENS + 1);
     expect(await runIdleCompaction(NOW)).toEqual(["quiet-big"]);
     expect(c.compactCalls).toBe(1);
@@ -103,7 +103,7 @@ describe("runIdleCompaction", () => {
     expect(c.drained).toBe(1);
   });
 
-  test("leaves a conversation that was active within 4h", async () => {
+  test("leaves a conversation that was active recently", async () => {
     const c = add("recent", QUIET_MS - 1, MIN_TOKENS + 1);
     expect(await runIdleCompaction(NOW)).toEqual([]);
     expect(c.compactCalls).toBe(0);
@@ -123,12 +123,46 @@ describe("runIdleCompaction", () => {
     expect(c.compactCalls).toBe(0);
   });
 
-  test("leaves a conversation whose model compacts its own session", async () => {
+  test("runs while Claude can still reread the conversation from its cache", () => {
+    expect(QUIET_MS + CHECK_INTERVAL_MS).toBeLessThan(CLAUDE_CACHE_MS);
+  });
+
+  test("asks for what the next text will need", async () => {
     const c = add("claude", QUIET_MS, MIN_TOKENS + 1);
-    c.selfCompacting = true;
+    await runIdleCompaction(NOW);
+    expect(c.instructions).toContain("word for word");
+  });
+
+  test("looks at a conversation once per quiet stretch", async () => {
+    const small = add("small-once", QUIET_MS, MIN_TOKENS);
+    const failing = add("fails-once", QUIET_MS, MIN_TOKENS + 1);
+    let attempts = 0;
+    failing.forceCompact = async () => {
+      attempts++;
+      throw new Error("summary failed");
+    };
+    await expect(runIdleCompaction(NOW)).rejects.toThrow("summary failed");
+
+    small.tokens = MIN_TOKENS + 1;
     expect(await runIdleCompaction(NOW)).toEqual([]);
-    expect(c.compactCalls).toBe(0);
-    expect(c.released).toEqual([]);
+    expect(small.compactCalls).toBe(0);
+    expect(attempts).toBe(1);
+
+    // A new message starts a new quiet stretch.
+    rows[0]!.lastMessageAt = NOW + 1;
+    expect(await runIdleCompaction(NOW + 1 + QUIET_MS)).toEqual(["small-once"]);
+    expect(attempts).toBe(1);
+  });
+
+  test("comes back to a conversation that was busy", async () => {
+    const c = add("busy-then-free", QUIET_MS, MIN_TOKENS + 1);
+    c.busy = true;
+    await runIdleCompaction(NOW);
+    c.busy = false;
+    c.claimLost = true;
+    await runIdleCompaction(NOW);
+    c.claimLost = false;
+    expect(await runIdleCompaction(NOW)).toEqual(["busy-then-free"]);
   });
 
   test("skips a busy conversation and one whose claim is lost", async () => {

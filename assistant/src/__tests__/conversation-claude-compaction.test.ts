@@ -17,16 +17,22 @@ function compacting(claude: ClaudeSessionCompaction | null) {
   const runCompaction = mock(
     async (_force: boolean, _sizing?: unknown, _opts?: unknown) => result,
   );
+  const compactClaudeSession = mock(async (_options?: unknown) => claude);
   const self = {
-    compactClaudeSession: mock(async () => claude),
+    compactClaudeSession,
     runCompaction,
     runUserCompaction: (run: () => Promise<unknown>) => run(),
   };
   return {
     result,
     runCompaction,
-    forceCompact: () =>
-      Conversation.prototype.forceCompact.call(self as unknown as Conversation),
+    compactClaudeSession,
+    forceCompact: (instructions?: string) =>
+      Conversation.prototype.forceCompact.call(
+        self as unknown as Conversation,
+        undefined,
+        instructions,
+      ),
   };
 }
 
@@ -38,6 +44,15 @@ describe("Conversation.forceCompact", () => {
     expect(claude.runCompaction).toHaveBeenCalledWith(true, undefined, {
       fixedTailStartIndex: 1,
       harnessSummary: "Claude's summary",
+    });
+  });
+
+  test("tells Claude what the caller wants kept", async () => {
+    const claude = compacting({ summary: "Claude's summary", keepFrom: 1 });
+
+    await claude.forceCompact("Keep the open questions.");
+    expect(claude.compactClaudeSession).toHaveBeenCalledWith({
+      instructions: "Keep the open questions.",
     });
   });
 

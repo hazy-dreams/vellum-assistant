@@ -2979,13 +2979,15 @@ export class Conversation {
    * drain carries the queued item's own `onEvent`, and `sendToClient` is reset
    * to a no-op once an interactive turn finishes (`process-message.ts`), so a
    * `/compact` draining behind that turn would otherwise push into nothing
-   * while its card still reaches the client.
+   * while its card still reaches the client. `instructions` tells Claude what
+   * its summary should keep.
    */
   async forceCompact(
     onEvent?: (msg: AssistantEvent) => void,
+    instructions?: string,
   ): Promise<ContextWindowResult> {
     return this.runUserCompaction(async () => {
-      const claude = await this.compactClaudeSession();
+      const claude = await this.compactClaudeSession({ instructions });
       return this.runCompaction(
         true,
         undefined,
