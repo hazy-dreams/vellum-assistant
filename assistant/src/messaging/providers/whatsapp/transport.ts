@@ -12,7 +12,7 @@ export const whatsappTransport: ChannelTransport = {
 
   promptNotes: {
     constraints: [
-      "- Do NOT use markdown tables; use bullet lists instead. No markdown headers; use **bold** or CAPS for emphasis.",
+      "- Do NOT use markdown tables; use bullet lists instead. No markdown headers; for emphasis use *bold* with single asterisks, not **double**, or CAPS.",
     ],
   },
 
