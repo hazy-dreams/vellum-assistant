@@ -1,9 +1,18 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { getConfig } from "../../config/loader.js";
 import type { Message } from "../../providers/types.js";
@@ -12,6 +21,11 @@ import {
   type CompactClaudeSessionOptions,
 } from "./compact.js";
 import { ClaudeSdkSessionStore } from "./session.js";
+import {
+  CLAUDE_CACHE_MS,
+  rememberSessionPrefix,
+  type SessionPrefix,
+} from "./session-prefix.js";
 
 function user(text: string): Message {
   return { role: "user", content: [{ type: "text", text }] };
@@ -92,6 +106,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setSystemTime();
   getConfig().llm.claudeAgentSdk = previousSettings;
   await rm(directory, { recursive: true, force: true });
 });
@@ -152,7 +167,98 @@ describe("compactClaudeSession", () => {
       verbatimPrompts: false,
       systemPrompt: { type: "custom", prompt: "", snapshot: false },
     });
-    expect(calls[0]!.options.mcpServers).toBeUndefined();
+  });
+
+  const livePrefix: SessionPrefix = {
+    model: "claude-model",
+    effort: "high",
+    systemPrompt: "Assistant instructions",
+    tools: [
+      {
+        name: "example_tool",
+        description: "Example",
+        input_schema: { type: "object", properties: {} },
+      },
+    ],
+  };
+
+  test("repeats the last turn's prompt and tools so Claude rereads its cache", async () => {
+    const history = [user("One"), assistant("Answer")];
+    rememberSessionPrefix(await savedSession(history), livePrefix);
+    const calls: Call[] = [];
+
+    await run(history, calls);
+
+    expect(calls[0]!.options).toMatchObject({
+      model: "claude-model",
+      effort: "high",
+      systemPrompt: {
+        type: "custom",
+        prompt: "Assistant instructions",
+        snapshot: false,
+      },
+      toolAliases: { example_tool: "mcp__vellum__example_tool" },
+    });
+  });
+
+  test("lists the tools but never runs one", async () => {
+    const history = [user("One"), assistant("Answer")];
+    rememberSessionPrefix(await savedSession(history), livePrefix);
+    const compact = fakeClaude({ summary: "Claude's summary" }, []);
+    let listed: string[] = [];
+    let outcome: unknown;
+
+    await run(history, [], {
+      query: ({ prompt, options }) => {
+        const inner = compact({ prompt, options });
+        async function* events(): AsyncGenerator<SDKMessage> {
+          const server = options.mcpServers?.vellum;
+          if (server?.type !== "sdk") {
+            throw new Error("Missing tool server");
+          }
+          const client = new Client({ name: "compact-test", version: "1.0.0" });
+          const [near, far] = InMemoryTransport.createLinkedPair();
+          await Promise.all([
+            server.instance.connect(far),
+            client.connect(near),
+          ]);
+          listed = (await client.listTools()).tools.map(({ name }) => name);
+          outcome = await client.callTool({
+            name: "example_tool",
+            arguments: {},
+            _meta: { "claudecode/toolUseId": "call-1" },
+          });
+          yield* inner;
+        }
+        return Object.assign(events(), { close: () => {} });
+      },
+    });
+
+    expect(listed).toEqual(["example_tool"]);
+    expect(outcome).toMatchObject({ isError: true });
+  });
+
+  test("sends no prompt or tools when there is no cache left to match", async () => {
+    const history = [user("One"), assistant("Answer")];
+    const sessionId = await savedSession(history);
+    const calls: Call[] = [];
+
+    // The cache belongs to the model that wrote it.
+    rememberSessionPrefix(sessionId, livePrefix);
+    await run(history, calls, { model: "other-model" });
+
+    setSystemTime(Date.now() + CLAUDE_CACHE_MS);
+    await run(history, calls);
+
+    expect(calls.map(({ options }) => options.model)).toEqual([
+      "other-model",
+      "claude-model",
+    ]);
+    for (const { options } of calls) {
+      expect(options.systemPrompt).toMatchObject({ prompt: "" });
+      expect(options.toolAliases).toEqual({});
+      expect(options.effort).toBeUndefined();
+    }
   });
 
   test("keeps everything Claude has not seen yet", async () => {

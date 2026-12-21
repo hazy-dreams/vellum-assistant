@@ -44,13 +44,17 @@ import {
   reportsOutcomeToUser,
 } from "../user-message-outcome.js";
 import { preflightClaudeSdkAuth } from "./auth.js";
-import { resolveClaudeSdkInferenceOptions } from "./inference-options.js";
 import {
   claudeSdkIsolationOptions,
   claudeSessionExists,
   resolveClaudeExecutable,
 } from "./launch.js";
 import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
+import {
+  rememberSessionPrefix,
+  type SessionPrefix,
+  sessionPrefixOptions,
+} from "./session-prefix.js";
 import { claudeSdkTimeoutEnvironment } from "./timeout.js";
 import {
   type ClaudeSdkToolCall,
@@ -524,6 +528,14 @@ export async function runClaudeSdkAgent(
   };
 
   let bridge = makeBridge(toolSet);
+  const sentPrefix = (): SessionPrefix => ({
+    model: options.model,
+    effort: options.effort,
+    thinking: options.thinking,
+    systemPrompt: options.systemPrompt,
+    tools: toolSet,
+  });
+  let sessionId: string | undefined;
 
   const finalizeMessage = async (stopReason: string | null): Promise<void> => {
     if (!startedMessage) {
@@ -711,6 +723,7 @@ export async function runClaudeSdkAgent(
       sessionExists: (sessionId) =>
         (options.sessionExists ?? claudeSessionExists)(sessionId, cwd),
     });
+    sessionId = session?.sessionId;
     // The last block Claude saw can fall inside a canonical message. The
     // turn boundary indexes that split, not the caller's unsplit outbound copy.
     // Reapply the shared sanitizer only when the store has reshaped history;
@@ -741,24 +754,7 @@ export async function runClaudeSdkAgent(
           ),
         },
         abortController: controller,
-        model: options.model,
-        ...resolveClaudeSdkInferenceOptions({
-          effort: options.effort,
-          thinking: options.thinking,
-        }),
-        systemPrompt: {
-          type: "custom",
-          prompt: options.systemPrompt,
-          snapshot: false,
-        },
-        tools: [],
-        toolAliases: Object.fromEntries(
-          toolSet.flatMap((tool) => {
-            const name = bridge.toSdkName(tool.name);
-            return name ? [[tool.name, name]] : [];
-          }),
-        ),
-        mcpServers: { vellum: bridge.server },
+        ...sessionPrefixOptions(sentPrefix(), bridge),
         ...claudeSdkIsolationOptions(
           run.resolveContextWindow?.().maxInputTokens,
         ),
@@ -1291,6 +1287,9 @@ export async function runClaudeSdkAgent(
     }
     pendingStarts.clear();
     query?.close();
+    if (query && sessionId) {
+      rememberSessionPrefix(sessionId, sentPrefix());
+    }
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       Promise.allSettled(bridges.map((item) => item.settle())),

@@ -16,7 +16,9 @@ import {
   resolveClaudeExecutable,
 } from "./launch.js";
 import { ClaudeSdkSessionStore } from "./session.js";
+import { cachedSessionPrefix, sessionPrefixOptions } from "./session-prefix.js";
 import { claudeSdkTimeoutEnvironment } from "./timeout.js";
+import { createClaudeSdkToolBridge } from "./tools.js";
 
 export interface ClaudeSessionCompaction {
   /** Claude's summary of its session. */
@@ -49,6 +51,8 @@ export interface CompactClaudeSessionOptions {
   preflight?: typeof preflightClaudeSdkAuth;
   sessionExists?: (sessionId: string, cwd: string) => Promise<boolean>;
 }
+
+const NO_TOOLS = "Compaction runs no tools.";
 
 const failed = (message: string): ProviderError =>
   new ProviderError(message, "claude-agent-sdk");
@@ -89,6 +93,17 @@ export async function compactClaudeSession(
   if (options.signal?.aborted) {
     abort();
   }
+  const prefix = cachedSessionPrefix(saved.sessionId, options.model) ?? {
+    model: options.model,
+    systemPrompt: "",
+    tools: [],
+  };
+  // The tools are listed only because the cache covers them.
+  const bridge = createClaudeSdkToolBridge({
+    tools: prefix.tools,
+    toolExecutor: async () => ({ content: NO_TOOLS, isError: true }),
+    signal: controller.signal,
+  });
   try {
     const auth = await (options.preflight ?? preflightClaudeSdkAuth)({
       executablePath,
@@ -123,18 +138,15 @@ export async function compactClaudeSession(
           ),
         },
         abortController: controller,
-        model: options.model,
         resume: saved.sessionId,
-        // Never record a prompt for the session: each turn sends Vellum's own.
-        systemPrompt: { type: "custom", prompt: "", snapshot: false },
-        tools: [],
+        ...sessionPrefixOptions(prefix, bridge),
         ...claudeSdkIsolationOptions(),
         // `/compact` is a Claude Code command, so it must not be sent verbatim.
         verbatimPrompts: false,
         permissionMode: "default",
         canUseTool: async () => ({
           behavior: "deny",
-          message: "Compaction runs no tools.",
+          message: NO_TOOLS,
         }),
         hooks: {
           PostCompact: [
@@ -183,6 +195,7 @@ export async function compactClaudeSession(
       ),
     };
   } finally {
+    await bridge.dispose();
     options.signal?.removeEventListener("abort", abort);
   }
 }

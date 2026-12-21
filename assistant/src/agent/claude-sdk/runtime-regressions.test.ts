@@ -47,6 +47,7 @@ import * as compactModule from "../../plugins/defaults/compaction/compact.js";
 import type { PluginHooks } from "../../plugins/types.js";
 import type { Message, ToolDefinition } from "../../providers/types.js";
 import type { AgentEvent, LoopToolExecutor } from "../loop.js";
+import { compactClaudeSession } from "./compact.js";
 import { type ClaudeSdkRunOptions, runClaudeSdkAgent } from "./runtime.js";
 
 const uuid = "00000000-0000-4000-8000-000000000001";
@@ -1278,6 +1279,69 @@ describe("Claude SDK root runtime regressions", () => {
       expect(output.history[0]).toEqual(f.options.run.messages[0]!);
       expect(output.newMessages).toHaveLength(3);
     });
+  });
+
+  test("compacting after a turn repeats that turn's prompt and tools", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "sdk-runtime-prefix-"));
+    cleanups.push(async () => {
+      assertNotLiveDb(directory);
+      await rm(directory, { recursive: true, force: true });
+    });
+    const f = transport(async function* () {
+      yield* textBlocks("reply", ["Answer"]);
+      yield result();
+    });
+    f.options.conversationDir = directory;
+    f.options.effort = "high";
+    const { history } = await runClaudeSdkAgent(f.options);
+
+    let sent: Options | undefined;
+    await compactClaudeSession({
+      conversationDir: directory,
+      messages: history,
+      model: f.options.model,
+      sessionExists: async () => true,
+      preflight: f.options.preflight,
+      query: ({ options }) => {
+        sent = options;
+        async function* events(): AsyncGenerator<SDKMessage> {
+          await options.hooks!.PostCompact![0]!.hooks[0]!(
+            {
+              hook_event_name: "PostCompact",
+              session_id: uuid,
+              transcript_path: "",
+              cwd: "",
+              trigger: "manual",
+              compact_summary: "Summary",
+            },
+            undefined,
+            { signal: new AbortController().signal },
+          );
+          yield result();
+        }
+        return Object.assign(events(), { close: () => {} });
+      },
+    });
+
+    const prefixOf = (options: Options | undefined) => ({
+      model: options?.model,
+      effort: options?.effort,
+      thinking: options?.thinking,
+      systemPrompt: options?.systemPrompt,
+      tools: options?.tools,
+      toolAliases: options?.toolAliases,
+    });
+    const live = f.sdkOptions[0];
+    expect(sent?.resume).toBe(live?.sessionId);
+    expect(prefixOf(sent)).toEqual(prefixOf(live));
+    expect(prefixOf(sent)).toMatchObject({
+      effort: "high",
+      systemPrompt: { prompt: "Fixture instructions" },
+      toolAliases: { first_tool: "mcp__vellum__first_tool" },
+    });
+    const toolsOf = async (options: Options | undefined) =>
+      (await (await connect(options?.mcpServers?.vellum)).listTools()).tools;
+    expect(await toolsOf(sent)).toEqual(await toolsOf(live));
   });
 
   test("a restarted root runtime resumes from canonical history and sends only appended input", async () => {
