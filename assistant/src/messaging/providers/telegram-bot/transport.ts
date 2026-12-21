@@ -58,6 +58,13 @@ function draftText(text: string, plan: StreamPlan | undefined): string {
 export const telegramTransport: ChannelTransport = {
   channel: "telegram",
 
+  promptNotes: {
+    features: [
+      "- Markdown renders, including headings, tables, task lists and block quotes.",
+      "- An image on its own line, `![alt](https://...)` with a public URL, shows inline.",
+    ],
+  },
+
   /**
    * A chat is a chat id, with `threadId` naming a forum topic. A person's DM
    * chat id is their user id on Telegram, so reaching one is naming that

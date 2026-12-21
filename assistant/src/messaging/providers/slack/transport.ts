@@ -26,6 +26,18 @@ function mutedBlocks(text: string): KnownBlock[] {
 export const slackTransport: ChannelTransport = {
   channel: "slack",
 
+  promptNotes: {
+    features: [
+      "- Markdown renders, including headings and tables.",
+      "- An image on its own line, `![alt](https://...)` with a public URL, shows inline.",
+    ],
+    dynamicUiRule:
+      '- Do NOT use app_create. Only use ui_show/ui_update for card surfaces with template: "task_progress"; present all other information as text.',
+    groupEtiquette: [
+      "- Use emoji reactions naturally to acknowledge without cluttering.",
+    ],
+  },
+
   /**
    * A chat is a channel or DM id, with `threadTs` naming the thread to post
    * under. Reaching a person who has not been named as a chat would mean

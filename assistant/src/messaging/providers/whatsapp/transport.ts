@@ -10,6 +10,12 @@ const log = getLogger("whatsapp-transport");
 export const whatsappTransport: ChannelTransport = {
   channel: "whatsapp",
 
+  promptNotes: {
+    constraints: [
+      "- Do NOT use markdown tables; use bullet lists instead. No markdown headers; for emphasis use *bold* with single asterisks, not **double**, or CAPS.",
+    ],
+  },
+
   /**
    * A chat is the phone number, which is also how a person is named, so
    * reaching one needs no resolution of its own. There are no threads, so a

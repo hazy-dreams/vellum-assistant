@@ -660,7 +660,7 @@ describe("injectChannelCapabilityContext", () => {
     const text = (result.content[0] as { type: "text"; text: string }).text;
     expect(text).toContain("Do NOT use markdown tables");
     expect(text).toContain("bullet lists");
-    expect(text).toContain("CAPS for emphasis");
+    expect(text).toContain("*bold* with single asterisks");
   });
 
   test("does NOT inject WhatsApp formatting for non-whatsapp channels", () => {
