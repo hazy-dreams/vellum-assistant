@@ -159,7 +159,7 @@ test("draft autonomy remains scoped and defaults snapshot only once", async () =
   await waitFor(() => expect(hook.result.current.readyForDraft).toBe(true));
   expect(
     useConversationStore.getState().pendingDraftProfiles.get("draft-1"),
-  ).toBe("quality-optimized");
+  ).toBe("balanced");
   await act(async () => {
     await hook.result.current.selectAutonomy("none");
   });
@@ -169,6 +169,29 @@ test("draft autonomy remains scoped and defaults snapshot only once", async () =
   expect(setGlobal).not.toHaveBeenCalled();
   expect(setOverride).not.toHaveBeenCalled();
   expect(prefs.lastAutonomy).toBe("none");
+});
+test("a new draft starts on the default model after another model was picked", async () => {
+  const chat = setup();
+  await waitFor(() => expect(chat.result.current.modeReady).toBe(true));
+  await act(async () => {
+    expect(await chat.result.current.selectMode("quality-optimized")).toBe(
+      true,
+    );
+  });
+  expect(modes.get("conv-1")).toBe("quality-optimized");
+  expect(prefs.favoriteModeIds).toContain("quality-optimized");
+  chat.unmount();
+
+  useConversationStore.setState({
+    activeConversationId: "draft-1",
+    draftConversationIds: new Set(["draft-1"]),
+  });
+  const draft = setup(null, chat.client);
+  await waitFor(() => expect(draft.result.current.readyForDraft).toBe(true));
+  expect(draft.result.current.mode).toBe("balanced");
+  expect(
+    useConversationStore.getState().pendingDraftProfiles.get("draft-1"),
+  ).toBe("balanced");
 });
 test("a failed capability probe keeps a draft pending until saved choices can load", async () => {
   supported = undefined;
@@ -200,7 +223,7 @@ test("a failed capability probe keeps a draft pending until saved choices can lo
   await waitFor(() => expect(hook.result.current.readyForDraft).toBe(true));
   expect(
     useConversationStore.getState().pendingDraftProfiles.get("draft-1"),
-  ).toBe("quality-optimized");
+  ).toBe("balanced");
   expect(
     useConversationStore.getState().pendingDraftAutonomy.get("draft-1"),
   ).toBe("none");
@@ -219,7 +242,7 @@ test.each([false, true])(
     await waitFor(() => expect(hook.result.current.readyForDraft).toBe(true));
     expect(
       useConversationStore.getState().pendingDraftProfiles.get("draft-1"),
-    ).toBe(knownSupport ? "quality-optimized" : "balanced");
+    ).toBe("balanced");
     expect(
       useConversationStore.getState().pendingDraftAutonomy.get("draft-1"),
     ).toBe(knownSupport ? "low" : undefined);
@@ -260,7 +283,6 @@ test.each(["draft model", "conversation model", "conversation autonomy"])(
       expect(overrides.get("conv-1")).toBe("none");
       expect(prefs.lastAutonomy).toBe("none");
     } else {
-      expect(prefs.lastModeId).toBe("quality-optimized");
       expect(prefs.favoriteModeIds).toContain("quality-optimized");
     }
     expect(patch).toHaveBeenCalledTimes(1);
@@ -344,7 +366,6 @@ test("rapid mode changes are serialized and the latest choice wins", async () =>
     await Promise.all([first, second]);
   });
   expect(modes.get("conv-1")).toBe("latency-optimized");
-  expect(prefs.lastModeId).toBe("latency-optimized");
   expect(prefs.favoriteModeIds).toEqual([
     "auto",
     "balanced",
@@ -363,7 +384,7 @@ test("failed saves restore the confirmed value and preserve preferences", async 
     );
   });
   expect(hook.result.current.mode).toBe("balanced");
-  expect(prefs.lastModeId).toBeNull();
+  expect(patch).not.toHaveBeenCalled();
 });
 test("model changes wait for saved favorites before updating preferences", async () => {
   let release!: () => void;
@@ -388,7 +409,7 @@ test("model changes wait for saved favorites before updating preferences", async
     expect(await pending).toBe(true);
   });
   expect(prefs.favoriteModeIds).toContain("os-beta");
-  expect(prefs.lastModeId).toBe("quality-optimized");
+  expect(prefs.favoriteModeIds).toContain("quality-optimized");
 });
 test("failed preference reads cannot replace saved favorites with defaults", async () => {
   prefs = { ...prefs, favoriteModeIds: ["os-beta", "balanced"] };
@@ -497,7 +518,7 @@ test("a save finishing in another chat cannot replace its selection", async () =
   expect(modes.get("conv-2")).toBeUndefined();
 });
 test.each(["mode", "autonomy"] as const)(
-  "last-used %s follows selection order across composer remounts",
+  "saved %s preferences follow selection order across composer remounts",
   async (kind) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -547,8 +568,8 @@ test.each(["mode", "autonomy"] as const)(
       expect(await Promise.all([earlier, later])).toEqual([true, true]);
     });
     if (kind === "mode") {
-      expect(prefs.lastModeId).toBe("latency-optimized");
       expect(prefs.favoriteModeIds).toContain("os-beta");
+      expect(prefs.favoriteModeIds).toContain("latency-optimized");
     } else {
       expect(prefs.lastAutonomy).toBe("high");
     }
@@ -595,8 +616,7 @@ test("a newly created model is saved as a favorite from the current config cache
     );
     onCreated?.("custom-new", "Custom");
   });
-  await waitFor(() => expect(prefs.lastModeId).toBe("custom-new"));
-  expect(prefs.favoriteModeIds).toContain("custom-new");
+  await waitFor(() => expect(prefs.favoriteModeIds).toContain("custom-new"));
   await act(async () => {
     await hook.result.current.selectMode("balanced");
   });

@@ -276,7 +276,7 @@ describe("useSendMessage autonomy send wiring", () => {
       });
       if (outcome === "ready") {
         expect(capturedBody).toMatchObject({
-          inferenceProfile: "quality-optimized",
+          inferenceProfile: "balanced",
           riskThreshold: "none",
         });
       } else {
