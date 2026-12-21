@@ -21,7 +21,7 @@ import type {
  * an entry read out of the config document has to be stripped before it can be
  * re-sent.
  */
-function toWritableEntry(entry: ProfileEntry): ProfilePatchEntry {
+export function toWritableEntry(entry: ProfileEntry): ProfilePatchEntry {
   const { fallbackProfile: _fallbackProfile, ...writable } = entry;
   return writable;
 }

@@ -33,8 +33,13 @@ on the computer running your assistant.
 
 Saving settings and discovering models do not generate a test response. Effort
 controls appear only when the SDK advertises effort support and supported
-levels for the selected model. API sampling controls and fixed token ceilings
-are not inferred from model names.
+levels for the selected model. API sampling controls are not shown because
+Claude Code does not accept them.
+
+**Max Output Tokens** and **Context Window** work as they do for other
+providers. Claude compacts the conversation as it nears the context window you
+set. `opus`, `sonnet` and `haiku` allow up to 1M tokens, other discovered models
+up to 200K, and Claude Code accepts no less than 100K.
 
 The model list shows when it was discovered. **Refresh Claude models** requests
 a fresh list; failures retain the previous list with a stale warning and a retry

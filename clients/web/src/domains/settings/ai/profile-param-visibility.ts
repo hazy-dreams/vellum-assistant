@@ -236,6 +236,8 @@ export function resolveProfileParamVisibility(
   if (provider === CLAUDE_AGENT_SDK_PROVIDER) {
     return {
       ...VISIBILITY_NONE,
+      maxTokens: true,
+      contextWindow: true,
       effort: claudeModelEffortLevels(claudeModel).length > 0,
     };
   }

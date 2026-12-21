@@ -6,7 +6,11 @@ import { Input, Textarea } from "@vellumai/design-library/components/input";
 import { Typography } from "@vellumai/design-library/components/typography";
 
 import { PROVIDER_DISPLAY_NAMES } from "@/assistant/llm-model-catalog";
-import { OPENAI_COMPATIBLE_PROVIDER } from "@/domains/settings/ai/constants";
+import {
+  CLAUDE_AGENT_SDK_PROVIDER,
+  CLAUDE_MIN_CONTEXT_WINDOW_TOKENS,
+  OPENAI_COMPATIBLE_PROVIDER,
+} from "@/domains/settings/ai/constants";
 import { ProfileAdvancedParams } from "@/domains/settings/ai/profile-advanced-params";
 import { ProfileCreateModelFirst } from "@/domains/settings/ai/profile-create-model-first";
 import { ProfileEditorProviderSection } from "@/domains/settings/ai/profile-editor-provider-section";
@@ -155,6 +159,11 @@ export function ProfileEditorFields({
       defaultMaxOutputTokens={editor.defaultMaxOutputTokens}
       defaultContextWindowMaxInputTokens={
         editor.defaultContextWindowMaxInputTokens
+      }
+      minContextWindowTokens={
+        editor.provider === CLAUDE_AGENT_SDK_PROVIDER
+          ? CLAUDE_MIN_CONTEXT_WINDOW_TOKENS
+          : undefined
       }
       maxTokens={editor.maxTokens}
       onMaxTokensChange={editor.setMaxTokens}

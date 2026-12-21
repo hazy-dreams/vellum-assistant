@@ -41,6 +41,7 @@ import {
   serializeInputModalities,
   type InputModalities,
 } from "@/domains/settings/ai/profile-modalities";
+import { toWritableEntry } from "@/domains/settings/ai/use-profile-save";
 import type { ProfileWithName } from "@/domains/settings/ai/utils";
 import { useLabelKeySync } from "@/domains/settings/ai/use-label-key-sync";
 import {
@@ -106,6 +107,34 @@ function maxTokensBudgetError(
         maxTokens,
         window: catalogModel.contextWindowTokens,
       });
+}
+
+/**
+ * The saved settings the form has no control for. A save replaces the whole
+ * profile, so any the editor leaves out are reset to the assistant's defaults.
+ */
+function settingsWithoutControls(
+  saved: ProfileWithName,
+  visibility: ProfileParamVisibility,
+): ProfilePatchEntry {
+  const { name: _name, source: _source, contextWindow, ...settings } = saved;
+  const kept = toWritableEntry(settings);
+  const { thinkingLevel, ...paramsByField } = visibility;
+  for (const [field, hasControl] of Object.entries(paramsByField)) {
+    if (hasControl) {
+      delete kept[field];
+    }
+  }
+  if (thinkingLevel) {
+    delete kept.thinking;
+  }
+  if (contextWindow) {
+    const { maxInputTokens, ...rest } = contextWindow;
+    kept.contextWindow = visibility.contextWindow
+      ? rest
+      : { ...rest, maxInputTokens };
+  }
+  return kept;
 }
 
 export type ProfileEditorMode = "create" | "edit";
@@ -351,12 +380,10 @@ export function useProfileEditor({
       : undefined;
   const selectedModel = useMemo<SelectedProfileModel | null>(
     () =>
-      provider === CLAUDE_AGENT_SDK_PROVIDER
-        ? (selectedClaudeModel ?? null)
-        : provider
-          ? (getModelsForProvider(provider).find((m) => m.id === model) ?? null)
-          : null,
-    [provider, model, selectedClaudeModel],
+      provider
+        ? (getModelsForProvider(provider).find((m) => m.id === model) ?? null)
+        : null,
+    [provider, model],
   );
 
   // The advanced-param defaults a profile inherits when it omits an override
@@ -666,7 +693,15 @@ export function useProfileEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      const entry: ProfilePatchEntry = {};
+      const savedProvider =
+        effectiveConnections.find((c) => c.name === initialValues?.provider)
+          ?.provider ?? initialValues?.provider;
+      const entry: ProfilePatchEntry =
+        mode === "edit" &&
+        initialValues?.model === model &&
+        savedProvider === provider
+          ? settingsWithoutControls(initialValues, visibility)
+          : {};
       // Stale bindings are auto-cleared on save; when providerConnection is
       // empty and there's exactly one available connection, resolve to that
       // connection's name so profiles always persist with an explicit binding.
@@ -754,7 +789,10 @@ export function useProfileEditor({
         entry.maxTokens = maxTokens;
       }
       if (visibility.contextWindow && contextWindowMaxInputTokens !== null) {
-        entry.contextWindow = { maxInputTokens: contextWindowMaxInputTokens };
+        entry.contextWindow = {
+          ...entry.contextWindow,
+          maxInputTokens: contextWindowMaxInputTokens,
+        };
       }
       if (
         visibility.effort &&

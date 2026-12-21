@@ -296,10 +296,15 @@ describe("geminiThinkingLevels", () => {
   });
 });
 
-test("Claude SDK effort comes only from discovered capabilities", () => {
+test("Claude SDK shows its token limits, and effort only when discovered", () => {
+  const tokenLimits = {
+    ...VISIBILITY_NONE,
+    maxTokens: true,
+    contextWindow: true,
+  };
   for (const model of ["opus", "sonnet", "haiku", "claude-future"]) {
     expect(resolveProfileParamVisibility("claude-agent-sdk", model)).toEqual(
-      VISIBILITY_NONE,
+      tokenLimits,
     );
   }
   const model = {
@@ -315,18 +320,18 @@ test("Claude SDK effort comes only from discovered capabilities", () => {
       ...model,
       supportedEffortLevels: [...model.supportedEffortLevels],
     }),
-  ).toEqual({ ...VISIBILITY_NONE, effort: true });
+  ).toEqual({ ...tokenLimits, effort: true });
   expect(
     resolveProfileParamVisibility("claude-agent-sdk", model.id, {
       ...model,
       supportsEffort: false,
       supportedEffortLevels: ["low"],
     }),
-  ).toEqual(VISIBILITY_NONE);
+  ).toEqual(tokenLimits);
   expect(
     resolveProfileParamVisibility("claude-agent-sdk", model.id, {
       ...model,
       supportedEffortLevels: undefined,
     }),
-  ).toEqual(VISIBILITY_NONE);
+  ).toEqual(tokenLimits);
 });
