@@ -1,11 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { isDispatchableProfile } from "@/assistant/profile-pickers";
 import { useComposerStore } from "@/domains/chat/composer-store";
-import {
-  composerProfiles,
-  type Autonomy,
-} from "@/domains/chat/utils/composer-configuration";
+import type { Autonomy } from "@/domains/chat/utils/composer-configuration";
 import {
   composerSettingsGetOptions,
   configGetOptions,
@@ -38,22 +34,8 @@ export function initializeDraftComposerConfiguration(
   ) {
     return;
   }
-  const profiles = composerProfiles(
-    llm?.profiles ?? {},
-    llm?.profileOrder ?? [],
-  );
-  const preferred = profiles.find(
-    (entry) => entry.name === preferences?.lastModeId,
-  );
-  const seedMode =
-    preferred &&
-    isDispatchableProfile(preferred, profiles, {
-      requireOwnProviderAndModel: true,
-    })
-      ? preferred.name
-      : llm?.activeProfile;
-  if (!store.pendingDraftProfiles.has(id) && seedMode) {
-    store.setPendingDraftProfile(id, seedMode);
+  if (!store.pendingDraftProfiles.has(id) && llm?.activeProfile) {
+    store.setPendingDraftProfile(id, llm.activeProfile);
   }
   if (preferences && !store.pendingDraftAutonomy.has(id)) {
     store.setPendingDraftAutonomy(

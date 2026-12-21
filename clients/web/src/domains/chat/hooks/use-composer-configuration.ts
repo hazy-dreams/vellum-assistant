@@ -372,7 +372,6 @@ export function useComposerConfiguration(
             ? composerProfiles(llm.profiles, llm.profileOrder ?? [])
             : allProfiles;
           return {
-            lastModeId: value,
             favoriteModeIds: favoriteModes(
               current.favoriteModeIds,
               catalog,
