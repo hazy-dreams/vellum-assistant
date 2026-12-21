@@ -49,6 +49,7 @@ import type {
   SlackInboundMessageMetadata,
 } from "./http-types.js";
 import { prepareChannelInboundContent } from "./routes/inbound-stages/inbound-content-prep.js";
+import { sendReadReceiptIfNoTurnWaiting } from "./routes/inbound-stages/read-receipt.js";
 import { resolveRoutingStateFromRuntime } from "./trust-context-resolver.js";
 
 const log = getLogger("runtime-http");
@@ -572,6 +573,13 @@ export async function sweepFailedEvents(
       // row should carry the same `providerMeta` a live turn would.
       ...(replayChannelInbound ? { channelInbound: replayChannelInbound } : {}),
     };
+
+    if (externalChatId) {
+      sendReadReceiptIfNoTurnWaiting(event.conversationId, {
+        replyCallbackUrl,
+        chatId: externalChatId,
+      });
+    }
 
     let userMessageId: string | undefined;
     let deduplicatedIngress = false;

@@ -130,15 +130,6 @@ export class LinqClient {
     );
   }
 
-  /** Show the sender that every message in the chat was read. */
-  async markChatRead(chatId: string): Promise<void> {
-    await this.request(
-      "POST",
-      `/v3/chats/${encodeURIComponent(chatId)}/read`,
-      "markChatRead",
-    );
-  }
-
   async createWebhookSubscription(input: {
     targetUrl: string;
     events: readonly string[];

@@ -65,6 +65,7 @@ mock.module("../daemon/approval-generators.js", () => ({
 }));
 
 import type { Conversation } from "../daemon/conversation.js";
+import * as providers from "../messaging/providers/index.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryChannels from "../persistence/delivery-channels.js";
@@ -2047,5 +2048,156 @@ describe("trusted-contact self-approval blocked before guardian approval row exi
     expect(stillPending).toBeDefined();
 
     deliverSpy.mockRestore();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Read receipts
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("read receipts", () => {
+  const settle = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 20));
+
+  beforeEach(() => {
+    createGuardianBinding({
+      channel: "telegram",
+      guardianExternalUserId: "telegram-user-default",
+      guardianDeliveryChatId: "chat-123",
+      guardianPrincipalId: "telegram-user-default",
+    });
+  });
+
+  test("a message that starts a turn is read when the turn starts, once", async () => {
+    const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+      ok: true,
+    });
+    const seenAtStart: number[] = [];
+    setTestProcessMessage(async () => {
+      seenAtStart.push(receipts.mock.calls.length);
+      return { messageId: "msg-turn" };
+    });
+
+    await handleChannelInbound(makeInboundRequest(), noopProcessMessage);
+    await settle();
+
+    expect(seenAtStart).toEqual([1]);
+    expect(receipts).toHaveBeenCalledTimes(1);
+    expect(receipts.mock.calls[0]![1]).toEqual({ chatId: "chat-123" });
+    receipts.mockRestore();
+  });
+
+  test("an approval answered by text is read when handled", async () => {
+    const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+      ok: true,
+    });
+    const deliverSpy = spyOn(
+      gatewayClient,
+      "deliverChannelReply",
+    ).mockResolvedValue({ ok: true });
+    await handleChannelInbound(
+      makeInboundRequest({ content: "init" }),
+      noopProcessMessage,
+    );
+    await settle();
+    const events = getDb()
+      .$client.prepare("SELECT conversation_id FROM channel_inbound_events")
+      .all() as Array<{ conversation_id: string }>;
+    const conversationId = events[events.length - 1]!.conversation_id;
+    ensureConversation(conversationId);
+    registerPendingInteraction("req-receipt-1", conversationId, "shell");
+    receipts.mockClear();
+
+    const res = await handleChannelInbound(
+      makeInboundRequest({ content: "yes" }),
+      noopProcessMessage,
+    );
+    await settle();
+
+    expect(((await res.json()) as Record<string, unknown>).approval).toBe(
+      "decision_applied",
+    );
+    expect(receipts).toHaveBeenCalledTimes(1);
+    expect(receipts.mock.calls[0]![1]).toEqual({ chatId: "chat-123" });
+    receipts.mockRestore();
+    deliverSpy.mockRestore();
+  });
+
+  test("a redelivered approval answer sends no second receipt", async () => {
+    const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+      ok: true,
+    });
+    const deliverSpy = spyOn(
+      gatewayClient,
+      "deliverChannelReply",
+    ).mockResolvedValue({ ok: true });
+    await handleChannelInbound(
+      makeInboundRequest({ content: "init" }),
+      noopProcessMessage,
+    );
+    await settle();
+    const events = getDb()
+      .$client.prepare("SELECT conversation_id FROM channel_inbound_events")
+      .all() as Array<{ conversation_id: string }>;
+    const conversationId = events[events.length - 1]!.conversation_id;
+    ensureConversation(conversationId);
+    registerPendingInteraction("req-receipt-2", conversationId, "shell");
+    receipts.mockClear();
+
+    const answer = { content: "yes", externalMessageId: "msg-redelivered" };
+    await handleChannelInbound(makeInboundRequest(answer), noopProcessMessage);
+    const again = await handleChannelInbound(
+      makeInboundRequest(answer),
+      noopProcessMessage,
+    );
+    await settle();
+
+    expect(((await again.json()) as Record<string, unknown>).duplicate).toBe(
+      true,
+    );
+    expect(receipts).toHaveBeenCalledTimes(1);
+    receipts.mockRestore();
+    deliverSpy.mockRestore();
+  });
+
+  test("a reaction is not a message and is not read", async () => {
+    const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+      ok: true,
+    });
+
+    const res = await handleChannelInbound(
+      makeInboundRequest({
+        eventKind: "reaction",
+        callbackData: "reaction:thumbsup",
+        content: "",
+      }),
+      noopProcessMessage,
+    );
+    await settle();
+
+    expect(res.status).toBe(200);
+    expect(noopProcessMessage).not.toHaveBeenCalled();
+    expect(receipts).not.toHaveBeenCalled();
+    receipts.mockRestore();
+  });
+
+  test("a message the assistant refuses to take is still read", async () => {
+    const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+      ok: true,
+    });
+
+    const res = await handleChannelInbound(
+      makeInboundRequest({
+        actorExternalId: "stranger",
+        conversationExternalId: "chat-stranger",
+      }),
+      noopProcessMessage,
+    );
+    await settle();
+
+    expect(res.status).toBe(200);
+    expect(noopProcessMessage).not.toHaveBeenCalled();
+    expect(receipts).toHaveBeenCalledTimes(1);
+    receipts.mockRestore();
   });
 });

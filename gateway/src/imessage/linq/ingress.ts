@@ -54,7 +54,7 @@ import {
 export interface LinqIngressOptions {
   readonly config: GatewayConfig;
   readonly log: Logger;
-  readonly client: Pick<LinqClient, "getMessage" | "markChatRead">;
+  readonly client: Pick<LinqClient, "getMessage">;
   readonly chatId: string;
   readonly guardianHandle: string;
   readonly queue: ConversationTaskQueue;
@@ -231,12 +231,6 @@ export function createLinqIngress(
             ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
           });
           failed = !reachedAnOutcome(result);
-          if (result.forwarded && event.message.eventKind === "message") {
-            // Not awaited: a slow receipt must not hold up the next message.
-            void options.client.markChatRead(options.chatId).catch((err) => {
-              log.warn({ err }, "Could not mark the iMessage chat as read");
-            });
-          }
         } catch (err) {
           // A circuit-open runtime arrives as a throw; anything else is a bug
           // that should still not cost the message.

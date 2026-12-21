@@ -152,6 +152,10 @@ import {
   handleReactionIntercept,
   isReactionEvent,
 } from "./inbound-stages/reaction-intercept.js";
+import {
+  type ReadReceiptAddress,
+  sendReadReceipt,
+} from "./inbound-stages/read-receipt.js";
 import { runSecretIngressCheck } from "./inbound-stages/secret-ingress-check.js";
 import { tryTranscribeAudioAttachments } from "./inbound-stages/transcribe-audio.js";
 import type { RouteHandlerArgs } from "./types.js";
@@ -302,9 +306,31 @@ export function _setDeleteLookupConfigForTests(
   deleteLookupDelayMs = delayMs;
 }
 
-export async function handleChannelInbound({
-  body: rawBody = {},
-}: RouteHandlerArgs) {
+/**
+ * Where the sender's read receipt stands for one inbound message. A turn that
+ * takes the message over sends it when the turn starts; every other outcome
+ * (an approval answer, an intercept, a refusal) sends it once handled.
+ */
+interface ReadReceiptState {
+  address?: ReadReceiptAddress;
+  ownedByTurn: boolean;
+}
+
+export async function handleChannelInbound(args: RouteHandlerArgs) {
+  const receipt: ReadReceiptState = { ownedByTurn: false };
+  const response = await routeChannelInbound(args, receipt);
+  // A duplicate's first delivery already sent, or owns, the receipt.
+  const duplicate = "duplicate" in response && response.duplicate === true;
+  if (receipt.address && !receipt.ownedByTurn && !duplicate) {
+    sendReadReceipt(receipt.address);
+  }
+  return response;
+}
+
+async function routeChannelInbound(
+  { body: rawBody = {} }: RouteHandlerArgs,
+  receipt: ReadReceiptState,
+) {
   // Gateway-origin proof is enforced by route-policy middleware (svc_gateway
   // principal type required) before this handler runs. The exchange JWT
   // itself proves gateway origin.
@@ -384,6 +410,12 @@ export async function handleChannelInbound({
 
   if (!conversationExternalId || typeof conversationExternalId !== "string") {
     throw new BadRequestError("conversationExternalId is required");
+  }
+  if (eventKind === "message") {
+    receipt.address = {
+      replyCallbackUrl: body.replyCallbackUrl,
+      chatId: conversationExternalId,
+    };
   }
   if (
     !body.actorExternalId ||
@@ -1651,10 +1683,12 @@ export async function handleChannelInbound({
       // The HTTP response returns immediately so the gateway webhook is not blocked.
       // The onEvent callback in processMessage registers pending interactions, and
       // approval interception (above) handles decisions via the pending-interactions tracker.
+      receipt.ownedByTurn = true;
       processChannelMessageInBackground({
         processMessage,
         conversationId: result.conversationId,
         eventId: result.eventId,
+        markReadOnStart: true,
         content: contentForProcessing,
         displayContent: displayContentForProcessing,
         attachmentIds: hasAttachments ? attachmentIds : undefined,
