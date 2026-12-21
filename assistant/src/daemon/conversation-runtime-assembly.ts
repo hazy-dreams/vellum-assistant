@@ -35,6 +35,7 @@ import {
   stripUserTextBlocksByPrefix,
 } from "../context/strip-injections.js";
 import { getDocumentsForConversation } from "../documents/document-store.js";
+import { channelPromptNotes } from "../messaging/providers/index.js";
 import { readSlackMetadataFromMessageMetadata } from "../messaging/providers/slack/message-metadata.js";
 import {
   compareSlackTs,
@@ -844,6 +845,7 @@ export function buildChannelCapabilityBlock(
     return null;
   }
 
+  const notes = channelPromptNotes(caps.channel);
   const lines: string[] = ["<channel_capabilities>"];
   lines.push(`channel: ${caps.channel}`);
   lines.push(`dashboard_capable: ${caps.dashboardCapable}`);
@@ -886,30 +888,20 @@ export function buildChannelCapabilityBlock(
           "- ui_show, ui_update, and ui_dismiss persist conversation content for the next capable client that opens this conversation. Do not claim a surface is visible now or wait for an action.",
         );
       } else {
-        if (caps.channel === "slack") {
-          lines.push(
-            '- Do NOT use app_create. Only use ui_show/ui_update for card surfaces with template: "task_progress"; present all other information as text.',
-          );
-        } else {
-          lines.push(
+        lines.push(
+          notes.dynamicUiRule ??
             "- Do NOT use ui_show, ui_update, or app_create. This channel cannot render them.",
-          );
-        }
+        );
         lines.push(
           "- Present information as well-formatted text instead of dynamic UI.",
         );
       }
     }
-    if (caps.channel === "whatsapp") {
-      lines.push(
-        "- Do NOT use markdown tables — use bullet lists instead. No markdown headers — use **bold** or CAPS for emphasis.",
-      );
-    }
-    if (caps.channel === "email") {
-      lines.push(
-        "- Conversation text is not emailed. To reply to your guardian, run `assistant email reply <email-message-id>`. To reply to anyone else, run `assistant email send` with `--reply-to`, which asks the guardian first. Skip a reply only when none is needed.",
-      );
-    }
+    lines.push(...(notes.constraints ?? []));
+  }
+
+  if (notes.features?.length) {
+    lines.push("", "WHAT YOU CAN DO HERE:", ...notes.features);
   }
 
   // Inject group chat etiquette only when the chat type indicates a multi-party
@@ -930,11 +922,7 @@ export function buildChannelCapabilityBlock(
     lines.push(
       "- **The human rule:** humans don't respond to every message in a group chat. Neither should you. Quality over quantity.",
     );
-    if (caps.channel === "slack") {
-      lines.push(
-        "- Use emoji reactions naturally to acknowledge without cluttering.",
-      );
-    }
+    lines.push(...(notes.groupEtiquette ?? []));
   }
 
   lines.push("</channel_capabilities>");

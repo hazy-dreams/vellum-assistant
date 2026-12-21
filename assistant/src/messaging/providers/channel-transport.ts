@@ -138,6 +138,26 @@ export interface ProactiveAddress {
 }
 
 /**
+ * What the model is told about a channel. It goes into
+ * `<channel_capabilities>` on that channel's turns only, one bullet per entry,
+ * so an entry states an effect and how to get it, and leaves out what tool
+ * definitions already say.
+ */
+export interface ChannelPromptNotes {
+  /**
+   * What a reply can do here. List only what works. Reactions are listed from
+   * `react`, so no channel writes that entry itself.
+   */
+  readonly features?: readonly string[];
+  /** Limits on what a reply may contain. */
+  readonly constraints?: readonly string[];
+  /** Replaces the default rule for a channel without dynamic UI. */
+  readonly dynamicUiRule?: string;
+  /** Added to the group chat etiquette. */
+  readonly groupEtiquette?: readonly string[];
+}
+
+/**
  * Direct outbound delivery for one channel, wrapping the channel's provider-API
  * send functions behind a uniform surface. Transports are registered statically
  * (delivery runs in non-daemon contexts) and dispatched by channel, resolved
@@ -150,6 +170,9 @@ export interface ProactiveAddress {
 export interface ChannelTransport {
   /** Canonical source channel id, e.g. `"slack"`. */
   readonly channel: ChannelId;
+
+  /** What the model is told it can and cannot do on this channel. */
+  readonly promptNotes?: ChannelPromptNotes;
 
   /**
    * Resolve a target the caller names into this channel's own routing state,

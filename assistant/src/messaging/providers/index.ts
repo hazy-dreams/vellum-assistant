@@ -24,12 +24,14 @@ import { channelForCallback } from "./callback-routing.js";
 import type {
   ActivityTarget,
   CallbackContext,
+  ChannelPromptNotes,
   ChannelTransport,
   EditTarget,
   ReactionTarget,
   ReadReceiptTarget,
 } from "./channel-transport.js";
 import { discordTransport } from "./discord/transport.js";
+import { emailPromptNotes } from "./email/prompt-notes.js";
 import { imessageTransport } from "./imessage/transport.js";
 import { slackTransport } from "./slack/transport.js";
 import { telegramTransport } from "./telegram-bot/transport.js";
@@ -80,6 +82,27 @@ export function getTransportForChannel(
  */
 export function supportsChannelReaction(channel: string | undefined): boolean {
   return getTransportForChannel(channel)?.react !== undefined;
+}
+
+/**
+ * What the model is told about a channel: the channel's own notes, plus the
+ * reaction entry when the react tool is offered there.
+ */
+export function channelPromptNotes(channel: string): ChannelPromptNotes {
+  const notes =
+    channel === "email"
+      ? emailPromptNotes
+      : (getTransportForChannel(channel)?.promptNotes ?? {});
+  if (!supportsChannelReaction(channel)) {
+    return notes;
+  }
+  return {
+    ...notes,
+    features: [
+      ...(notes.features ?? []),
+      "- React to a message with the react_to_message tool.",
+    ],
+  };
 }
 
 /**

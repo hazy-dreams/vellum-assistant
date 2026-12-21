@@ -28,6 +28,16 @@ const log = getLogger("imessage-transport");
 
 export const imessageTransport: ChannelTransport = {
   channel: "imessage",
+
+  promptNotes: {
+    features: [
+      "- Each paragraph arrives as its own text; lists and code blocks stay whole.",
+      "- **bold**, *italic*, ~~strikethrough~~ and headings render; other markdown shows as typed.",
+      "- A text that is only a URL shows as a preview card.",
+      "- A text that is only 🎉, 🎆, 🎈, 🎂, ✨ or ❤️ also plays that full-screen effect.",
+      "- An ask_question with one question arrives as a poll to tap.",
+    ],
+  },
   segmentReply: splitIntoTexts,
   sendsEachMessageAsWritten: true,
   threadsLateReplies: true,

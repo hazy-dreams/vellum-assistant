@@ -6,6 +6,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { harnessTailStart } from "../agent/harness-compaction.js";
+import { applyHarnessSummary } from "../context/compactor.js";
 import {
   dedupeChannelCapabilityBlocks,
   preModelCallSanitize,
@@ -210,5 +212,28 @@ describe("changes and safety", () => {
     // The all-block row is retained, so it becomes the baseline the later
     // duplicate is measured against and turn 3 still drops.
     expect(allText([sanitized[4]])).not.toContain("<channel_capabilities>");
+  });
+});
+
+describe("after a harness compaction", () => {
+  test("the next turn's block is sent again", () => {
+    // Claude compacts as turn 2 arrives, so turn 2 is in the kept tail with a
+    // block Claude never received: it was a repeat of turn 1's.
+    const history = [userTurn(1), assistantTurn(1), userTurn(2)];
+    const { messages } = applyHarnessSummary({
+      messages: history,
+      summary: "Earlier chat.",
+      tailStartIndex: harnessTailStart(history),
+      maxInputTokens: 200_000,
+      compaction: { autoThreshold: 0.8 },
+      previousEstimatedInputTokens: 1000,
+    } as unknown as Parameters<typeof applyHarnessSummary>[0]);
+
+    const sent = preModelCallSanitize([
+      ...messages,
+      assistantTurn(2),
+      userTurn(3),
+    ]);
+    expect(sent.at(-1)).toEqual(userTurn(3));
   });
 });

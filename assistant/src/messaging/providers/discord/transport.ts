@@ -52,6 +52,13 @@ async function sendTarget(
 export const discordTransport: ChannelTransport = {
   channel: "discord",
 
+  promptNotes: {
+    features: [
+      "- Markdown renders, except tables; use a list instead.",
+      "- `||text||` hides a spoiler, and a line starting `-# ` shows as small print.",
+    ],
+  },
+
   /**
    * A chat is a channel id, with `threadId` naming the thread, which is its
    * own channel. Reaching a person who has not been named as a chat would
