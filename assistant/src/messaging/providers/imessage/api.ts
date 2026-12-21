@@ -359,6 +359,20 @@ export async function setLinqTyping(
   }
 }
 
+/** Mark everything received in a chat as read. */
+export async function markLinqRead(chatId: string): Promise<void> {
+  const token = await linqToken();
+  const res = await fetch(`${BASE}/chats/${encodeURIComponent(chatId)}/read`, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new ChannelDeliveryError(res.status, "Linq refused the read receipt");
+  }
+}
+
 /** Add or remove one of the assistant's reactions on a message in a chat. */
 export async function sendLinqReaction(
   chatId: string,

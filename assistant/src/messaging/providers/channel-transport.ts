@@ -51,6 +51,17 @@ export function isBusyActivityPhase(phase: AssistantActivityPhase): boolean {
 }
 
 /**
+ * The chat whose messages the assistant has now read.
+ *
+ * Names the chat, not a message: a channel's receipt covers everything
+ * received so far, so a caller that needs "not yet" for a later message holds
+ * the call back until that message is also being answered.
+ */
+export interface ReadReceiptTarget {
+  readonly chatId: string;
+}
+
+/**
  * An existing message to replace in place, and what to replace it with.
  *
  * `messageId` is the target in the channel's own id space, the same way
@@ -240,6 +251,18 @@ export interface ChannelTransport {
   setActivity?(
     ctx: CallbackContext,
     target: ActivityTarget,
+  ): Promise<ChannelDeliveryResult>;
+
+  /**
+   * Tell the sender the assistant has read what they sent.
+   *
+   * Omitted by a channel with no read receipts, so implementing it is the
+   * whole of declaring them. A receipt is decoration: a failure must never
+   * affect the turn it accompanies.
+   */
+  markRead?(
+    ctx: CallbackContext,
+    target: ReadReceiptTarget,
   ): Promise<ChannelDeliveryResult>;
 
   /**

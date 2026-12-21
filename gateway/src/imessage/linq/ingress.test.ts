@@ -82,16 +82,7 @@ const log = pino({ level: "silent" });
 /** Linq's stored messages, and the ids looked up there. */
 const stored = new Map<string, unknown>();
 const lookups: string[] = [];
-/** Chats marked as read, or an error to answer with. */
-const read: string[] = [];
-let readError: Error | undefined;
 const client = {
-  markChatRead: async (chatId: string) => {
-    read.push(chatId);
-    if (readError) {
-      throw readError;
-    }
-  },
   getMessage: async (id: string) => {
     lookups.push(id);
     if (!stored.has(id)) {
@@ -233,8 +224,6 @@ beforeEach(() => {
   uploads.length = 0;
   stored.clear();
   lookups.length = 0;
-  read.length = 0;
-  readError = undefined;
   onDownload = () => {};
   getGatewayDb().delete(inboundSeenEvents).run();
   getGatewayDb()
@@ -320,28 +309,6 @@ describe("Linq ingress", () => {
     expect(h.calls.map(({ event }) => event.message.callbackData)).toEqual([
       "poll:poll-1:opt-a",
     ]);
-  });
-
-  it("marks the chat read once the assistant has a message", async () => {
-    const h = harness();
-    await h.ingress(inbound());
-    expect(read).toEqual(["chat-1"]);
-    await h.ingress(reaction());
-    await h.ingress(vote({ messageId: "event-2" }));
-    await h.ingress(inbound({ handle: "+12025550100", messageId: "m-2" }));
-    h.setResult({ forwarded: false, rejected: true });
-    await h.ingress(inbound({ messageId: "m-3" }));
-    h.setResult({ forwarded: false, rejected: false });
-    await h.ingress(inbound({ messageId: "m-4" }));
-    expect(read).toEqual(["chat-1"]);
-  });
-
-  it("delivers a message whose read receipt fails exactly once", async () => {
-    readError = new Error("receipts are off");
-    const h = harness();
-    expect(await h.ingress(inbound())).toBe("handled");
-    expect(await h.ingress(inbound())).toBe("handled");
-    expect(h.calls).toHaveLength(1);
   });
 
   it("stores a photo with the assistant and hands it over with its caption", async () => {

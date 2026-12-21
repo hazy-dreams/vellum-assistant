@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { asc, eq } from "drizzle-orm";
 
@@ -99,6 +99,7 @@ import {
   setConversation,
 } from "../daemon/conversation-registry.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import * as providers from "../messaging/providers/index.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryCrud from "../persistence/delivery-crud.js";
@@ -1524,6 +1525,94 @@ describe("channel-retry-sweep", () => {
       row?.rawPayload ? JSON.parse(row.rawPayload).replyMessageId : undefined,
     ).toBe("assistant-delivery-fallback");
     expect(row?.deliveryStatus).toBe("delivered");
+  });
+
+  describe("read receipts", () => {
+    const callbackUrl = "https://gateway.test/deliver/imessage?chatId=chat-r";
+
+    function seedReceiptEvent(): string {
+      const inbound = deliveryCrud.recordInbound(
+        "telegram",
+        "chat-r",
+        "msg-receipt",
+      );
+      deliveryCrud.storePayload(inbound.eventId, {
+        content: "retry me",
+        sourceChannel: "telegram",
+        interface: "telegram",
+        externalChatId: "chat-r",
+        replyCallbackUrl: callbackUrl,
+        trustCtx: {
+          trustClass: "guardian",
+          sourceChannel: "telegram",
+          guardianPrincipalId: "principal-1",
+          requesterExternalUserId: "user-1",
+          requesterChatId: "chat-r",
+        },
+      });
+      getDb()
+        .update(channelInboundEvents)
+        .set({
+          processingStatus: "failed",
+          processingAttempts: 1,
+          retryAfter: Date.now() - 1,
+        })
+        .where(eq(channelInboundEvents.id, inbound.eventId))
+        .run();
+      return inbound.eventId;
+    }
+
+    test("a replayed turn sends the receipt as it restarts", async () => {
+      const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+        ok: true,
+      });
+      seedReceiptEvent();
+      const seenAtStart: number[] = [];
+
+      await sweepFailedEvents(async (conversationId) => {
+        seenAtStart.push(receipts.mock.calls.length);
+        const messageId = "message-receipt";
+        getDb()
+          .insert(messages)
+          .values({
+            id: messageId,
+            conversationId,
+            role: "user",
+            content: JSON.stringify([{ type: "text", text: "retry me" }]),
+            createdAt: Date.now(),
+          })
+          .run();
+        return { messageId };
+      });
+
+      expect(seenAtStart).toEqual([1]);
+      expect(receipts).toHaveBeenCalledTimes(1);
+      expect(receipts.mock.calls[0]).toEqual([
+        callbackUrl,
+        { chatId: "chat-r" },
+      ]);
+      receipts.mockRestore();
+    });
+
+    test("a retry deferred behind a running turn sends no receipt", async () => {
+      const receipts = spyOn(providers, "markChannelRead").mockResolvedValue({
+        ok: true,
+      });
+      const eventId = seedReceiptEvent();
+      const conversationId = getDb()
+        .select({ conversationId: channelInboundEvents.conversationId })
+        .from(channelInboundEvents)
+        .where(eq(channelInboundEvents.id, eventId))
+        .get()!.conversationId;
+      setConversation(conversationId, {
+        isProcessing: () => true,
+      } as unknown as Conversation);
+
+      await sweepFailedEvents(async () => ({ messageId: "should-not-run" }));
+
+      expect(receipts).not.toHaveBeenCalled();
+      receipts.mockRestore();
+    });
   });
 
   test("defers a retry whose conversation is mid-turn instead of dead-lettering it", async () => {

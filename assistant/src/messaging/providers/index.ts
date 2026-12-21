@@ -27,6 +27,7 @@ import type {
   ChannelTransport,
   EditTarget,
   ReactionTarget,
+  ReadReceiptTarget,
 } from "./channel-transport.js";
 import { discordTransport } from "./discord/transport.js";
 import { imessageTransport } from "./imessage/transport.js";
@@ -149,6 +150,24 @@ export async function setChannelActivity(
     return { ok: true };
   }
   return transport.setActivity(callbackContext(callbackUrl), target);
+}
+
+/**
+ * Tell the sender on the channel this callback addresses that the assistant
+ * has read their messages.
+ *
+ * Resolves to nothing when the channel has no read receipts, the same
+ * ordinary no-op as `setChannelActivity`.
+ */
+export async function markChannelRead(
+  callbackUrl: string,
+  target: ReadReceiptTarget,
+): Promise<ChannelDeliveryResult> {
+  const transport = getTransportForCallback(callbackUrl);
+  if (!transport?.markRead) {
+    return { ok: true };
+  }
+  return transport.markRead(callbackContext(callbackUrl), target);
 }
 
 /**

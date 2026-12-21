@@ -63,6 +63,7 @@ import { resolveRoutingState } from "../../trust-context-resolver.js";
 import { finalizeEventDelivery } from "../channel-delivery-routes.js";
 import { deliverGeneratedApprovalPrompt } from "../guardian-approval-prompt.js";
 import { withChannelTurnAdmission } from "./channel-turn-admission.js";
+import { awaitTurnReadReceipt } from "./read-receipt.js";
 
 const log = getLogger("runtime-http");
 
@@ -128,6 +129,12 @@ export interface BackgroundProcessingParams {
   channelInbound?: ProviderMessageMetadata;
   /** See `ProcessMessageOptions.slackReactionRowMeta`. TRANSITIONAL. */
   slackReactionRowMeta?: string;
+  /**
+   * Send the sender a read receipt when this turn starts (unless a later turn
+   * is still waiting). Set for a message the sender wrote; left off for a turn
+   * the assistant wakes itself, such as one driven by a reaction.
+   */
+  markReadOnStart?: boolean;
   /** Explicit idempotency key for this turn's persisted row. */
   clientMessageId?: string;
   /** Persist the triggering row without indexing it. */
@@ -175,6 +182,7 @@ export function processChannelMessageInBackground(
     slackInbound,
     channelInbound,
     slackReactionRowMeta,
+    markReadOnStart,
     clientMessageId,
     skipUserMessageIndexing,
     onTurnLostToBusy,
@@ -194,6 +202,13 @@ export function processChannelMessageInBackground(
     storeInboundChannelMetadata(eventId, channelInbound);
   }
 
+  const readReceipt = markReadOnStart
+    ? awaitTurnReadReceipt(conversationId, {
+        replyCallbackUrl,
+        chatId: externalChatId,
+      })
+    : undefined;
+
   // Defer the whole turn + delivery until the conversation's processing lock is
   // free, serialized per conversation so same-conversation replies stay ordered.
   // A channel message routed to a busy conversation (e.g. a Slack
@@ -202,6 +217,7 @@ export function processChannelMessageInBackground(
   // `channel-turn-admission.ts` for why channel turns defer rather than route
   // through the SSE-oriented conversation queue.
   void withChannelTurnAdmission(conversationId, async () => {
+    readReceipt?.start();
     const channelActivity = startChannelActivity({
       replyCallbackUrl,
       conversationId,
@@ -449,6 +465,7 @@ export function processChannelMessageInBackground(
       stopTcApprovalNotifier?.();
     }
   }).catch((err) => {
+    readReceipt?.abandon();
     log.error(
       { err, conversationId, eventId },
       "Channel turn admission failed unexpectedly",

@@ -15,6 +15,7 @@ import {
 } from "../channel-transport.js";
 import {
   LINQ_MAX_FILE_BYTES,
+  markLinqRead,
   sendLinqFile,
   sendLinqReaction,
   sendLinqText,
@@ -38,6 +39,12 @@ export const imessageTransport: ChannelTransport = {
   async setActivity(ctx, target) {
     pinnedAddress(ctx, target.chatId);
     await setLinqTyping(target.chatId, isBusyActivityPhase(target.phase));
+    return { ok: true };
+  },
+
+  async markRead(ctx, target) {
+    pinnedAddress(ctx, target.chatId);
+    await markLinqRead(target.chatId);
     return { ok: true };
   },
 

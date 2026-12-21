@@ -25,6 +25,7 @@ let getContent: ReturnType<
 
 const {
   deliverDirect,
+  markChannelRead,
   sendChannelReaction,
   setChannelActivity,
   supportsChannelActivity,
@@ -429,6 +430,41 @@ test("never shows typing outside the pinned chat", async () => {
   await expect(
     setChannelActivity(callback, { chatId, phase: "thinking" }),
   ).rejects.toThrow("does not match");
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+test("marks the pinned chat read with the Linq token", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response(null, { status: 204 })),
+  );
+  expect(await markChannelRead(callback, { chatId })).toEqual({ ok: true });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  const [url, init] = fetchSpy.mock.calls[0]!;
+  expect(String(url)).toBe(
+    `https://api.linqapp.com/api/partner/v3/chats/${chatId}/read`,
+  );
+  expect(init?.method).toBe("POST");
+  expect(init?.redirect).toBe("error");
+  expect(new Headers(init?.headers).get("Authorization")).toBe(
+    `Bearer ${token}`,
+  );
+});
+
+test("reports a refused read receipt and never sends one outside the pinned chat", async () => {
+  fetchSpy.mockImplementation(
+    fakeFetch(async () => new Response("no", { status: 403 })),
+  );
+  await expect(markChannelRead(callback, { chatId })).rejects.toThrow(
+    "Linq refused the read receipt",
+  );
+  fetchSpy.mockClear();
+  await expect(
+    markChannelRead("/deliver/imessage?chatId=wrong", { chatId: "wrong" }),
+  ).rejects.toThrow("does not match");
+  configure(false);
+  await expect(markChannelRead(callback, { chatId })).rejects.toThrow(
+    "does not match",
+  );
   expect(fetchSpy).not.toHaveBeenCalled();
 });
 

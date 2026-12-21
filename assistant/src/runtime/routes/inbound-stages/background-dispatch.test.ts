@@ -94,6 +94,10 @@ const sentStreamOps: Array<Record<string, unknown>> = [];
 let sendChannelStreamOpImpl: (
   op: Record<string, unknown>,
 ) => Promise<{ ok: boolean; ts?: string }> = async () => ({ ok: true });
+const sentReceipts: Array<{ callbackUrl: string; chatId: string }> = [];
+let markChannelReadImpl: () => Promise<{ ok: boolean }> = async () => ({
+  ok: true,
+});
 const sentActivity: Array<Record<string, unknown>> = [];
 let setChannelActivityImpl: (
   target: Record<string, unknown>,
@@ -104,6 +108,10 @@ let setChannelActivityImpl: (
 // shape sets a cadence.
 let activityRefreshMsImpl: () => number | undefined = () => undefined;
 mock.module("../../../messaging/providers/index.js", () => ({
+  markChannelRead: async (callbackUrl: string, target: { chatId: string }) => {
+    sentReceipts.push({ callbackUrl, chatId: target.chatId });
+    return markChannelReadImpl();
+  },
   supportsChannelActivity: () => true,
   channelActivityRefreshMs: () => activityRefreshMsImpl(),
   setChannelActivity: async (
@@ -188,6 +196,8 @@ beforeEach(() => {
   sentStreamOps.length = 0;
   sendChannelStreamOpImpl = async () => ({ ok: true });
   sentActivity.length = 0;
+  sentReceipts.length = 0;
+  markChannelReadImpl = async () => ({ ok: true });
   setChannelActivityImpl = () => ({ ok: true });
   activityRefreshMsImpl = () => undefined;
   markedProcessedEvents.length = 0;
@@ -1078,6 +1088,155 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     expect(seenOptions?.slackReactionRowMeta).toBe('{"eventKind":"reaction"}');
     expect(seenOptions?.clientMessageId).toBe("reaction:evt-wake-meta");
     expect(seenOptions?.skipUserMessageIndexing).toBe(true);
+  });
+});
+
+describe("processChannelMessageInBackground read receipts", () => {
+  const trustCtx: TrustContext = {
+    trustClass: "guardian",
+    guardianExternalUserId: "guardian-1",
+    requesterExternalUserId: "guardian-1",
+  } as unknown as TrustContext;
+  const callbackUrl = "https://example.test/deliver/imessage?chatId=chat-1";
+
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 10));
+
+  /** A conversation mid-turn; `release()` lets the waiting turns run. */
+  function registerBusyConversation(conversationId: string): {
+    release: () => void;
+  } {
+    let processing = true;
+    const idleWaiters = new Set<() => void>();
+    const fake = {
+      isProcessing: () => processing,
+      waitForIdle: () =>
+        new Promise<boolean>((resolve) => {
+          if (!processing) {
+            resolve(true);
+            return;
+          }
+          idleWaiters.add(() => resolve(true));
+        }),
+    };
+    setConversation(conversationId, fake as unknown as Conversation);
+    return {
+      release: () => {
+        processing = false;
+        for (const notify of [...idleWaiters]) {
+          notify();
+        }
+      },
+    };
+  }
+
+  /** Receipts already sent at the moment each turn begins processing. */
+  function recordingProcessor(seenAtStart: number[]): MessageProcessor {
+    return async () => {
+      seenAtStart.push(sentReceipts.length);
+      return { messageId: "user-msg" };
+    };
+  }
+
+  function dispatch(
+    conversationId: string,
+    eventId: string,
+    processMessage: MessageProcessor,
+    markReadOnStart?: boolean,
+  ): void {
+    processChannelMessageInBackground({
+      processMessage,
+      conversationId,
+      eventId,
+      content: "hi",
+      sourceChannel: "imessage",
+      sourceInterface: "imessage",
+      externalChatId: "chat-1",
+      trustCtx,
+      metadataHints: [],
+      replyCallbackUrl: callbackUrl,
+      ...(markReadOnStart ? { markReadOnStart } : {}),
+    });
+  }
+
+  test("sends the receipt as an idle conversation's turn starts", async () => {
+    const seenAtStart: number[] = [];
+    dispatch("conv-idle", "evt-idle", recordingProcessor(seenAtStart), true);
+    await flush();
+    expect(sentReceipts).toEqual([{ callbackUrl, chatId: "chat-1" }]);
+    expect(seenAtStart).toEqual([1]);
+  });
+
+  test("holds the receipt while the text waits behind a running turn", async () => {
+    const busy = registerBusyConversation("conv-busy");
+    const seenAtStart: number[] = [];
+    dispatch("conv-busy", "evt-busy", recordingProcessor(seenAtStart), true);
+    await flush();
+    expect(sentReceipts).toEqual([]);
+    expect(seenAtStart).toEqual([]);
+
+    busy.release();
+    await flush();
+    expect(sentReceipts).toHaveLength(1);
+    expect(seenAtStart).toEqual([1]);
+  });
+
+  test("sends no receipt for the first of two waiting texts, one when the last starts", async () => {
+    const busy = registerBusyConversation("conv-two");
+    const seenAtStart: number[] = [];
+    dispatch("conv-two", "evt-one", recordingProcessor(seenAtStart), true);
+    dispatch("conv-two", "evt-two", recordingProcessor(seenAtStart), true);
+
+    busy.release();
+    await flush();
+    expect(seenAtStart).toEqual([0, 1]);
+    expect(sentReceipts).toHaveLength(1);
+  });
+
+  test("a waiting turn that owes no receipt does not hold the text's receipt back", async () => {
+    const busy = registerBusyConversation("conv-wake");
+    const seenAtStart: number[] = [];
+    dispatch("conv-wake", "evt-text", recordingProcessor(seenAtStart), true);
+    dispatch("conv-wake", "evt-wake", recordingProcessor(seenAtStart));
+
+    busy.release();
+    await flush();
+    expect(seenAtStart).toEqual([1, 1]);
+    expect(sentReceipts).toHaveLength(1);
+  });
+
+  test("a turn that fails before it starts does not hold back later receipts", async () => {
+    setConversation("conv-broken", {
+      isProcessing: () => {
+        throw new Error("registry is broken");
+      },
+    } as unknown as Conversation);
+    dispatch("conv-broken", "evt-broken", recordingProcessor([]), true);
+    await flush();
+    expect(sentReceipts).toEqual([]);
+
+    clearConversations();
+    dispatch("conv-broken", "evt-after", recordingProcessor([]), true);
+    await flush();
+    expect(sentReceipts).toHaveLength(1);
+  });
+
+  test("sends nothing for a turn that does not ask for a receipt", async () => {
+    dispatch("conv-none", "evt-none", recordingProcessor([]));
+    await flush();
+    expect(sentReceipts).toEqual([]);
+  });
+
+  test("a failed receipt does not stop the turn or its reply", async () => {
+    markChannelReadImpl = async () => {
+      throw new Error("receipts are off");
+    };
+    const seenAtStart: number[] = [];
+    dispatch("conv-fail", "evt-fail", recordingProcessor(seenAtStart), true);
+    await flush();
+    expect(seenAtStart).toEqual([1]);
+    expect(markedProcessedEvents).toEqual(["evt-fail"]);
+    expect(processingFailureEvents).toEqual([]);
   });
 });
 
