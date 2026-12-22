@@ -1015,6 +1015,14 @@ describe("channel-delivery-store", () => {
       }
     });
 
+    test("a text sent from a clock running ahead does not hide the one after it", () => {
+      const ahead = new Date(clock + 60_000).toISOString();
+      const a = text("a", { sentAt: ahead });
+      const b = text("b");
+      expect(findMessageToQuote(a.eventId, [])).toBe("a");
+      expect(findMessageToQuote(b.eventId, [])).toBeUndefined();
+    });
+
     test("ignores an edit, a reaction, another chat and a consumed answer", () => {
       const a = text("a");
       tick();

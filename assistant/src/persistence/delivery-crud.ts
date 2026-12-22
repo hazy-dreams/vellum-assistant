@@ -691,8 +691,9 @@ function sentTime(event: {
   const payload = SentPayloadSchema.safeParse(
     parseRawPayloadObject(event.rawPayload),
   );
+  // A phone whose clock runs ahead must not place a text after its arrival.
   return payload.success
-    ? Date.parse(payload.data.sourceMetadata.sentAt)
+    ? Math.min(Date.parse(payload.data.sourceMetadata.sentAt), event.createdAt)
     : event.createdAt;
 }
 
