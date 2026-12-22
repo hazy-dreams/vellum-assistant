@@ -200,7 +200,8 @@ prompt or the tool list never start a new session.
 
 On resume, Vellum sends only what comes after the last block Claude saw, such
 as turns another model answered, labelled as past context before the new
-request. After an interrupted run, only the trailing user turn is sent. The same
+request. After an interrupted run, that starts at the next request: the
+interrupted run's own output is already in Claude's session. The same
 interrupted prompt is never automatically replayed.
 
 The turn starts a new session from Vellum's full labelled history when there is
