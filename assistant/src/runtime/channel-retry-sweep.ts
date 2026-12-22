@@ -764,6 +764,7 @@ export async function sweepFailedEvents(
           // the turn's final message; the turn boundary lets delivery fall
           // through to the real reply written earlier in the same turn.
           ...(event.messageId ? { sinceMessageId: event.messageId } : {}),
+          inboundEventId: event.id,
           startFromSegment: event.deliveredSegmentCount,
           ...(priorStreamMessageTs ? { messageTs: priorStreamMessageTs } : {}),
           onSegmentDelivered: (count) =>

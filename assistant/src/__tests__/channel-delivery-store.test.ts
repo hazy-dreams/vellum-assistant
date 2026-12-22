@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import { eq } from "drizzle-orm";
 
@@ -12,7 +19,7 @@ import {
   clearPayload,
   findMessageByProviderMessageId,
   findMessageBySourceId,
-  findOvertakenSourceMessageId,
+  findMessageToQuote,
   linkMessage,
   recordInbound,
   recordOutboundPost,
@@ -893,30 +900,86 @@ describe("channel-delivery-store", () => {
     expect(r1.eventId).not.toBe(r2.eventId);
   });
 
-  // ── findOvertakenSourceMessageId ──────────────────────────────────
+  // ── findMessageToQuote ────────────────────────────────────────────
 
-  test("names the answered message only once a newer one has arrived", () => {
-    const text = (id: string, chat = "chat-1") =>
-      recordInbound("imessage", chat, id, { sourceMessageId: id });
-    const first = text("bubble-1");
-    insertMessage("row-1", first.conversationId);
-    linkMessage(first.eventId, "row-1");
-    expect(findOvertakenSourceMessageId("row-1")).toBeUndefined();
+  describe("findMessageToQuote", () => {
+    let clock = 0;
+    const tick = () => setSystemTime(new Date((clock += 1_000)));
+    const text = (id: string, { chat = "chat-1", startsTurn = true } = {}) => {
+      tick();
+      const event = recordInbound("imessage", chat, id, {
+        sourceMessageId: id,
+      });
+      if (startsTurn) {
+        storePayload(event.eventId, { content: id });
+      }
+      return event;
+    };
+    const post = (rowId: string, id: string, conversationId: string) => {
+      tick();
+      recordOutboundPost({
+        sourceChannel: "imessage",
+        externalChatId: "chat-1",
+        providerMessageId: id,
+        messageId: rowId,
+        conversationId,
+      });
+    };
 
-    // An edit, a vote, a reaction or another chat's message is not one.
-    recordInbound("imessage", "chat-1", "edit-1", {
-      sourceMessageId: "bubble-1",
+    beforeEach(() => {
+      clock = Date.UTC(2026, 0, 1);
     });
-    recordInbound("imessage", "chat-1", "reaction-1");
-    text("elsewhere", "chat-2");
-    expect(findOvertakenSourceMessageId("row-1")).toBeUndefined();
+    afterEach(() => {
+      setSystemTime();
+    });
 
-    const second = text("bubble-2");
-    insertMessage("row-2", second.conversationId);
-    linkMessage(second.eventId, "row-2");
-    expect(findOvertakenSourceMessageId("row-1")).toBe("bubble-1");
-    expect(findOvertakenSourceMessageId("row-2")).toBeUndefined();
-    expect(findOvertakenSourceMessageId("unknown-row")).toBeUndefined();
+    test("keeps a reply of several messages plain while nothing lands in between", () => {
+      const a = text("a");
+      insertMessage("a-ack", a.conversationId);
+      expect(findMessageToQuote(a.eventId, ["a-ack"])).toBeUndefined();
+      post("a-ack", "a-1", a.conversationId);
+      expect(findMessageToQuote(a.eventId, ["a-ack"])).toBeUndefined();
+    });
+
+    test("quotes once per pile-up, for the overtaken turn and the waiting one", () => {
+      const a = text("a");
+      insertMessage("a-ack", a.conversationId);
+      insertMessage("a-result", a.conversationId);
+      insertMessage("b-reply", a.conversationId);
+      const turnA = ["a-ack", "a-result"];
+      post("a-ack", "a-1", a.conversationId);
+
+      const b = text("b");
+      expect(findMessageToQuote(a.eventId, turnA)).toBe("a");
+      post("a-result", "a-2", a.conversationId);
+      expect(findMessageToQuote(a.eventId, turnA)).toBeUndefined();
+
+      expect(findMessageToQuote(b.eventId, ["b-reply"])).toBe("b");
+      post("b-reply", "b-1", a.conversationId);
+      expect(findMessageToQuote(b.eventId, ["b-reply"])).toBeUndefined();
+
+      const c = text("c");
+      expect(findMessageToQuote(c.eventId, [])).toBeUndefined();
+    });
+
+    test("ignores an edit, a reaction, another chat and a consumed answer", () => {
+      const a = text("a");
+      tick();
+      const edit = recordInbound("imessage", "chat-1", "edit-1", {
+        sourceMessageId: "a",
+      });
+      storePayload(edit.eventId, { content: "a, edited" });
+      const reaction = recordInbound("imessage", "chat-1", "reaction-1");
+      storePayload(reaction.eventId, { content: "reaction" });
+      text("elsewhere", { chat: "chat-2" });
+      text("yes", { startsTurn: false });
+      expect(findMessageToQuote(a.eventId, [])).toBeUndefined();
+
+      text("b");
+      expect(findMessageToQuote(a.eventId, [])).toBe("a");
+      expect(findMessageToQuote(edit.eventId, [])).toBeUndefined();
+      expect(findMessageToQuote("unknown-event", [])).toBeUndefined();
+    });
   });
 
   // ── linkMessage + findMessageBySourceId ───────────────────────────

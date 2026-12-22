@@ -678,15 +678,17 @@ export function findMessageBySourceId(
 }
 
 /**
- * The provider id of the message a stored user message came from, when the
- * person has written again in that conversation since. Undefined while it is
- * still the newest, and for a row no inbound message created.
+ * The provider id of the message an inbound event carried, when the last thing
+ * in its chat is neither that message nor a post of the turn answering it.
+ * Undefined otherwise, and for an event that is not itself a message: an edit
+ * or a button press names another message as its source.
  *
- * Only events that are themselves a message count: an edit or a button press
- * names another message as its source.
+ * A message counts once its payload is stored, which happens when it is handed
+ * to a turn. One consumed on the way in, such as an approval answer, does not.
  */
-export function findOvertakenSourceMessageId(
-  userMessageId: string,
+export function findMessageToQuote(
+  eventId: string,
+  turnMessageIds: readonly string[],
 ): string | undefined {
   const db = getDb();
   const isMessage = eq(
@@ -695,31 +697,56 @@ export function findOvertakenSourceMessageId(
   );
   const own = db
     .select({
-      rowid: sql<number>`rowid`,
-      conversationId: channelInboundEvents.conversationId,
       sourceChannel: channelInboundEvents.sourceChannel,
+      externalChatId: channelInboundEvents.externalChatId,
       sourceMessageId: channelInboundEvents.sourceMessageId,
     })
     .from(channelInboundEvents)
-    .where(and(eq(channelInboundEvents.messageId, userMessageId), isMessage))
+    .where(and(eq(channelInboundEvents.id, eventId), isMessage))
     .get();
   if (!own?.sourceMessageId) {
     return undefined;
   }
-  const newer = db
-    .select({ id: channelInboundEvents.id })
+  const lastMessage = db
+    .select({
+      sourceMessageId: channelInboundEvents.sourceMessageId,
+      createdAt: channelInboundEvents.createdAt,
+    })
     .from(channelInboundEvents)
     .where(
       and(
-        eq(channelInboundEvents.conversationId, own.conversationId),
         eq(channelInboundEvents.sourceChannel, own.sourceChannel),
+        eq(channelInboundEvents.externalChatId, own.externalChatId),
         isMessage,
-        sql`rowid > ${own.rowid}`,
+        isNotNull(channelInboundEvents.rawPayload),
       ),
     )
+    .orderBy(desc(channelInboundEvents.createdAt), desc(sql`rowid`))
     .limit(1)
     .get();
-  return newer ? own.sourceMessageId : undefined;
+  const lastPost = db
+    .select({
+      messageId: channelOutboundPosts.messageId,
+      createdAt: channelOutboundPosts.createdAt,
+    })
+    .from(channelOutboundPosts)
+    .where(
+      and(
+        eq(channelOutboundPosts.sourceChannel, own.sourceChannel),
+        eq(channelOutboundPosts.externalChatId, own.externalChatId),
+      ),
+    )
+    .orderBy(desc(channelOutboundPosts.createdAt), desc(sql`rowid`))
+    .limit(1)
+    .get();
+  const postIsLast =
+    lastPost !== undefined &&
+    (lastMessage === undefined || lastPost.createdAt >= lastMessage.createdAt);
+  const lastBelongsToTurn = postIsLast
+    ? turnMessageIds.includes(lastPost.messageId)
+    : lastMessage === undefined ||
+      lastMessage.sourceMessageId === own.sourceMessageId;
+  return lastBelongsToTurn ? undefined : own.sourceMessageId;
 }
 
 /**
