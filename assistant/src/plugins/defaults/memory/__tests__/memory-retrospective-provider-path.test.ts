@@ -357,6 +357,7 @@ function makeForkConversationDouble(): Conversation {
     currentTurnTrustContext: undefined,
     wakePersonaOverride: undefined,
     contextWindowManager: { estimateInputTokens: () => 0 },
+    compactsItself: () => false,
     getTurnChannelContext: () => null,
     getTurnInterfaceContext: () => null,
     buildCurrentSystemPrompt: () => "test-system-prompt",

@@ -86,7 +86,7 @@ Then open **Settings > General > Pair a device** in the web app and scan the cod
 
 ## 2. Choose a model
 
-Sign in to Claude Code on the same Mac with your Claude subscription, then pick Claude in **Settings → AI** in the web app. The details and limits are in [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md). To use ChatGPT instead, sign in to your ChatGPT subscription from the same settings page; the model list comes from OpenAI's live list.
+Sign in to Claude Code on the same Mac with your Claude subscription, then pick Claude in **Settings → AI** in the web app. The details and limits are in [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md). To use ChatGPT instead, sign in to your ChatGPT subscription from the same settings page; the model list comes from OpenAI's live list. Install the ChatGPT Mac app or Codex on the same Mac and ChatGPT chats run in Codex, which keeps the model's reasoning between messages. The details are in [assistant/docs/chatgpt-subscription.md](assistant/docs/chatgpt-subscription.md).
 
 ## 3. Optional: text your assistant over iMessage
 

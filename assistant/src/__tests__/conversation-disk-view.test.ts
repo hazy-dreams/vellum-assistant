@@ -14,6 +14,7 @@ const workspaceDir = process.env.VELLUM_WORKSPACE_DIR!;
 const conversationsDir = join(workspaceDir, "conversations");
 mkdirSync(conversationsDir, { recursive: true });
 
+import { hash } from "../agent/session-anchor.js";
 import {
   linkAttachmentToMessage,
   uploadAttachment,
@@ -39,6 +40,7 @@ import {
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { rawRun } from "../persistence/raw-query.js";
+import { writeCodexSession } from "../providers/openai/codex-session/state.js";
 await initializeDb();
 
 function resetTables() {
@@ -675,6 +677,30 @@ describe("removeConversationDir", () => {
   test("handles non-existent directory gracefully", () => {
     // Should not throw
     removeConversationDir("nonexistent", Date.now());
+  });
+
+  test("deletes the Codex session kept elsewhere", () => {
+    const now = Date.now();
+    const recordPath = join(conversationsDir, "codex-record.jsonl");
+    mkdirSync(conversationsDir, { recursive: true });
+    writeFileSync(recordPath, "record");
+    writeCodexSession(getConversationDirPath("conv-codex", now), {
+      version: 1,
+      threadId: "thread",
+      recordPath,
+      marks: [
+        {
+          seen: [hash("block")],
+          seenPosition: 0,
+          replied: true,
+          contextTokens: 1,
+        },
+      ],
+    });
+
+    removeConversationDir("conv-codex", now);
+
+    expect(existsSync(recordPath)).toBe(false);
   });
 
   test("removes both new-format and legacy directories when both exist", () => {

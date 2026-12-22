@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
-import { parseDirectives } from "../../daemon/assistant-attachments.js";
 import {
   isDecodableTextMimeType,
   keepFileAsWorkspaceRef,
@@ -19,9 +18,15 @@ import type {
 } from "../../providers/types.js";
 import { ConfigError } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
+import {
+  findLastSeen,
+  hash,
+  HashSchema,
+  lastSeenMark,
+  splitAfterLastSeen,
+} from "../session-anchor.js";
 
 const SESSION_FILENAME = ".claude-sdk-session.json";
-const HashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const SessionSchema = z
   .object({
     version: z.literal(3),
@@ -71,117 +76,7 @@ async function withSessionLock<T>(
   }
 }
 
-function hash(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
-
 const sessionLog = getLogger("claude-sdk-session");
-
-/**
- * Identifies a block by what Claude saw, ignoring fields only Vellum keeps and
- * the attachment tags Vellum strips from saved replies.
- */
-function blockAnchor(
-  role: Message["role"],
-  block: ContentBlock,
-): string | undefined {
-  switch (block.type) {
-    case "text": {
-      const text = parseDirectives(block.text).cleanText;
-      return text.trim() ? hash([role, block.type, text]) : undefined;
-    }
-    case "tool_use":
-    case "server_tool_use":
-      return hash([role, block.type, block.id]);
-    case "tool_result":
-    case "web_search_tool_result":
-      return hash([role, block.type, block.tool_use_id]);
-    case "image":
-    case "file":
-      return hash([
-        role,
-        block.type,
-        block.source.type === "workspace_ref"
-          ? block.source.attachmentId
-          : (block._attachmentId ?? block.source.data),
-      ]);
-    default:
-      return undefined;
-  }
-}
-
-interface BlockPosition {
-  message: number;
-  block: number;
-  anchor: string | undefined;
-}
-
-/** Every non-UI block in order, so positions survive UI decoration. */
-function blockPositions(messages: Message[]): BlockPosition[] {
-  return messages.flatMap(({ role, content }, message) =>
-    content.flatMap((block, index) =>
-      block.type === "ui_surface"
-        ? []
-        : [{ message, block: index, anchor: blockAnchor(role, block) }],
-    ),
-  );
-}
-
-type SeenMark = Pick<SessionState, "lastSeen" | "lastSeenPosition">;
-
-function lastSeenMark(messages: Message[]): SeenMark {
-  const positions = blockPositions(messages);
-  for (let index = positions.length - 1; index >= 0; index--) {
-    const { anchor } = positions[index]!;
-    if (anchor) {
-      return { lastSeen: anchor, lastSeenPosition: index };
-    }
-  }
-  return {};
-}
-
-/**
- * The block Claude saw last. A repeated block (the same text sent twice)
- * resolves to the copy nearest the saved position.
- */
-function findLastSeen(
-  messages: Message[],
-  { lastSeen, lastSeenPosition = 0 }: SeenMark,
-): BlockPosition | undefined {
-  let match: BlockPosition | undefined;
-  let distance = Infinity;
-  blockPositions(messages).forEach((position, index) => {
-    const gap = Math.abs(index - lastSeenPosition);
-    if (position.anchor === lastSeen && gap < distance) {
-      match = position;
-      distance = gap;
-    }
-  });
-  return lastSeen ? match : undefined;
-}
-
-/** Splits history after the block Claude saw last. */
-function splitAfterLastSeen(
-  messages: Message[],
-  mark: SeenMark,
-): [Message[], Message[]] | undefined {
-  const match = findLastSeen(messages, mark);
-  if (!match) {
-    return undefined;
-  }
-  const { role, content } = messages[match.message]!;
-  const tail = content.slice(match.block + 1);
-  return [
-    [
-      ...messages.slice(0, match.message),
-      { role, content: content.slice(0, match.block + 1) },
-    ],
-    [
-      ...(tail.length > 0 ? [{ role, content: tail }] : []),
-      ...messages.slice(match.message + 1),
-    ],
-  ];
-}
 
 function hasUserRequest(message: Message): boolean {
   return (

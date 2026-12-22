@@ -22,6 +22,7 @@ import type {
   Provider,
   ProviderResponse,
   SendMessageOptions,
+  ToolDefinition,
 } from "../types.js";
 import { ContextOverflowError } from "../types.js";
 import { wrapUnparseableToolArgs } from "../unparseable-tool-args.js";
@@ -79,6 +80,14 @@ export interface OpenAIResponsesProviderOptions {
   /** Static HTTP headers sent with every request (e.g. OpenRouter app
    *  attribution). Merged under any per-request attribution headers. */
   requestHeaders?: Record<string, string>;
+}
+
+export interface StreamResponseOptions {
+  onEvent?: SendMessageOptions["onEvent"];
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+  /** Sees every raw stream event, before it is interpreted. */
+  onStreamEvent?: (event: ResponsesStreamEvent) => void;
 }
 
 /** Map our internal effort values to the Responses API reasoning.effort parameter.
@@ -193,7 +202,7 @@ function modelSupportsVerbosity(model: string): boolean {
 }
 
 /** Loosely-typed Responses stream event to avoid `any` while the SDK types settle. */
-interface ResponsesStreamEvent {
+export interface ResponsesStreamEvent {
   type: string;
   delta?: string;
   /** Present on function_call_arguments.done — the complete final arguments. */
@@ -208,6 +217,8 @@ interface ResponsesStreamEvent {
     incomplete_details?: {
       reason?: "max_output_tokens" | "content_filter";
     } | null;
+    /** Present on response.failed. */
+    error?: { code?: string | null; message?: string } | null;
     /** Full output items array — preserved as part of rawResponse for the
      *  LLM context normalizer, which uses its presence to detect Responses
      *  API payloads in stored diagnostics. */
@@ -243,11 +254,34 @@ const STAMPABLE_PART_TYPES = new Set([
  *  beyond that budget are dead weight, so the marker ladder stops there. */
 const PROMPT_CACHE_MAX_BREAKPOINTS = 50;
 
-/** Minimal structural view of a Responses `input` message item. */
-interface ResponsesMessageItem {
-  type?: string;
+/** Structural view of a Responses `input` item. */
+export interface ResponsesInputItem {
+  type: string;
   role?: string;
   content?: Array<Record<string, unknown>>;
+  call_id?: string;
+  name?: string;
+  arguments?: string;
+  output?: string;
+}
+
+/** HTTP statuses matching the codes a `response.failed` event carries. */
+const FAILED_RESPONSE_STATUS: Record<string, number> = {
+  context_length_exceeded: 400,
+  invalid_prompt: 400,
+  insufficient_quota: 429,
+  rate_limit_exceeded: 429,
+};
+
+/** The error a `response.failed` stream event reports, as the SDK raises errors. */
+function responseFailedError(event: ResponsesStreamEvent): Error {
+  const failure = event.response?.error;
+  return new OpenAI.APIError(
+    FAILED_RESPONSE_STATUS[failure?.code ?? ""] ?? 500,
+    failure ?? undefined,
+    failure?.message ?? "The model could not finish its reply",
+    undefined,
+  );
 }
 
 /**
@@ -306,8 +340,6 @@ export class OpenAIResponsesProvider implements Provider {
     const configObj = config as Record<string, unknown> | undefined;
     const maxTokens = configObj?.max_tokens as number | undefined;
     const modelOverride = configObj?.model as string | undefined;
-    const effort = configObj?.effort as string | undefined;
-    const verbosity = configObj?.verbosity as string | undefined;
     const usageAttributionHeaders = configObj?.usageAttributionHeaders as
       | Record<string, string>
       | undefined;
@@ -321,24 +353,19 @@ export class OpenAIResponsesProvider implements Provider {
       configObj.promptCacheKey.length > 0
         ? (configObj.promptCacheKey as string)
         : undefined;
-    let inspectableRequest: unknown | undefined;
+    const effectiveModel = modelOverride ?? this.model;
+    const params: Record<string, unknown> = {
+      model: effectiveModel,
+      ...(this.codexSubscription ? { store: false } : {}),
+    };
 
     try {
-      const effectiveModel = modelOverride ?? this.model;
       recordProviderRequestDiagnostics({ model_id: effectiveModel });
       const input = await this.toResponsesInput(messages);
-
-      const params: Record<string, unknown> = {
-        model: effectiveModel,
-        input,
-        ...(this.codexSubscription ? { store: false } : {}),
-      };
+      params.input = input;
 
       if (systemPrompt) {
-        params.instructions = systemPrompt.replaceAll(
-          SYSTEM_PROMPT_CACHE_BOUNDARY,
-          "\n\n",
-        );
+        params.instructions = this.toInstructions(systemPrompt);
       }
 
       // A per-conversation prompt-cache key gives OpenAI's cache router a
@@ -381,32 +408,15 @@ export class OpenAIResponsesProvider implements Provider {
         params.max_output_tokens = maxTokens;
       }
 
-      const reasoningEffort = effort
-        ? mapResponsesReasoningEffort(effort, effectiveModel)
-        : undefined;
-      if (reasoningEffort) {
-        // Request a human-readable reasoning summary whenever the model will
-        // reason — without it the Responses API emits no visible thinking at
-        // all. "auto" resolves to the richest level the model supports
-        // (older o-series models reject "concise"/"detailed"). The retry
-        // layer encodes the user's thinking toggle as `effort` for this
-        // provider, so `"none"` is the disabled state and gets no summary.
-        // The Codex subscription endpoint is param-sensitive (it already
-        // forces `store: false` and rejects `max_output_tokens`), so its
-        // wire shape is left untouched.
-        params.reasoning =
-          reasoningEffort === "none" || this.codexSubscription
-            ? { effort: reasoningEffort }
-            : { effort: reasoningEffort, summary: "auto" };
-      }
-
-      if (
-        verbosity &&
-        VALID_VERBOSITIES.has(verbosity) &&
-        modelSupportsVerbosity(modelOverride ?? this.model)
-      ) {
-        params.text = { verbosity };
-      }
+      Object.assign(
+        params,
+        this.outputControls(effectiveModel, configObj, {
+          // The Codex subscription endpoint is param-sensitive (it already
+          // forces `store: false` and rejects `max_output_tokens`), so its
+          // wire shape is left untouched.
+          reasoningSummary: !this.codexSubscription,
+        }),
+      );
 
       // Sampling params (`top_p`/`temperature`) are intentionally NOT forwarded
       // on the Responses path. OpenAI reasoning models (o-series, GPT-5
@@ -419,31 +429,7 @@ export class OpenAIResponsesProvider implements Provider {
       // `top_p` normally.
 
       if (tools && tools.length > 0) {
-        if (
-          this.useNativeWebSearch &&
-          tools.some((t) => t.name === "web_search")
-        ) {
-          const otherTools = tools.filter((t) => t.name !== "web_search");
-          const mappedOther = otherTools.map((t) => ({
-            type: "function" as const,
-            name: t.name,
-            description: t.description,
-            parameters: t.input_schema,
-            strict: null,
-          }));
-          const webSearchTool = this.codexSubscription
-            ? { type: "web_search" as const, external_web_access: false }
-            : { type: "web_search_preview" as const };
-          params.tools = [...mappedOther, webSearchTool];
-        } else {
-          params.tools = tools.map((t) => ({
-            type: "function" as const,
-            name: t.name,
-            description: t.description,
-            parameters: t.input_schema,
-            strict: null,
-          }));
-        }
+        params.tools = this.toResponsesTools(tools);
 
         // Honor a caller-supplied tool_choice (e.g. `{ type: "none" }` to force
         // a text-only answer, or `{ type: "tool", name }` for a forced call).
@@ -457,8 +443,97 @@ export class OpenAIResponsesProvider implements Provider {
       }
 
       Object.assign(params, this.buildExtraCreateParams(options));
-      inspectableRequest = params;
+    } catch (error) {
+      throw this.toProviderError(error, signal);
+    }
 
+    return this.streamResponse(params, {
+      onEvent,
+      signal,
+      headers: {
+        ...(usageAttributionHeaders ?? {}),
+        ...(perRequestHeaders ?? {}),
+        // Spread last so a caller-supplied header cannot split the replica
+        // pin away from `prompt_cache_key`.
+        ...(this.codexSubscription
+          ? codexPromptCacheHeaders(promptCacheKey)
+          : {}),
+      },
+    });
+  }
+
+  /**
+   * The `reasoning` and `text` params for the caller's effort and verbosity.
+   *
+   * `reasoningSummary` requests a human-readable reasoning summary whenever
+   * the model will reason: without it the Responses API emits no visible
+   * thinking at all. "auto" resolves to the richest level the model supports
+   * (older o-series models reject "concise"/"detailed"). The retry layer
+   * encodes the user's thinking toggle as `effort` for this provider, so
+   * `"none"` is the disabled state and gets no summary.
+   */
+  outputControls(
+    model: string,
+    config: Record<string, unknown> | undefined,
+    { reasoningSummary }: { reasoningSummary: boolean },
+  ): Record<string, unknown> {
+    const effort = config?.effort as string | undefined;
+    const verbosity = config?.verbosity as string | undefined;
+    const reasoningEffort = effort
+      ? mapResponsesReasoningEffort(effort, model)
+      : undefined;
+    return {
+      ...(reasoningEffort
+        ? {
+            reasoning:
+              reasoningEffort === "none" || !reasoningSummary
+                ? { effort: reasoningEffort }
+                : { effort: reasoningEffort, summary: "auto" },
+          }
+        : {}),
+      ...(verbosity &&
+      VALID_VERBOSITIES.has(verbosity) &&
+      modelSupportsVerbosity(model)
+        ? { text: { verbosity } }
+        : {}),
+    };
+  }
+
+  toInstructions(systemPrompt: string): string {
+    return systemPrompt.replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY, "\n\n");
+  }
+
+  /** Tool definitions as the Responses API takes them. */
+  toResponsesTools(tools: ToolDefinition[]): Array<Record<string, unknown>> {
+    const native =
+      this.useNativeWebSearch && tools.some((t) => t.name === "web_search");
+    return [
+      ...tools
+        .filter((t) => !native || t.name !== "web_search")
+        .map((t) => ({
+          type: "function",
+          name: t.name,
+          description: t.description,
+          parameters: t.input_schema,
+          strict: null,
+        })),
+      ...(native
+        ? [
+            this.codexSubscription
+              ? { type: "web_search", external_web_access: false }
+              : { type: "web_search_preview" },
+          ]
+        : []),
+    ];
+  }
+
+  /** Sends one Responses request body and collects its streamed reply. */
+  async streamResponse(
+    params: Record<string, unknown>,
+    options: StreamResponseOptions = {},
+  ): Promise<ProviderResponse> {
+    const { onEvent, signal, onStreamEvent } = options;
+    try {
       const { signal: timeoutSignal, cleanup: cleanupTimeout } =
         createStreamTimeout(this.streamTimeoutMs, signal);
 
@@ -476,7 +551,8 @@ export class OpenAIResponsesProvider implements Provider {
       // Track web search call item IDs so we can emit server_tool_complete.
       const webSearchCallIds: string[] = [];
       let finishReason = "unknown";
-      let responseModel = modelOverride ?? this.model;
+      let responseModel =
+        typeof params.model === "string" ? params.model : this.model;
       let inputTokens = 0;
       let outputTokens = 0;
       let reasoningTokens = 0;
@@ -498,13 +574,7 @@ export class OpenAIResponsesProvider implements Provider {
         };
         const requestHeaders = {
           ...this.requestHeaders,
-          ...(usageAttributionHeaders ?? {}),
-          ...(perRequestHeaders ?? {}),
-          // Spread last so a caller-supplied header cannot split the replica
-          // pin away from `prompt_cache_key`.
-          ...(this.codexSubscription
-            ? codexPromptCacheHeaders(promptCacheKey)
-            : {}),
+          ...(options.headers ?? {}),
         };
         const stream = await responsesApi.create(
           { ...params, stream: true },
@@ -517,7 +587,11 @@ export class OpenAIResponsesProvider implements Provider {
         );
 
         for await (const event of stream) {
+          onStreamEvent?.(event);
           switch (event.type) {
+            case "response.failed":
+              throw responseFailedError(event);
+
             case "response.output_text.delta": {
               const delta = event.delta;
               if (delta) {
@@ -740,113 +814,121 @@ export class OpenAIResponsesProvider implements Provider {
         rawResponse: rawFinalResponse,
       };
     } catch (error) {
-      const abortReason =
-        signal?.aborted && isAbortReason(signal.reason)
-          ? signal.reason
-          : undefined;
-      if (error instanceof OpenAI.APIError) {
-        const normalized = normalizeOpenAIAPIError(error);
-        if (this.codexSubscription) {
-          log.warn(
-            {
-              status: error.status,
-              message: normalized.message,
-              requestId: normalized.requestId,
-            },
-            "Codex endpoint raw error response",
-          );
-        }
-        const formattedMessage = formatNormalizedOpenAIAPIError(
-          this.providerLabel,
-          error.status,
-          normalized,
+      throw this.toProviderError(error, signal, params);
+    }
+  }
+
+  private toProviderError(
+    error: unknown,
+    signal: AbortSignal | undefined,
+    inspectableRequest?: Record<string, unknown>,
+  ): ProviderError {
+    const abortReason =
+      signal?.aborted && isAbortReason(signal.reason)
+        ? signal.reason
+        : undefined;
+    if (error instanceof OpenAI.APIError) {
+      const normalized = normalizeOpenAIAPIError(error);
+      if (this.codexSubscription) {
+        log.warn(
+          {
+            status: error.status,
+            message: normalized.message,
+            requestId: normalized.requestId,
+          },
+          "Codex endpoint raw error response",
         );
-        const overflow = detectOpenAICompatibleContextOverflow(
-          error,
-          normalized.message,
-        );
-        if (overflow) {
-          throw new ContextOverflowError(formattedMessage, this.name, {
-            actualTokens: overflow.actualTokens,
-            maxTokens: overflow.maxTokens,
-            statusCode: error.status,
+      }
+      const formattedMessage = formatNormalizedOpenAIAPIError(
+        this.providerLabel,
+        error.status,
+        normalized,
+      );
+      const overflow = detectOpenAICompatibleContextOverflow(
+        error,
+        normalized.message,
+      );
+      if (overflow) {
+        return new ContextOverflowError(formattedMessage, this.name, {
+          actualTokens: overflow.actualTokens,
+          maxTokens: overflow.maxTokens,
+          statusCode: error.status,
+          cause: error,
+          ...(inspectableRequest !== undefined
+            ? { rawRequest: inspectableRequest }
+            : {}),
+        });
+      }
+      const retryAfterMs = extractRetryAfterMs(error.headers);
+      // `cause` keeps the SDK error's errno-bearing chain reachable for
+      // network-shape classification (`isRetryableNetworkError` walks it).
+      const errorOptions: {
+        cause?: unknown;
+        retryAfterMs?: number;
+        abortReason?: unknown;
+        apiErrorCode?: string;
+        apiErrorType?: string;
+        apiErrorParam?: string;
+        requestId?: string;
+        rawBody?: string;
+        rawRequest?: unknown;
+        reason?: ProviderErrorReason;
+      } = { cause: error };
+      if (retryAfterMs !== undefined) {
+        errorOptions.retryAfterMs = retryAfterMs;
+      }
+      if (abortReason) {
+        errorOptions.abortReason = abortReason;
+      }
+      if (normalized.apiErrorCode) {
+        errorOptions.apiErrorCode = normalized.apiErrorCode;
+      }
+      if (normalized.apiErrorType) {
+        errorOptions.apiErrorType = normalized.apiErrorType;
+      }
+      if (normalized.apiErrorParam) {
+        errorOptions.apiErrorParam = normalized.apiErrorParam;
+      }
+      if (normalized.requestId) {
+        errorOptions.requestId = normalized.requestId;
+      }
+      if (normalized.rawBody) {
+        errorOptions.rawBody = normalized.rawBody;
+      }
+      if (normalized.reason) {
+        errorOptions.reason = normalized.reason;
+      }
+      if (inspectableRequest !== undefined) {
+        errorOptions.rawRequest = inspectableRequest;
+      }
+      return new ProviderError(
+        formattedMessage,
+        this.name,
+        error.status,
+        errorOptions,
+      );
+    }
+    return new ProviderError(
+      `${this.providerLabel} request failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      this.name,
+      undefined,
+      abortReason
+        ? {
+            cause: error,
+            abortReason,
+            ...(inspectableRequest !== undefined
+              ? { rawRequest: inspectableRequest }
+              : {}),
+          }
+        : {
             cause: error,
             ...(inspectableRequest !== undefined
               ? { rawRequest: inspectableRequest }
               : {}),
-          });
-        }
-        const retryAfterMs = extractRetryAfterMs(error.headers);
-        // `cause` keeps the SDK error's errno-bearing chain reachable for
-        // network-shape classification (`isRetryableNetworkError` walks it).
-        const errorOptions: {
-          cause?: unknown;
-          retryAfterMs?: number;
-          abortReason?: unknown;
-          apiErrorCode?: string;
-          apiErrorType?: string;
-          apiErrorParam?: string;
-          requestId?: string;
-          rawBody?: string;
-          rawRequest?: unknown;
-          reason?: ProviderErrorReason;
-        } = { cause: error };
-        if (retryAfterMs !== undefined) {
-          errorOptions.retryAfterMs = retryAfterMs;
-        }
-        if (abortReason) {
-          errorOptions.abortReason = abortReason;
-        }
-        if (normalized.apiErrorCode) {
-          errorOptions.apiErrorCode = normalized.apiErrorCode;
-        }
-        if (normalized.apiErrorType) {
-          errorOptions.apiErrorType = normalized.apiErrorType;
-        }
-        if (normalized.apiErrorParam) {
-          errorOptions.apiErrorParam = normalized.apiErrorParam;
-        }
-        if (normalized.requestId) {
-          errorOptions.requestId = normalized.requestId;
-        }
-        if (normalized.rawBody) {
-          errorOptions.rawBody = normalized.rawBody;
-        }
-        if (normalized.reason) {
-          errorOptions.reason = normalized.reason;
-        }
-        if (inspectableRequest !== undefined) {
-          errorOptions.rawRequest = inspectableRequest;
-        }
-        throw new ProviderError(
-          formattedMessage,
-          this.name,
-          error.status,
-          errorOptions,
-        );
-      }
-      throw new ProviderError(
-        `${this.providerLabel} request failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        this.name,
-        undefined,
-        abortReason
-          ? {
-              cause: error,
-              abortReason,
-              ...(inspectableRequest !== undefined
-                ? { rawRequest: inspectableRequest }
-                : {}),
-            }
-          : {
-              cause: error,
-              ...(inspectableRequest !== undefined
-                ? { rawRequest: inspectableRequest }
-                : {}),
-            },
-      );
-    }
+          },
+    );
   }
 
   /**
@@ -863,19 +945,24 @@ export class OpenAIResponsesProvider implements Provider {
   /**
    * Convert neutral messages to Responses API input items.
    *
-   * System prompt is NOT included here — it goes into the `instructions` param.
+   * System prompt is NOT included here: it goes into the `instructions` param.
+   * `priorCallIds` are calls the recipient already holds, so results for them
+   * pair up even though `messages` starts after the call.
    */
-  private async toResponsesInput(messages: Message[]): Promise<unknown[]> {
+  async toResponsesInput(
+    messages: Message[],
+    priorCallIds?: Iterable<string>,
+  ): Promise<ResponsesInputItem[]> {
     // Swap any persisted attachment references back to inline base64 before
     // serializing, so the block transforms below can read `source.data`.
     messages = await resolveMediaReferences(messages);
-    const result: unknown[] = [];
+    const result: ResponsesInputItem[] = [];
 
     // `call_id`s emitted as `function_call` items earlier in this request.
     // The API rejects a `function_call_output` whose `call_id` has no
     // preceding `function_call`, so tool results are only serialized as
     // outputs when their call was emitted first (backward matches only).
-    const emittedCallIds = new Set<string>();
+    const emittedCallIds = new Set<string>(priorCallIds);
     for (const msg of messages) {
       if (msg.role === "assistant") {
         this.appendAssistantItems(result, msg, emittedCallIds);
@@ -925,16 +1012,14 @@ export class OpenAIResponsesProvider implements Provider {
    * (exact-prefix matching) — the same blast radius implicit mode has.
    */
   private applyPromptCacheBreakpoints(
-    input: unknown[],
+    input: ResponsesInputItem[],
     opts: { disableTurnStartCache: boolean },
   ): void {
-    const items = input as ResponsesMessageItem[];
-
     // The item's final content part when it can carry a marker
     // (STAMPABLE_PART_TYPES), else undefined. Selection and stamping both key
     // off this, so the selector never nominates an item the stamper would skip.
     const stampableLastPart = (
-      it: ResponsesMessageItem | undefined,
+      it: ResponsesInputItem | undefined,
     ): Record<string, unknown> | undefined => {
       const content = it?.content;
       if (!Array.isArray(content) || content.length === 0) {
@@ -952,7 +1037,7 @@ export class OpenAIResponsesProvider implements Provider {
     // re-bills every tool-loop iteration. Mirrors the Anthropic client's
     // findUserTextMsgIdx.
     const isMarkableUserItem = (
-      it: ResponsesMessageItem | undefined,
+      it: ResponsesInputItem | undefined,
     ): boolean => {
       if (it?.type !== "message" || it.role !== "user") {
         return false;
@@ -969,11 +1054,11 @@ export class OpenAIResponsesProvider implements Provider {
 
     const candidates: number[] = [];
     for (
-      let i = items.length - 1;
+      let i = input.length - 1;
       i >= 0 && candidates.length < PROMPT_CACHE_MAX_BREAKPOINTS;
       i--
     ) {
-      if (isMarkableUserItem(items[i])) {
+      if (isMarkableUserItem(input[i])) {
         candidates.push(i);
       }
     }
@@ -990,7 +1075,7 @@ export class OpenAIResponsesProvider implements Provider {
       if (opts.disableTurnStartCache && idx === candidates[0]) {
         continue;
       }
-      const last = stampableLastPart(items[idx]);
+      const last = stampableLastPart(input[idx]);
       if (last) {
         last.prompt_cache_breakpoint = { mode: "explicit" };
       }
@@ -1003,7 +1088,7 @@ export class OpenAIResponsesProvider implements Provider {
    * user-item conversion can pair `tool_result` blocks against it.
    */
   private appendAssistantItems(
-    result: unknown[],
+    result: ResponsesInputItem[],
     msg: Message,
     emittedCallIds: Set<string>,
   ): void {
@@ -1059,7 +1144,7 @@ export class OpenAIResponsesProvider implements Provider {
    * plain user message instead of dropped.
    */
   private appendUserItems(
-    result: unknown[],
+    result: ResponsesInputItem[],
     msg: Message,
     emittedCallIds: Set<string>,
   ): void {
@@ -1111,7 +1196,7 @@ export class OpenAIResponsesProvider implements Provider {
   }
 
   /** Convert user content blocks to a Responses API user message. */
-  private toResponsesUserMessage(blocks: ContentBlock[]): unknown {
+  private toResponsesUserMessage(blocks: ContentBlock[]): ResponsesInputItem {
     // Single text block — simple message
     if (blocks.length === 1 && blocks[0].type === "text") {
       return {
@@ -1123,7 +1208,7 @@ export class OpenAIResponsesProvider implements Provider {
       };
     }
 
-    const parts: unknown[] = [];
+    const parts: Array<Record<string, unknown>> = [];
     for (const block of blocks) {
       switch (block.type) {
         case "text":

@@ -47,6 +47,7 @@ import { HOOKS } from "../plugin-api/constants.js";
 import { forkConversationMemory } from "../plugins/defaults/memory/fork-conversation-memory.js";
 import { indexMessageNow } from "../plugins/defaults/memory/indexer.js";
 import { runHook } from "../plugins/pipeline.js";
+import { deleteAllCodexSessions } from "../providers/openai/codex-session/waiting.js";
 import type { ContentBlock } from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { publishConversationListAndMetadataChanged } from "../runtime/sync/resource-sync-events.js";
@@ -78,6 +79,7 @@ import {
   seedForkedConversationAttention,
 } from "./conversation-attention-store.js";
 import {
+  forkConversationSession,
   initConversationDir,
   removeConversationDir,
   syncMessageToDisk,
@@ -1776,6 +1778,7 @@ export function forkConversation(params: {
   for (const entry of diskSyncQueue) {
     syncMessageToDisk(entry.conversationId, entry.messageId, entry.createdAt);
   }
+  forkConversationSession(sourceConversation, forkedConversation);
 
   const persistedFork = getConversation(forkedConversation.id);
   if (!persistedFork) {
@@ -2390,6 +2393,7 @@ export async function forkConversationForRetrospective(params: {
         `Failed to load forked conversation ${fork.id} after creation`,
       );
     }
+    forkConversationSession(sourceConversation, persistedFork);
     return persistedFork;
   } catch (err) {
     try {
@@ -4347,6 +4351,12 @@ export async function clearAll(): Promise<{
     await clearMessagesLexicalIndex(getConfig());
   } catch (err) {
     log.warn({ err }, "clearAll: failed to clear messages lexical index");
+  }
+
+  try {
+    deleteAllCodexSessions();
+  } catch (err) {
+    log.warn({ err }, "clearAll: failed to delete Codex sessions");
   }
 
   // Clear the disk-view conversations directory and recreate it empty

@@ -58,6 +58,8 @@ import {
   parseClientOs,
   parseInterfaceId,
 } from "../../../channels/types.js";
+import { resolveEffectiveContextWindow } from "../../../config/llm-context-resolution.js";
+import { selectWinningProfile } from "../../../config/llm-resolver.js";
 import { isSkillImprovementActive } from "../../../config/memory-v3-gate.js";
 import type { AssistantConfig } from "../../../config/types.js";
 import { warmGuardianBindings } from "../../../contacts/guardian-delivery-reader.js";
@@ -536,7 +538,7 @@ export async function runForkBasedRetrospective(
   let wakeExitReason: AgentLoopExitReason | undefined;
   let threw: unknown;
   try {
-    const result = await wakeAgentForOpportunity({
+    const wakeOptions: Parameters<typeof wakeAgentForOpportunity>[0] = {
       conversationId: forkId,
       hint: "",
       source: MEMORY_RETROSPECTIVE_SOURCE,
@@ -616,7 +618,17 @@ export async function runForkBasedRetrospective(
       // "Conversation Woke" surface card on top of it would be noise. Suppress
       // it — clients should display the fork as a normal background conv.
       suppressWakeSurface: true,
-    });
+    };
+    let result = await wakeAgentForOpportunity(wakeOptions);
+    if (result.reason === "context_overflow") {
+      const chatProfile = codexChatProfile(sourceConversation, config);
+      if (chatProfile !== undefined && chatProfile !== matchedProfile) {
+        result = await wakeAgentForOpportunity({
+          ...wakeOptions,
+          forceOverrideProfile: chatProfile,
+        });
+      }
+    }
     wakeSucceeded = result.invoked;
     failureReason = result.reason;
     wakeExitReason = result.exitReason;
@@ -984,6 +996,30 @@ async function resolvePriorRetrospective(
       rememberedLog,
     ),
   };
+}
+
+/**
+ * The profile the chat runs under, when that is Codex. Codex compacts a chat
+ * only in its own session, so a chat it compacted can outgrow the window of
+ * any other model.
+ */
+function codexChatProfile(
+  sourceConversation: ConversationRow,
+  { llm }: AssistantConfig,
+): string | undefined {
+  const selection = {
+    overrideProfile: resolveOverrideProfile(sourceConversation),
+    selectionSeed: sourceConversation.id,
+  };
+  const { harness } = resolveEffectiveContextWindow({
+    llm,
+    callSite: "mainAgent",
+    ...selection,
+  });
+  return harness === "codex"
+    ? (selectWinningProfile("mainAgent", llm, selection).profileName ??
+        undefined)
+    : undefined;
 }
 
 /**

@@ -41,9 +41,7 @@ export async function runIdleCompaction(now = Date.now()): Promise<string[]> {
     if (!conversation || conversation.hasInFlightWork()) {
       continue;
     }
-    const tokens = conversation.contextWindowManager.estimateInputTokens(
-      conversation.getMessages(),
-    );
+    const tokens = conversation.estimateContextTokens();
     if (tokens <= MIN_TOKENS) {
       settledAt.set(row.id, lastMessageAt);
       continue;

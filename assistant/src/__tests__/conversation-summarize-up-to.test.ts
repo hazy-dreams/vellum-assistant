@@ -353,6 +353,7 @@ const slackCapabilities = {
 function baseConversationRow(): Record<string, unknown> {
   return {
     id: "conv-1",
+    createdAt: 0,
     contextSummary: null,
     contextCompactedMessageCount: 0,
     totalInputTokens: 0,

@@ -118,6 +118,36 @@ describe("HarnessCompaction", () => {
     });
   });
 
+  test("records a compaction only the harness can read without a summary", async () => {
+    const compact = stubCompact(true);
+    const { events, compaction } = harness();
+    await compaction.started(history);
+    const result = await compaction.kept(
+      history,
+      {
+        content: [],
+        model: "gpt-5.5",
+        stopReason: "stop",
+        usage: { inputTokens: 1_900, outputTokens: 40 },
+      },
+      2_000,
+    );
+
+    expect(result).toEqual(history);
+    expect(compact).not.toHaveBeenCalled();
+    expect(events.map((event) => event.type)).toEqual([
+      "context_compacting",
+      "history_stripped",
+      "compaction_completed",
+    ]);
+    expect(events.at(-1)).toMatchObject({
+      compacted: false,
+      previousEstimatedInputTokens: 1_900,
+      estimatedInputTokens: 40,
+      maxInputTokens: 2_000,
+    });
+  });
+
   test("starts the sequence itself when the harness never reported compacting", async () => {
     stubCompact(true);
     const { events, compaction } = harness();

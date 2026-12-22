@@ -140,9 +140,8 @@ current `contextWindow.maxInputTokens` (clamped to the 100k to 1M range Claude
 Code accepts), so a budget change in settings applies on the next run without
 restarting the session.
 
-`claude-agent-sdk` is listed in `SELF_COMPACTING_PROVIDER_KINDS`
-(`config/llm-context-resolution.ts`), which sets `compactsItself` on the
-effective context window. For those routes Vellum does not compact: the
+`resolveEffectiveContextWindow` (`config/llm-context-resolution.ts`) reports
+these routes' `harness` as `claude`. For those routes Vellum does not compact: the
 turn-start budget gate and the context overflow recovery pipeline are off, and
 `Conversation.maybeCompact` returns nothing (covering the wake pre-run check).
 

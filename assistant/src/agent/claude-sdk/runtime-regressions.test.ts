@@ -1150,10 +1150,10 @@ describe("Claude SDK root runtime regressions", () => {
         },
       ],
     };
-    const compactsItself = () => ({
+    const claudeWindow = () => ({
       maxInputTokens: 300_000,
       overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
-      compactsItself: true,
+      harness: "claude" as const,
     });
 
     function stubCompact() {
@@ -1216,7 +1216,7 @@ describe("Claude SDK root runtime regressions", () => {
       const compact = stubCompact();
       const first = compactingRun();
       first.options.conversationDir = directory;
-      first.options.run.resolveContextWindow = compactsItself;
+      first.options.run.resolveContextWindow = claudeWindow;
       const output = await runClaudeSdkAgent(first.options);
 
       expect(output.error).toBeUndefined();
@@ -1258,7 +1258,7 @@ describe("Claude SDK root runtime regressions", () => {
         { role: "user", content: [{ type: "text", text: "Next request" }] },
       ];
       second.options.run.messages = second.options.canonicalMessages;
-      second.options.run.resolveContextWindow = compactsItself;
+      second.options.run.resolveContextWindow = claudeWindow;
       const resumed = await runClaudeSdkAgent(second.options);
       expect(resumed.error).toBeUndefined();
       expect(second.sdkOptions[0]?.resume).toBe(first.sdkOptions[0]?.sessionId);

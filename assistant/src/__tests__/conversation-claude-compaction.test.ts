@@ -19,6 +19,7 @@ function compacting(claude: ClaudeSessionCompaction | null) {
   );
   const compactClaudeSession = mock(async (_options?: unknown) => claude);
   const self = {
+    compactCodexSession: async () => null,
     compactClaudeSession,
     runCompaction,
     runUserCompaction: (run: () => Promise<unknown>) => run(),
@@ -70,7 +71,11 @@ describe("Conversation.forceCompact", () => {
 
 describe("Conversation.compactClaudeSession", () => {
   test("leaves conversations on other models to Vellum's compactor", async () => {
-    const self = { compactsItself: () => false };
+    const self = {
+      resolveSizingWindow: () => ({
+        effectiveContextWindow: { harness: null },
+      }),
+    };
     const compact = (
       Conversation.prototype as unknown as {
         compactClaudeSession: () => Promise<ClaudeSessionCompaction | null>;
@@ -123,7 +128,7 @@ describe("Conversation.forceClean", () => {
     expect(
       resolveStoredMessageText("conversation.clean.selfManaged", "es"),
     ).toBe(
-      "No hay nada que limpiar. Claude gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
+      "No hay nada que limpiar. El modelo gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
     );
   });
 });

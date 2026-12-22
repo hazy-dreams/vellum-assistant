@@ -19,6 +19,8 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
+import { forkCodexSession } from "../providers/openai/codex-session/state.js";
+import { deleteCodexSession } from "../providers/openai/codex-session/waiting.js";
 import { getLogger } from "../util/logger.js";
 import {
   getAttachmentContent,
@@ -44,6 +46,15 @@ const log = getLogger("conversation-disk-view");
 // ---------------------------------------------------------------------------
 
 export { getConversationDirName, getConversationDirPath };
+
+/** The conversation's directory, or null when there is no such conversation. */
+export function findConversationDir(conversationId: string): string | null {
+  const conversation = getConversation(conversationId);
+  return (
+    conversation &&
+    getResolvedConversationDirPath(conversationId, conversation.createdAt)
+  );
+}
 
 function ensureConversationDirPath(id: string, createdAtMs: number): string {
   const dirPath = getResolvedConversationDirPath(id, createdAtMs);
@@ -388,6 +399,24 @@ export function rebuildConversationDiskViewFromDbState(
   }
 }
 
+/** Lets a fork continue from the model's own session of its source. */
+export function forkConversationSession(
+  source: { id: string; createdAt: number },
+  fork: { id: string; createdAt: number },
+): void {
+  try {
+    forkCodexSession(
+      getResolvedConversationDirPath(source.id, source.createdAt),
+      getResolvedConversationDirPath(fork.id, fork.createdAt),
+    );
+  } catch (err) {
+    log.warn(
+      { err, conversationId: fork.id },
+      "Failed to copy the model's session to a fork",
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Removal
 // ---------------------------------------------------------------------------
@@ -402,6 +431,7 @@ export function removeConversationDir(id: string, createdAtMs: number): void {
       getLegacyConversationDirPath(id, createdAtMs),
     ]);
     for (const dirPath of dirPaths) {
+      deleteCodexSession(dirPath);
       rmSync(dirPath, { recursive: true, force: true });
     }
   } catch (err) {

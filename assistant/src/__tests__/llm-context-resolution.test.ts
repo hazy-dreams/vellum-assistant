@@ -149,7 +149,7 @@ describe("resolveEffectiveContextWindow", () => {
     expect(resolved.modelMaxInputTokens).toBe(1050000);
   });
 
-  test("only a route whose agent harness compacts its own session compacts itself", () => {
+  test("names the agent harness that runs the chat on each route", () => {
     const resolve = (provider: string, model: string) =>
       resolveEffectiveContextWindow({
         llm: LLMSchema.parse({
@@ -157,11 +157,12 @@ describe("resolveEffectiveContextWindow", () => {
           activeProfile: "chosen",
         }),
         callSite: "mainAgent",
-      }).compactsItself;
+      }).harness;
 
-    expect(resolve("claude-max", "claude-opus-4-6")).toBe(true);
-    expect(resolve("openai-work", "gpt-5.5")).toBe(false);
-    expect(resolve("openai", "gpt-5.5")).toBe(false);
+    expect(resolve("claude-max", "claude-opus-4-6")).toBe("claude");
+    expect(resolve("chatgpt", "gpt-5.5")).toBe("codex");
+    expect(resolve("openai-work", "gpt-5.5")).toBeNull();
+    expect(resolve("openai", "gpt-5.5")).toBeNull();
   });
 
   test("an entry of a catalog kind resolves the model's own context limits", () => {

@@ -450,6 +450,8 @@ function makeWakeConversation(options: {
    * (always under the mocked 200k window).
    */
   estimatedInputTokens?: number;
+  /** Whether the model's harness compacts the conversation itself. */
+  compactsItself?: boolean;
   /** Seed for the conversation's resting `trustContext`. */
   initialTrustContext?: unknown;
   /**
@@ -683,6 +685,7 @@ function makeWakeConversation(options: {
     // Pre-run auto-compaction gate. The double only records the call (and
     // the sizing argument) — compaction side effects are exercised in the
     // Conversation tests.
+    compactsItself: () => options.compactsItself ?? false,
     maybeCompact: async (sizing?: unknown) => {
       probe.maybeCompactOrders.push(order++);
       probe.maybeCompactSizings.push(sizing);
@@ -3814,6 +3817,27 @@ describe("wakeAgentForOpportunity", () => {
 
       expect(result.invoked).toBe(true);
       expect(conversation.maybeCompactOrders).toHaveLength(0);
+      expect(conversation.runCalls).toHaveLength(1);
+    });
+
+    test("a suppressed wake runs over the window when the harness compacts the conversation itself", async () => {
+      const conversation = makeWakeConversation({
+        scriptedAssistant: reply,
+        estimatedInputTokens: 250_000,
+        compactsItself: true,
+      });
+
+      const result = await wakeAgentForOpportunity(
+        {
+          conversationId: conversation.conversationId,
+          hint: "do work",
+          source: "unit-test",
+          suppressAutoCompaction: true,
+        },
+        { resolveTarget: async () => conversation },
+      );
+
+      expect(result.invoked).toBe(true);
       expect(conversation.runCalls).toHaveLength(1);
     });
 
