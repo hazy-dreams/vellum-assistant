@@ -4,23 +4,28 @@ import { defaultCompact } from "../plugins/defaults/compaction/compact.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import { heldCodexSession } from "../providers/openai/codex-session/state.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
+import { claudeSessionHolds } from "./claude-sdk/session.js";
 import type { AgentEvent } from "./loop.js";
 
 /**
  * Whether the route's harness compacts this conversation, so Vellum's own
- * compactor stays out. Codex takes a conversation over from its first reply;
- * until then a long history still has to fit into its first request.
+ * compactor stays out. That takes a session which already holds the
+ * conversation: history the harness has yet to receive arrives in one request,
+ * and has to fit into it.
  */
 export function harnessCompacts(
   harness: AgentHarness | null | undefined,
   conversationDir: string | null,
   messages: Message[],
 ): boolean {
-  return (
-    harness === "claude" ||
-    (harness === "codex" &&
-      heldCodexSession(conversationDir, messages) !== undefined)
-  );
+  switch (harness) {
+    case "claude":
+      return claudeSessionHolds(conversationDir, messages);
+    case "codex":
+      return heldCodexSession(conversationDir, messages) !== undefined;
+    default:
+      return false;
+  }
 }
 
 /**

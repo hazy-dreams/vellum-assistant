@@ -75,13 +75,14 @@ notes return when they next change.
 
 Vellum's compactor stays out while Codex holds the conversation. It runs when:
 
-- the chat switches to a model outside Codex and the transcript is over that
-  model's budget
+- the chat switches to a model outside Codex, Claude included, and the
+  transcript is over that model's budget
 - a long chat moves to ChatGPT and has to fit into its first request
 - the person picks "summarize up to here"
 
 Each of these replaces history, so the Codex session is deleted and the next one
-starts from the summary. A transcript longer than the summarizing model's window
+starts from the summary. The summary is always written by the model the chat is
+on now. A transcript longer than the summarizing model's window
 is summarized in parts, oldest first (`condenseHistoryToBudget` in
 `context/compactor.ts`).
 

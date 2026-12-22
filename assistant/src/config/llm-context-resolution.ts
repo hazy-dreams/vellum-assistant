@@ -1,4 +1,7 @@
-import { resolveEntryProviderKind } from "../providers/connection-resolution.js";
+import {
+  resolveEntryProviderKind,
+  usesChatgptSubscription,
+} from "../providers/connection-resolution.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import {
   getCatalogProviderForModel,
@@ -16,11 +19,15 @@ import type { ContextWindowConfig } from "./types.js";
 /** An agent harness that keeps, and compacts, its own copy of a conversation. */
 export type AgentHarness = "claude" | "codex";
 
-/** The agent harness a provider's conversations run in, if any. */
-function resolveHarness(provider: string): AgentHarness | null {
-  if (provider === "chatgpt") {
+/** The agent harness a route's conversations run in, if any. */
+function resolveHarness(route: {
+  provider: string;
+  provider_connection?: string;
+}): AgentHarness | null {
+  if (usesChatgptSubscription(route)) {
     return "codex";
   }
+  const { provider } = route;
   return (resolveEntryProviderKind(provider) ?? provider) === "claude-agent-sdk"
     ? "claude"
     : null;
@@ -99,7 +106,7 @@ export function resolveEffectiveContextWindow({
 
   return {
     provider: resolved.provider,
-    harness: resolveHarness(resolved.provider),
+    harness: resolveHarness(resolved),
     model: resolved.model,
     enabled: resolved.contextWindow.enabled,
     maxInputTokens,

@@ -3,8 +3,22 @@ import { describe, expect, mock, test } from "bun:test";
 // Entry-name providers resolve context limits through their row's kind, so
 // the tests control the row store directly. A dangling label (no row) falls
 // back to the model's catalog owner.
-const connectionRows = new Map<string, { name: string; provider: string }>([
-  ["openai-work", { name: "openai-work", provider: "openai" }],
+const connectionRows = new Map<
+  string,
+  { name: string; provider: string; auth?: { type: string } }
+>([
+  [
+    "openai-work",
+    { name: "openai-work", provider: "openai", auth: { type: "api_key" } },
+  ],
+  [
+    "chatgpt-subscription",
+    {
+      name: "chatgpt-subscription",
+      provider: "chatgpt",
+      auth: { type: "oauth_subscription" },
+    },
+  ],
   ["my-endpoint", { name: "my-endpoint", provider: "openai-compatible" }],
   ["claude-max", { name: "claude-max", provider: "claude-agent-sdk" }],
 ]);
@@ -150,10 +164,14 @@ describe("resolveEffectiveContextWindow", () => {
   });
 
   test("names the agent harness that runs the chat on each route", () => {
-    const resolve = (provider: string, model: string) =>
+    const resolve = (
+      provider: string,
+      model: string,
+      provider_connection?: string,
+    ) =>
       resolveEffectiveContextWindow({
         llm: LLMSchema.parse({
-          profiles: { chosen: { provider, model } },
+          profiles: { chosen: { provider, model, provider_connection } },
           activeProfile: "chosen",
         }),
         callSite: "mainAgent",
@@ -161,6 +179,9 @@ describe("resolveEffectiveContextWindow", () => {
 
     expect(resolve("claude-max", "claude-opus-4-6")).toBe("claude");
     expect(resolve("chatgpt", "gpt-5.5")).toBe("codex");
+    expect(resolve("chatgpt-subscription", "gpt-5.5")).toBe("codex");
+    expect(resolve("openai", "gpt-5.5", "chatgpt-subscription")).toBe("codex");
+    expect(resolve("openai", "gpt-5.5", "openai-work")).toBeNull();
     expect(resolve("openai-work", "gpt-5.5")).toBeNull();
     expect(resolve("openai", "gpt-5.5")).toBeNull();
   });

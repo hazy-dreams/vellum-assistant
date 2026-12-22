@@ -7,9 +7,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { Message } from "../../types.js";
+import * as launch from "./launch.js";
 import {
   dropCodexSession,
   findPlace,
@@ -50,6 +52,7 @@ let directory: string;
 let recordPath: string;
 
 beforeEach(() => {
+  setConfig("llm", { codex: { executablePath: process.execPath } });
   directory = mkdtempSync(join(tmpdir(), "codex-state-"));
   recordPath = join(directory, "record.jsonl");
   writeFileSync(recordPath, "x".repeat(45));
@@ -105,6 +108,20 @@ describe("findPlace", () => {
       unseen: [user("next")],
       rewind: false,
     });
+  });
+});
+
+describe("heldCodexSession", () => {
+  test("holds nothing once Codex is no longer installed", () => {
+    expect(heldCodexSession(directory, history)).toBeDefined();
+    const missing = spyOn(launch, "resolveCodexExecutable").mockReturnValue(
+      null,
+    );
+    try {
+      expect(heldCodexSession(directory, history)).toBeUndefined();
+    } finally {
+      missing.mockRestore();
+    }
   });
 });
 

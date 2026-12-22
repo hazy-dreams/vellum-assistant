@@ -13,8 +13,10 @@ import {
   writeCodexSession,
 } from "../providers/openai/codex-session/state.js";
 import type { Message, SendMessageOptions } from "../providers/types.js";
+import { setConfig } from "./helpers/set-config.js";
 
 await initializeDb();
+setConfig("llm", { codex: { executablePath: process.execPath } });
 
 const history: Message[] = [
   { role: "user", content: [{ type: "text", text: "Hello" }] },

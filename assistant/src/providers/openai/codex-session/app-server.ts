@@ -58,14 +58,20 @@ export class CodexAppServer {
 
   static async start(options: CodexAppServerOptions): Promise<CodexAppServer> {
     const server = new CodexAppServer(options);
-    await server.request(
-      "initialize",
-      {
-        clientInfo: { name: "vellum", title: "Vellum", version: APP_VERSION },
-        capabilities: { experimentalApi: true },
-      },
-      z.unknown(),
-    );
+    try {
+      await server.request(
+        "initialize",
+        {
+          clientInfo: { name: "vellum", title: "Vellum", version: APP_VERSION },
+          capabilities: { experimentalApi: true },
+        },
+        z.unknown(),
+      );
+    } catch (error) {
+      server.kill();
+      await server.exited;
+      throw error;
+    }
     server.send({ method: "initialized" });
     return server;
   }

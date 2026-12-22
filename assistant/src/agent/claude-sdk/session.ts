@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -19,6 +20,7 @@ import type {
 import { ConfigError } from "../../util/errors.js";
 import { getLogger } from "../../util/logger.js";
 import {
+  blockPositions,
   findLastSeen,
   hash,
   HashSchema,
@@ -117,6 +119,52 @@ function userTurnStart(messages: Message[]): number {
 function afterInterruptedRun(unseen: Message[]): Message[] {
   const nextRequest = unseen.findIndex(hasUserRequest);
   return nextRequest === -1 ? [] : unseen.slice(nextRequest);
+}
+
+function parseState(text: string): SessionState | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const parsed = SessionSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Whether the conversation's Claude session has every reply in `messages`, so
+ * the next run sends it only what the person added since. False when Claude
+ * has no session for them, or when another model has answered since.
+ */
+export function claudeSessionHolds(
+  conversationDirectory: string | null,
+  messages: Message[],
+): boolean {
+  if (!conversationDirectory) {
+    return false;
+  }
+  const directory = resolve(conversationDirectory);
+  let stored: SessionState | undefined;
+  try {
+    stored = parseState(
+      readFileSync(join(directory, SESSION_FILENAME), "utf8"),
+    );
+  } catch {
+    return false;
+  }
+  if (stored?.conversationKey !== hash(directory)) {
+    return false;
+  }
+  const split = splitAfterLastSeen(messages, stored);
+  if (!split) {
+    return false;
+  }
+  const unseen = stored.inFlight ? afterInterruptedRun(split[1]) : split[1];
+  return !blockPositions(unseen).some(
+    ({ message, anchor }) =>
+      anchor !== undefined && unseen[message]!.role === "assistant",
+  );
 }
 
 const REPLAY_ERROR =
@@ -272,14 +320,7 @@ export class ClaudeSdkSessionStore {
         cause: error,
       });
     }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      return undefined;
-    }
-    const parsed = SessionSchema.safeParse(raw);
-    return parsed.success ? parsed.data : undefined;
+    return parseState(text);
   }
 
   private async writeState(state: SessionState): Promise<void> {

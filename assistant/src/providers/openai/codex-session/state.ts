@@ -21,6 +21,7 @@ import {
   splitAfterLastSeen,
 } from "../../../agent/session-anchor.js";
 import type { Message } from "../../types.js";
+import { resolveCodexExecutable } from "./launch.js";
 
 const STATE_FILENAME = ".codex-session.json";
 const FORK_RECORD_FILENAME = ".codex-session.jsonl";
@@ -219,11 +220,17 @@ export function recordSize(recordPath: string): number {
   return statSync(recordPath).size;
 }
 
-/** The conversation's session, when it already holds `messages`' past. */
+/**
+ * The conversation's session, when it already holds `messages`' past and Codex
+ * is still installed to continue it.
+ */
 export function heldCodexSession(
   directory: string | null,
   messages: Message[],
 ): { contextTokens: number } | undefined {
-  const state = directory ? readCodexSession(directory) : undefined;
+  const state =
+    directory && resolveCodexExecutable()
+      ? readCodexSession(directory)
+      : undefined;
   return state && findPlace(messages, state)?.marks.at(-1);
 }

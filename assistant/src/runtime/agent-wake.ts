@@ -1678,9 +1678,11 @@ export async function wakeAgentForOpportunity(
       // estimator failure proceeds fail-open (the reactive
       // `suppressedContextOverflow` capture below still maps a provider
       // rejection to the same failure). A harness that compacts its own
-      // session keeps that session within the window instead.
+      // session keeps that session within the window instead; Claude does so
+      // for the session a wake on a fork starts, too.
       if (
         suppressAutoCompaction &&
+        effectiveContextWindow.harness !== "claude" &&
         !conversation.compactsItself({
           callSite,
           overrideProfile,
