@@ -9,7 +9,10 @@ import {
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 
-import { saveAssistantEntry } from "../lib/assistant-config";
+import {
+  findAssistantByName,
+  saveAssistantEntry,
+} from "../lib/assistant-config";
 import type { AssistantEntry } from "../lib/assistant-config";
 import {
   generateLocalSigningKey,
@@ -76,6 +79,13 @@ export async function recover(): Promise<void> {
   // 3. Check that the recovering entry's own target directory is free.
   const target = join(entry.resources.instanceDir, ".vellum");
   if (existsSync(target)) {
+    if (findAssistantByName(entry.assistantId)) {
+      console.error(
+        `Error: '${entry.assistantId}' is already installed at ${target}. ` +
+          `Run \`vellum wake ${entry.assistantId}\` to start it.`,
+      );
+      process.exit(1);
+    }
     console.error(
       `Error: ${target} already exists (owned by ${entry.assistantId}). ` +
         `Retire the current assistant first.`,

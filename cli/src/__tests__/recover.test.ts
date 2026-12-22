@@ -322,6 +322,28 @@ describe("recover error cases", () => {
     process.argv = ["bun", "vellum", "recover", name];
     await expect(recover()).rejects.toThrow("process.exit(1)");
     expect(consoleErrorSpy.mock.calls[0][0]).toContain("already exists");
+    expect(consoleErrorSpy.mock.calls[0][0]).not.toContain("vellum wake");
+  });
+
+  test("points to wake when a restored assistant failed to start", async () => {
+    const name = "failed-start";
+    const instanceDir = join(testDir, "vellum", "assistants", name);
+    const { archivePath, extractedPath } = writeArchiveFixtures(
+      name,
+      makeEntry(name, instanceDir),
+    );
+    mkdirSync(join(extractedPath, ".vellum"));
+    startLocalDaemonMock.mockImplementationOnce(async () => {
+      throw new Error("port busy");
+    });
+    process.argv = ["bun", "vellum", "recover", name];
+    await expect(recover()).rejects.toThrow("port busy");
+
+    await expect(recover()).rejects.toThrow("process.exit(1)");
+    const message = consoleErrorSpy.mock.calls[0][0];
+    expect(message).toContain(`vellum wake ${name}`);
+    expect(message).not.toContain("Retire");
+    expect(existsSync(archivePath)).toBe(true);
   });
 });
 
