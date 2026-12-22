@@ -614,9 +614,9 @@ describe("pool input capture", () => {
     ]);
   });
 
-  test("persists a failed selector's exact attempted pool with stable cards chosen and finder lines unchosen", () => {
+  test("persists a failed selector's exact attempted pool with nothing chosen", () => {
     const result: OrchestrateResult = {
-      selections: [{ slug: "core/page", sections: [] }],
+      selections: [],
       lanes: {
         core: ["core/page"],
         hot: ["hot/page"],
@@ -666,7 +666,7 @@ describe("pool input capture", () => {
         candidate.chosen,
       ]),
     ).toEqual([
-      ["core/page", "core", true],
+      ["core/page", "core", false],
       ["topic/a", "needle", false],
     ]);
     expect(record.selector_ran).toBe(false);

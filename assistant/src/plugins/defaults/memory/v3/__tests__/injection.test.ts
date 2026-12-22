@@ -486,7 +486,19 @@ describe("memoryV3Injector: frozen net-new sections", () => {
     expect(observeTurnSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("a live orchestration throw queues a degraded-memory notice and no block", async () => {
+  const SELECTION_FAILED_BLOCK =
+    "<memory_pointer>\nMemory selection failed this turn, so no saved pages were attached. Use `recall` if the answer may depend on them, and tell the user if this keeps happening.\n</memory_pointer>";
+  const DEGRADED_NOTICE = {
+    type: "conversation_notice" as const,
+    conversationId: "conv-1",
+    source: "memory_v3" as const,
+    code: "UNKNOWN" as const,
+    userMessage:
+      "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
+    errorCategory: "memory_v3_degraded",
+  };
+
+  test("a live orchestration throw attaches no memories, tells the model, and queues a notice", async () => {
     liveEnabled = true;
     turnResults.set(
       0,
@@ -495,73 +507,34 @@ describe("memoryV3Injector: frozen net-new sections", () => {
 
     await expect(produceSectionsWithoutCommit("conv-1", 0)).resolves.toBeNull();
 
-    expect(drainConversationNotices("conv-1")).toEqual([
-      {
-        type: "conversation_notice",
-        conversationId: "conv-1",
-        source: "memory_v3",
-        code: "UNKNOWN",
-        userMessage:
-          "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
-        errorCategory: "memory_v3_degraded",
-      },
-    ]);
+    expect((await producePointer("conv-1", 0))!.text).toBe(
+      SELECTION_FAILED_BLOCK,
+    );
+    expect(drainConversationNotices("conv-1")).toEqual([DEGRADED_NOTICE]);
   });
 
-  test("a selector failure renders the unjudged stable prefix and queues a core-memories-only notice", async () => {
+  test("a selector failure attaches no memories, tells the model on every assembly of that turn only, and queues a notice", async () => {
     liveEnabled = true;
     turnResults.set(0, {
-      ...result(["page-a", "page-b"]),
+      ...result([]),
       selectorRan: false,
       selectorFailure: new MemoryV3RetrievalUnavailableError(
         "selector unavailable",
       ),
     });
+    turnResults.set(1, result(["page-a"]));
 
-    const block = await produceSections("conv-1", 0);
+    for (let assembly = 0; assembly < 2; assembly++) {
+      expect(await produceSectionsWithoutCommit("conv-1", 0)).toBeNull();
+      expect((await producePointer("conv-1", 0))!.text).toBe(
+        SELECTION_FAILED_BLOCK,
+      );
+    }
+    expect(drainConversationNotices("conv-1")).toEqual([DEGRADED_NOTICE]);
 
-    expect(block).not.toBeNull();
-    expect(block!.text).toContain("# memory/concepts/page-a.md");
-    expect(block!.text).toContain("# memory/concepts/page-b.md");
-    expect(drainConversationNotices("conv-1")).toEqual([
-      {
-        type: "conversation_notice",
-        conversationId: "conv-1",
-        source: "memory_v3",
-        code: "UNKNOWN",
-        userMessage:
-          "Memory selection is temporarily unavailable, so this response draws only on your core memories. You can retry in a moment.",
-        errorCategory: "memory_v3_degraded",
-      },
-    ]);
-  });
-
-  test("a selector failure whose stable prefix renders nothing queues the no-memory notice", async () => {
-    liveEnabled = true;
-    // The only stable page was deleted between lane construction and this
-    // turn's render, so no block attaches and the notice must not claim the
-    // response drew on core memories.
-    turnResults.set(0, {
-      ...result(["missing-page"]),
-      selectorRan: false,
-      selectorFailure: new MemoryV3RetrievalUnavailableError(
-        "selector unavailable",
-      ),
-    });
-
-    await expect(produceSectionsWithoutCommit("conv-1", 0)).resolves.toBeNull();
-
-    expect(drainConversationNotices("conv-1")).toEqual([
-      {
-        type: "conversation_notice",
-        conversationId: "conv-1",
-        source: "memory_v3",
-        code: "UNKNOWN",
-        userMessage:
-          "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
-        errorCategory: "memory_v3_degraded",
-      },
-    ]);
+    expect(await produceSections("conv-1", 1)).not.toBeNull();
+    expect(await producePointer("conv-1", 1)).toBeNull();
+    expect(drainConversationNotices("conv-1")).toEqual([]);
   });
 
   test("a selector failure carrying a billing notice queues that notice instead", async () => {
@@ -573,7 +546,7 @@ describe("memoryV3Injector: frozen net-new sections", () => {
       errorCategory: "provider_billing",
     };
     turnResults.set(0, {
-      ...result(["page-a"]),
+      ...result([]),
       selectorRan: false,
       selectorFailure: new MemoryV3RetrievalUnavailableError(
         "selector unavailable",

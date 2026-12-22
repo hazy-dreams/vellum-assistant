@@ -47,6 +47,11 @@ export function renderInjectionBlockInner(entries: string[]): string {
 const MEMORY_POINTER_LEAD_LINE =
   "Already in context above, relevant again this turn:";
 
+/** Inner text of the `<memory_pointer>` block on a turn whose selector could
+ *  not run, so the model knows memories are missing rather than irrelevant. */
+export const SELECTION_FAILED_INNER =
+  "Memory selection failed this turn, so no saved pages were attached. Use `recall` if the answer may depend on them, and tell the user if this keeps happening.";
+
 /**
  * Render the UNWRAPPED inner text of the per-turn `<memory_pointer>` block:
  * the lead line plus one `memory/concepts/<slug>.md § <key>` line per
