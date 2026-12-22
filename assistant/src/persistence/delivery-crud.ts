@@ -677,6 +677,18 @@ export function findMessageBySourceId(
   return { messageId: row.messageId, conversationId: row.conversationId };
 }
 
+/** When a stored message was sent, or when it arrived if that is unknown. */
+function sentTime(event: {
+  createdAt: number;
+  rawPayload: string | null;
+}): number {
+  const metadata = parseRawPayloadObject(event.rawPayload)?.sourceMetadata;
+  const sentAt = isPlainObject(metadata) ? metadata.sentAt : undefined;
+  const sent = typeof sentAt === "string" ? Date.parse(sentAt) : NaN;
+  // A phone whose clock runs ahead must not place a text after its arrival.
+  return Number.isNaN(sent) ? event.createdAt : Math.min(sent, event.createdAt);
+}
+
 /**
  * The provider id of the message an inbound event carried, when the last thing
  * in its chat is neither that message nor a post of the turn answering it.
@@ -685,6 +697,8 @@ export function findMessageBySourceId(
  *
  * A message counts once its payload is stored, which happens when it is handed
  * to a turn. One consumed on the way in, such as an approval answer, does not.
+ * It is placed by when it was sent where the channel says, since the chat shows
+ * a text that arrived late above the posts made while it was on its way.
  */
 export function findMessageToQuote(
   eventId: string,
@@ -711,6 +725,7 @@ export function findMessageToQuote(
     .select({
       sourceMessageId: channelInboundEvents.sourceMessageId,
       createdAt: channelInboundEvents.createdAt,
+      rawPayload: channelInboundEvents.rawPayload,
     })
     .from(channelInboundEvents)
     .where(
@@ -741,7 +756,7 @@ export function findMessageToQuote(
     .get();
   const postIsLast =
     lastPost !== undefined &&
-    (lastMessage === undefined || lastPost.createdAt >= lastMessage.createdAt);
+    (lastMessage === undefined || lastPost.createdAt >= sentTime(lastMessage));
   const lastBelongsToTurn = postIsLast
     ? turnMessageIds.includes(lastPost.messageId)
     : lastMessage === undefined ||

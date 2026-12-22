@@ -905,13 +905,23 @@ describe("channel-delivery-store", () => {
   describe("findMessageToQuote", () => {
     let clock = 0;
     const tick = () => setSystemTime(new Date((clock += 1_000)));
-    const text = (id: string, { chat = "chat-1", startsTurn = true } = {}) => {
+    const text = (
+      id: string,
+      {
+        chat = "chat-1",
+        startsTurn = true,
+        sentAt,
+      }: { chat?: string; startsTurn?: boolean; sentAt?: string } = {},
+    ) => {
       tick();
       const event = recordInbound("imessage", chat, id, {
         sourceMessageId: id,
       });
       if (startsTurn) {
-        storePayload(event.eventId, { content: id });
+        storePayload(event.eventId, {
+          content: id,
+          sourceMetadata: { sentAt },
+        });
       }
       return event;
     };
@@ -960,6 +970,33 @@ describe("channel-delivery-store", () => {
 
       const c = text("c");
       expect(findMessageToQuote(c.eventId, [])).toBeUndefined();
+    });
+
+    test("quotes a text that was sent before the last post but arrived after it", () => {
+      const a = text("a");
+      insertMessage("a-reply", a.conversationId);
+      insertMessage("b-reply", a.conversationId);
+      const beforePost = new Date(clock + 500).toISOString();
+      post("a-reply", "a-1", a.conversationId);
+
+      const b = text("b", { sentAt: beforePost });
+      expect(findMessageToQuote(b.eventId, ["b-reply"])).toBe("b");
+      post("b-reply", "b-1", a.conversationId);
+      expect(findMessageToQuote(b.eventId, ["b-reply"])).toBeUndefined();
+    });
+
+    test("places a text by its arrival when its send time is missing, unreadable or later", () => {
+      const a = text("a");
+      insertMessage("a-reply", a.conversationId);
+      insertMessage("b-reply", a.conversationId);
+      const later = new Date(clock + 60_000).toISOString();
+      for (const [index, sentAt] of [undefined, "soon", later].entries()) {
+        post("a-reply", `a-${index}`, a.conversationId);
+        const b = text(`b-${index}`, { sentAt });
+        expect(findMessageToQuote(b.eventId, ["b-reply"])).toBeUndefined();
+        post("a-reply", `a-again-${index}`, a.conversationId);
+        expect(findMessageToQuote(b.eventId, ["b-reply"])).toBe(`b-${index}`);
+      }
     });
 
     test("ignores an edit, a reaction, another chat and a consumed answer", () => {

@@ -202,6 +202,7 @@ describe("normalizeLinqInbound", () => {
     expect(event.actor).toEqual({ actorExternalId: GUARDIAN });
     expect(event.source.chatType).toBe("imessage");
     expect(event.source.conversationType).toBe("dm");
+    expect(event.source.sentAt).toBe("2026-02-05T19:31:13.074Z");
   });
 
   it("produces the same event whether a message was polled or pushed", () => {
@@ -214,6 +215,7 @@ describe("normalizeLinqInbound", () => {
     expect(polled.message).toEqual(pushed.message);
     expect(polled.actor).toEqual(pushed.actor);
     expect(polled.source.chatType).toBe(pushed.source.chatType);
+    expect(polled.source.sentAt).toBe(pushed.source.sentAt);
   });
 
   it("marks SMS and service-less messages as the spoofable transport", () => {
