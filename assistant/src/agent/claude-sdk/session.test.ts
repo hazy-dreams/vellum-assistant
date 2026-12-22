@@ -387,6 +387,25 @@ describe("ClaudeSdkSessionStore", () => {
     expect(next.messages).toEqual([user("Long task")]);
   });
 
+  test("after an interrupted run, sends the turns another model answered since", async () => {
+    await store.begin({ messages: [user("Long task")], sessionExists });
+    const elsewhere = [user("Asked elsewhere"), assistant("Other answer")];
+    const next = await store.begin({
+      messages: [
+        user("Long task"),
+        { role: "assistant", content: [call] },
+        { role: "user", content: [result] },
+        assistant("Partial"),
+        ...elsewhere,
+        user("Back with Claude"),
+      ],
+      sessionExists,
+    });
+    expect(next.resume).toBe(true);
+    expect(next.messages).toEqual([...elsewhere, user("Back with Claude")]);
+    expect(next.currentTurnStart).toBe(2);
+  });
+
   test.each<[string, ContentBlock]>([
     [
       "inline image",
