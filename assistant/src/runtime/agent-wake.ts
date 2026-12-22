@@ -1677,8 +1677,18 @@ export async function wakeAgentForOpportunity(
       // with the same estimator the auto-compaction pre-check uses; an
       // estimator failure proceeds fail-open (the reactive
       // `suppressedContextOverflow` capture below still maps a provider
-      // rejection to the same failure).
-      if (suppressAutoCompaction) {
+      // rejection to the same failure). A harness that compacts its own
+      // session keeps that session within the window instead; Claude does so
+      // for the session a wake on a fork starts, too.
+      if (
+        suppressAutoCompaction &&
+        effectiveContextWindow.harness !== "claude" &&
+        !conversation.compactsItself({
+          callSite,
+          overrideProfile,
+          forceOverrideProfile,
+        })
+      ) {
         let estimatedInputTokens: number | null = null;
         try {
           estimatedInputTokens =

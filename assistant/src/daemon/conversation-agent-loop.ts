@@ -58,6 +58,7 @@ import {
   updateConversationSlackContextWatermark,
   updateMessageMetadata,
 } from "../persistence/conversation-crud.js";
+import { findConversationDir } from "../persistence/conversation-disk-view.js";
 import { isReplaceableTitle } from "../persistence/conversation-title-service.js";
 import { NO_RESPONSE_MESSAGE_KIND } from "../persistence/conversation-types.js";
 import {
@@ -72,6 +73,7 @@ import {
   dispatchProviderResolvable,
   resolveEntryConnectionName,
 } from "../providers/connection-resolution.js";
+import { deleteCodexSession } from "../providers/openai/codex-session/waiting.js";
 import {
   ConnectionResolutionError,
   resolveRoutingIdentity,
@@ -728,23 +730,11 @@ export async function runAgentLoopImpl(
    * safety-margin bump itself off its own running history. Resolved fresh on
    * each access so a mid-turn profile change is reflected.
    */
-  const resolveContextWindow = (): {
-    maxInputTokens: number;
-    overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
-    compactsItself: boolean;
-  } => {
+  const resolveContextWindow = () => {
     refreshCurrentProfileState();
-    const { compactsItself, overflowRecovery } = currentEffectiveContextWindow;
-    // A harness that compacts its own session also recovers its own
-    // overflows, so the loop's budget gate and reduction ladder stand down.
-    return {
-      maxInputTokens: currentEffectiveContextWindow.maxInputTokens,
-      overflowRecovery: {
-        enabled: overflowRecovery.enabled && !compactsItself,
-        safetyMarginRatio: overflowRecovery.safetyMarginRatio,
-      },
-      compactsItself,
-    };
+    const { maxInputTokens, overflowRecovery, harness } =
+      currentEffectiveContextWindow;
+    return { maxInputTokens, overflowRecovery, harness };
   };
 
   // Initial value for `createToolExecutor` to read into
@@ -2583,6 +2573,11 @@ export async function applyCompactionResult(
   } = {},
 ): Promise<void> {
   ctx.messages = result.messages;
+  // Codex's session predates this summary, so its next one starts from it.
+  const conversationDir = findConversationDir(ctx.conversationId);
+  if (conversationDir) {
+    deleteCodexSession(conversationDir);
+  }
   // Compaction operates on the in-context history. Untrusted actor views
   // render that history unsliced (boundary 0); trusted views start past the
   // already-compacted prefix (the mirrored DB count). Advance from that

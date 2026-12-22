@@ -209,6 +209,7 @@ function makeForkConversationDouble(forkId: string): Conversation {
       persistentTrust = ctx ?? undefined;
     },
     maybeCompact: async () => null,
+    compactsItself: () => false,
     // The wake rebuilds the loop prompt under its per-turn stamps.
     syncLoopSystemPrompt: () => {},
     contextWindowManager: {

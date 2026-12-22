@@ -19,7 +19,11 @@ import { createInlineAttachment } from "../../persistence/attachments-store.js";
 import { createConversation } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { ContentBlock, Message } from "../../providers/types.js";
-import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
+import {
+  ClaudeSdkSessionStore,
+  claudeSessionHolds,
+  prepareSdkPrompt,
+} from "./session.js";
 
 const SESSION_FILENAME = ".claude-sdk-session.json";
 const PNG_B64 =
@@ -684,6 +688,59 @@ describe("ClaudeSdkSessionStore", () => {
     expect(fork.resume).toBe(false);
     expect(fork.sessionId).not.toBe(first.sessionId);
     expect(fork.messages).toEqual([...completed, user("Fork question")]);
+  });
+
+  describe("claudeSessionHolds", () => {
+    const finished = [user("First"), assistant("Answer")];
+    const elsewhere = [user("Asked elsewhere"), assistant("Other answer")];
+    const holds = (messages: Message[], from: string | null = directory) =>
+      claudeSessionHolds(from, messages);
+
+    test("holds a conversation Claude answered last", async () => {
+      const turn = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(turn, finished);
+      expect(holds([...finished, user("Next")])).toBe(true);
+      expect(holds([...finished, user("Next"), user("Also")])).toBe(true);
+    });
+
+    test("does not hold turns another model answered", async () => {
+      const turn = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(turn, finished);
+      expect(holds([...finished, ...elsewhere, user("Back")])).toBe(false);
+    });
+
+    test("holds an interrupted run's own output, but nothing answered after it", async () => {
+      await store.begin({ messages: [user("First")], sessionExists });
+      const interrupted = [user("First"), assistant("Partial")];
+      expect(holds([...interrupted, user("Next")])).toBe(true);
+      expect(holds([...interrupted, ...elsewhere, user("Back")])).toBe(false);
+    });
+
+    test("holds nothing without a session of its own for this history", async () => {
+      expect(holds(finished)).toBe(false);
+      expect(holds(finished, null)).toBe(false);
+      const turn = await store.begin({
+        messages: [user("First")],
+        sessionExists,
+      });
+      await store.complete(turn, finished);
+      expect(holds([user("Summary of it all")])).toBe(false);
+      const forkDirectory = join(directory, "fork");
+      await mkdir(forkDirectory);
+      await copyFile(
+        join(directory, SESSION_FILENAME),
+        join(forkDirectory, SESSION_FILENAME),
+      );
+      expect(holds(finished, forkDirectory)).toBe(false);
+      await writeFile(join(directory, SESSION_FILENAME), "{corrupt");
+      expect(holds(finished)).toBe(false);
+    });
   });
 
   test.each([

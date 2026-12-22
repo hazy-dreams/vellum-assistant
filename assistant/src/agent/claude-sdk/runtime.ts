@@ -298,7 +298,7 @@ export async function runClaudeSdkAgent(
     emit,
     injectionLedgerResets: run.injectionLedgerResets,
   });
-  const saveCompactions = run.resolveContextWindow?.().compactsItself === true;
+  const saveCompactions = run.resolveContextWindow?.().harness === "claude";
   let harnessSummary: string | undefined;
   let sawCompactBoundary = false;
   let compactedSession = false;

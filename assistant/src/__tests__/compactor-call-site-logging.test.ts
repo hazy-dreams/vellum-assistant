@@ -138,9 +138,9 @@ const args = (provider: Provider) => ({
   provider,
   systemPrompt: "you are a test assistant",
   compaction: { enabled: true, autoThreshold: 0.7 },
-  maxInputTokens: 1000,
+  maxInputTokens: 100_000,
   // Above threshold so the auto-check fires.
-  previousEstimatedInputTokens: 900,
+  previousEstimatedInputTokens: 90_000,
 });
 
 describe("compactor records llm_request_logs with call_site=compactionAgent", () => {

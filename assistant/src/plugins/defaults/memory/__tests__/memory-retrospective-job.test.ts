@@ -58,6 +58,8 @@ let mockWakeResult: {
   reason?: string;
   exitReason?: AgentLoopExitReason;
 } = { invoked: true, exitReason: "no_tool_calls" };
+/** A profile whose wakes succeed whatever `mockWakeResult` says. */
+let mockWakeFitsProfile: string | null = null;
 let mockWakeThrows: Error | null = null;
 let wakeCalls: Array<{
   conversationId: string;
@@ -329,7 +331,9 @@ mock.module("../../../../runtime/agent-wake.js", () => ({
     if (mockWakeThrows) {
       throw mockWakeThrows;
     }
-    return mockWakeResult;
+    return opts.forceOverrideProfile === mockWakeFitsProfile
+      ? { invoked: true, exitReason: "no_tool_calls" }
+      : mockWakeResult;
   },
 }));
 
@@ -369,6 +373,7 @@ mock.module("../../../../config/memory-v3-gate.js", () => ({
     (memory?.v3?.live === true || memory?.v2?.enabled === true),
 }));
 
+import { LLMSchema } from "../../../../config/schemas/llm.js";
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
 import {
   memoryRetrospectiveJob,
@@ -508,6 +513,7 @@ describe("memoryRetrospectiveJob", () => {
     priorRetroOwnerId = "src-conv-1";
     priorRetroMessages = [];
     mockWakeResult = { invoked: true, exitReason: "no_tool_calls" };
+    mockWakeFitsProfile = null;
     mockWakeThrows = null;
     wakeCalls = [];
     deletedConversationIds = [];
@@ -1682,6 +1688,40 @@ describe("memoryRetrospectiveJob", () => {
     // wire (tool defs lead the provider cache prefix) — the allowlist is
     // enforced at execution time instead.
     expect(wakeCalls[0]!.opts.toolGateMode).toBe("execution");
+  });
+
+  test("a chat only Codex can still read whole runs under its own profile", async () => {
+    conversationOverrides["src-conv-1"] = {
+      source: "user",
+      forkParentMessageId: null,
+      title: "Source conversation",
+      conversationType: "standard",
+      inferenceProfile: "chatgpt-profile",
+    };
+    mockWakeResult = { invoked: false, reason: "context_overflow" };
+    mockWakeFitsProfile = "chatgpt-profile";
+    const llm = (provider: string) =>
+      LLMSchema.parse({
+        profiles: { "chatgpt-profile": { provider, model: "gpt-5.5" } },
+      });
+
+    const outcome = await memoryRetrospectiveJob(makeJob(), {
+      ...stubConfig,
+      llm: llm("chatgpt"),
+    });
+
+    expect(outcome.kind).toBe("invoked");
+    expect(wakeCalls.map(({ opts }) => opts.forceOverrideProfile)).toEqual([
+      undefined,
+      "chatgpt-profile",
+    ]);
+
+    wakeCalls = [];
+    await memoryRetrospectiveJob(makeJob(), {
+      ...stubConfig,
+      llm: llm("openai"),
+    });
+    expect(wakeCalls).toHaveLength(1);
   });
 
   test("matchConversationProfile off (default) → wake carries no forceOverrideProfile", async () => {

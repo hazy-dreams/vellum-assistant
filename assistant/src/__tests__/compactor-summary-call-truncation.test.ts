@@ -2,9 +2,10 @@
  * The compaction summary call bounds its own input to the context window.
  *
  * With no tool pair to anchor an emergency split, an overflow recovery routes
- * the full conversation straight into `runAssistantDrivenCompaction`. If that
- * history exceeds the window, the summary call must front-truncate its own
- * request or it overflows in turn and recovery stalls. Below the window the
+ * the full conversation straight into `runAssistantDrivenCompaction`, as does
+ * moving a chat whose model kept its own session. If that history exceeds the
+ * window, its oldest part is summarized first, or front-truncated when that
+ * fails, so the final request still fits. Below the window the
  * request is sent untouched so its prefix stays byte-aligned with the agent's
  * warm cache (the budget-path cache reuse must not regress).
  */
@@ -72,24 +73,67 @@ ${SUMMARY}
 </compaction_result>`;
 }
 
-function makeCapturingProvider(response: string): {
+function textOf(messages: Message[]): string {
+  return messages
+    .flatMap(({ content }) => content)
+    .map((block) => ("text" in block ? block.text : ""))
+    .join("\n");
+}
+
+/** Answers `response`, and `earlierPart` when asked for an earlier part. */
+function makeCapturingProvider(
+  response: string,
+  earlierPart: (call: number) => string = () => "unused",
+): {
   provider: Provider;
+  requests: Message[][];
   lastRequest: () => Message[] | null;
 } {
-  let captured: Message[] | null = null;
+  const requests: Message[][] = [];
   const provider: Provider = {
     name: "mock-provider",
     sendMessage: async (messages: Message[]) => {
-      captured = messages;
+      requests.push(messages);
+      const text = textOf(messages).includes("this is its earlier part")
+        ? earlierPart(requests.length)
+        : response;
       return {
-        content: [{ type: "text", text: response }],
+        content: [{ type: "text", text }],
         model: "mock-model",
         usage: { inputTokens: 100, outputTokens: 50 },
         stopReason: "end_turn",
       };
     },
   };
-  return { provider, lastRequest: () => captured };
+  return { provider, requests, lastRequest: () => requests.at(-1) ?? null };
+}
+
+function heavyTurns(count: number): Message[] {
+  return Array.from({ length: count }, (_, turn) => [
+    userTurn(turn, "Heavy user turn body that carries real weight. ".repeat(8)),
+    assistantTurn(
+      turn,
+      "Heavy assistant reply that also carries weight. ".repeat(8),
+    ),
+  ]).flat();
+}
+
+function compact(
+  messages: Message[],
+  provider: Provider,
+  overrides: { fixedTailStartIndex?: number } = {},
+) {
+  return runAssistantDrivenCompaction({
+    conversationId: "conv-test",
+    messages,
+    provider,
+    systemPrompt: "system",
+    compaction: { enabled: true, autoThreshold: 0.7 },
+    maxInputTokens: 10_000,
+    force: true,
+    previousEstimatedInputTokens: 90_000,
+    ...overrides,
+  });
 }
 
 function estimate(messages: Message[]): number {
@@ -98,61 +142,75 @@ function estimate(messages: Message[]): number {
   });
 }
 
-describe("runAssistantDrivenCompaction — summary call self-truncation", () => {
-  test("front-truncates the outbound request when the full history exceeds the context window", async () => {
-    // GIVEN a tool-pair-free history whose estimate exceeds the window, so an
-    // overflow recovery would route it straight into the summary call.
-    const messages: Message[] = [];
-    for (let i = 0; i < 40; i++) {
-      messages.push(
-        userTurn(
-          i,
-          "Heavy user turn body that carries real weight. ".repeat(8),
-        ),
-      );
-      messages.push(
-        assistantTurn(
-          i,
-          "Heavy assistant reply that also carries weight. ".repeat(8),
-        ),
-      );
-    }
-
-    const maxInputTokens = 10_000;
-    // Budget mirrors compactor.compactionPrefixBudget: window minus the
-    // instruction reserve (800) and the 15% output reserve.
-    const prefixBudget =
-      maxInputTokens - 800 - Math.floor(maxInputTokens * 0.15);
-    expect(estimate(messages)).toBeGreaterThan(prefixBudget);
-
-    const { provider, lastRequest } = makeCapturingProvider(
-      compactionResponse(38, "Heavy user turn body"),
+describe("runAssistantDrivenCompaction: summary call input budget", () => {
+  test("summarizes a history many windows long part by part", async () => {
+    const messages = heavyTurns(200);
+    const { provider, requests } = makeCapturingProvider(
+      compactionResponse(198, "Heavy user turn body"),
+      (call) => `Part ${call} in short.`,
     );
 
-    // WHEN the summary call runs against that oversized history.
-    const result = await runAssistantDrivenCompaction({
-      conversationId: "conv-test",
-      messages,
-      provider,
-      systemPrompt: "system",
-      compaction: { enabled: true, autoThreshold: 0.7 },
-      maxInputTokens,
-      force: true,
-      previousEstimatedInputTokens: 90_000,
+    const result = await compact(messages, provider);
+
+    expect(result.compacted).toBe(true);
+    expect(requests.length).toBeGreaterThan(3);
+    for (const request of requests) {
+      expect(estimate(request)).toBeLessThan(10_000);
+    }
+    // Every turn reaches the model once, and each part carries the summary of
+    // the ones before it.
+    const sent = requests.map(textOf);
+    for (let turn = 0; turn < 200; turn++) {
+      expect(sent.filter((text) => text.includes(`[U${turn}] `))).toHaveLength(
+        1,
+      );
+      expect(sent.filter((text) => text.includes(`[A${turn}] `))).toHaveLength(
+        1,
+      );
+    }
+    for (const [index, text] of sent.slice(1).entries()) {
+      expect(text).toContain(`Part ${index + 1} in short.`);
+    }
+    expect(sent.at(-1)).not.toContain(TRUNCATION_MARKER);
+
+    expect(result.summaryCalls).toBe(requests.length);
+    expect(result.summaryInputTokens).toBe(100 * requests.length);
+    expect(result.summaryOutputTokens).toBe(50 * requests.length);
+  });
+
+  test("never folds the messages the caller keeps into a summary", async () => {
+    const messages = heavyTurns(40);
+    const { provider, requests } = makeCapturingProvider(
+      compactionResponse(0, ""),
+      (call) => `Part ${call} in short.`,
+    );
+
+    const result = await compact(messages, provider, {
+      fixedTailStartIndex: 20,
     });
 
     expect(result.compacted).toBe(true);
+    expect(textOf(requests[0]!)).toContain("[A9] ");
+    expect(textOf(requests[0]!)).not.toContain("[U10] ");
+    // What is kept is too long on its own, so the request drops some of it, but
+    // not the summary.
+    expect(estimate(requests.at(-1)!)).toBeLessThan(10_000);
+    expect(textOf(requests.at(-1)!)).toContain("Part 1 in short.");
+    expect(result.messages).toHaveLength(1 + messages.length - 20);
+  });
 
-    // THEN the request actually sent fits within the context window.
-    const sent = lastRequest();
-    expect(sent).not.toBeNull();
-    expect(estimate(sent ?? [])).toBeLessThan(maxInputTokens);
+  test("drops the oldest messages when their summary fails", async () => {
+    const { provider, lastRequest } = makeCapturingProvider(
+      compactionResponse(38, "Heavy user turn body"),
+      () => "",
+    );
 
-    // AND it opens with a marker noting the dropped leading messages so the
-    // model knows the summary covers only the visible portion.
-    const firstBlock = sent?.[0]?.content[0];
-    const firstText = firstBlock && "text" in firstBlock ? firstBlock.text : "";
-    expect(firstText).toContain(TRUNCATION_MARKER);
+    const result = await compact(heavyTurns(40), provider);
+
+    expect(result.compacted).toBe(true);
+    const sent = lastRequest()!;
+    expect(estimate(sent)).toBeLessThan(10_000);
+    expect(textOf(sent)).toContain(TRUNCATION_MARKER);
   });
 
   test("sends the full history untouched when it already fits below the budget", async () => {

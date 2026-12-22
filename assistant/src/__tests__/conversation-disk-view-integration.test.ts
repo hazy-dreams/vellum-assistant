@@ -36,6 +36,7 @@ import {
 } from "../persistence/conversation-disk-view.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { codexSessionsDir } from "../providers/openai/codex-session/launch.js";
 await initializeDb();
 
 function resetTables() {
@@ -226,5 +227,13 @@ describe("clearAll → disk view", () => {
     expect(existsSync(conversationsDir)).toBe(true);
     const afterEntries = readdirSync(conversationsDir);
     expect(afterEntries.length).toBe(0);
+  });
+
+  test("deletes Codex's records of the conversations", async () => {
+    mkdirSync(codexSessionsDir(), { recursive: true });
+
+    await clearAll();
+
+    expect(existsSync(codexSessionsDir())).toBe(false);
   });
 });

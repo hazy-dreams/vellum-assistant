@@ -1,4 +1,7 @@
-import { resolveEntryProviderKind } from "../providers/connection-resolution.js";
+import {
+  resolveEntryProviderKind,
+  usesChatgptSubscription,
+} from "../providers/connection-resolution.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import {
   getCatalogProviderForModel,
@@ -13,17 +16,27 @@ import {
 } from "./schemas/llm.js";
 import type { ContextWindowConfig } from "./types.js";
 
-/**
- * Provider kinds whose agent harness compacts its own session. Vellum's
- * compactor stays out of their conversations and saves the harness's summary
- * instead.
- */
-const SELF_COMPACTING_PROVIDER_KINDS = new Set(["claude-agent-sdk"]);
+/** An agent harness that keeps, and compacts, its own copy of a conversation. */
+export type AgentHarness = "claude" | "codex";
+
+/** The agent harness a route's conversations run in, if any. */
+function resolveHarness(route: {
+  provider: string;
+  provider_connection?: string;
+}): AgentHarness | null {
+  if (usesChatgptSubscription(route)) {
+    return "codex";
+  }
+  const { provider } = route;
+  return (resolveEntryProviderKind(provider) ?? provider) === "claude-agent-sdk"
+    ? "claude"
+    : null;
+}
 
 export interface EffectiveContextWindow {
   provider: string;
-  /** The route's agent harness compacts its own session. */
-  compactsItself: boolean;
+  /** The agent harness the route's conversations run in, if any. */
+  harness: AgentHarness | null;
   model: string;
   enabled: boolean;
   maxInputTokens: number;
@@ -93,9 +106,7 @@ export function resolveEffectiveContextWindow({
 
   return {
     provider: resolved.provider,
-    compactsItself: SELF_COMPACTING_PROVIDER_KINDS.has(
-      resolveEntryProviderKind(resolved.provider) ?? resolved.provider,
-    ),
+    harness: resolveHarness(resolved),
     model: resolved.model,
     enabled: resolved.contextWindow.enabled,
     maxInputTokens,

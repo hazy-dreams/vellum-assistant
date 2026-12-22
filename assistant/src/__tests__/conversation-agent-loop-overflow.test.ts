@@ -246,6 +246,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
     totalOutputTokens: 0,
     totalEstimatedCost: 0,
     title: null,
+    createdAt: 0,
   }),
   provenanceFromTrustContext: () => ({
     source: "user",

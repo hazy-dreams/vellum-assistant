@@ -167,6 +167,11 @@ const BASELINE: Record<string, readonly string[]> = {
     "../../../../util/platform.js",
     "../../../api/remember-tool.js",
     "../../../channels/types.js",
+    // A memory pass over a chat only Codex can compact falls back to the chat's
+    // own profile, resolved the way the chat's turns are. No plugin-api
+    // equivalent.
+    "../../../config/llm-context-resolution.js",
+    "../../../config/llm-resolver.js",
     "../../../config/loader.js",
     "../../../config/memory-v3-gate.js",
     "../../../config/platform-rehydration.js",

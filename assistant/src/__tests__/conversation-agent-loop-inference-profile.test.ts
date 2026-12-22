@@ -632,8 +632,8 @@ describe("runAgentLoopImpl — per-conversation inferenceProfile", () => {
   });
 });
 
-describe("runAgentLoopImpl: self-compacting routes", () => {
-  test("a route whose harness compacts itself turns off the loop's compaction and recovery", async () => {
+describe("runAgentLoopImpl: agent harness routes", () => {
+  test("tells the loop which harness runs the chat", async () => {
     const run = async (inferenceProfile: string) => {
       const captured: CapturedAgentLoopRun[] = [];
       const ctx = makeCtx(captured, {
@@ -646,12 +646,10 @@ describe("runAgentLoopImpl: self-compacting routes", () => {
     };
 
     const claude = await run("claude-subscription");
-    expect(claude.compactsItself).toBe(true);
-    expect(claude.overflowRecovery.enabled).toBe(false);
+    expect(claude.harness).toBe("claude");
 
     const native = await run("quality-optimized");
-    expect(native.compactsItself).toBe(false);
-    expect(native.overflowRecovery.enabled).toBe(true);
+    expect(native.harness).toBeNull();
   });
 });
 

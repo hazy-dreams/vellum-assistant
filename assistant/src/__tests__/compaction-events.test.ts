@@ -101,6 +101,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
   getMessages: () => [],
   getConversation: () => ({
     id: "conv-1",
+    createdAt: 0,
     contextSummary: null,
     contextCompactedMessageCount: 0,
     totalInputTokens: 0,

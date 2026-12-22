@@ -16,6 +16,10 @@
  */
 
 import type { ClaudeSessionCompaction } from "../agent/claude-sdk/compact.js";
+import {
+  harnessCompactionResult,
+  harnessCompacts,
+} from "../agent/harness-compaction.js";
 import { repairHistory } from "../agent/history-repair/history-repair.js";
 import type { AgentLoopConfig, PreparedModelCall } from "../agent/loop.js";
 import { AgentLoop } from "../agent/loop.js";
@@ -61,6 +65,7 @@ import {
   setConversationProcessingStartedAt,
 } from "../persistence/conversation-crud.js";
 import { getResolvedConversationDirPath } from "../persistence/conversation-directories.js";
+import { findConversationDir } from "../persistence/conversation-disk-view.js";
 import { readInjectionEnvelope } from "../persistence/injection-envelope.js";
 import { reportSlowSync } from "../persistence/slow-sync-log.js";
 import { userFacingTextOfRow } from "../persistence/user-facing-content.js";
@@ -102,6 +107,7 @@ import {
   buildSystemPrompt,
   type SystemPromptPersonaOverride,
 } from "../prompts/system-prompt.js";
+import { heldCodexSession } from "../providers/openai/codex-session/state.js";
 import type { ContentBlock, Message } from "../providers/types.js";
 import type { Provider, ToolDefinition } from "../providers/types.js";
 import { type TrustClass } from "../runtime/actor-trust-resolver.js";
@@ -1118,16 +1124,7 @@ export class Conversation {
       toolExecutor: toolDefs.length > 0 ? toolExecutor : undefined,
       resolveTools,
       onToolsSent: createWireToolSurfaceRecorder(this),
-      resolveConversationDir: () => {
-        const conv = getConversation(this.conversationId);
-        if (!conv) {
-          return null;
-        }
-        return getResolvedConversationDirPath(
-          this.conversationId,
-          conv.createdAt,
-        );
-      },
+      resolveConversationDir: () => findConversationDir(this.conversationId),
       // Compaction rebuilds history from the stored rows, so it can retain
       // camera frames the turn's pre-run pass had already stubbed, and the
       // rebuilt array is sent on the next request of that same turn. Re-running
@@ -2908,6 +2905,24 @@ export class Conversation {
     }
   }
 
+  /** Size of Codex's session, when it holds this conversation. */
+  private codexContextTokens(): number | undefined {
+    return this.resolveSizingWindow().effectiveContextWindow.harness === "codex"
+      ? heldCodexSession(
+          findConversationDir(this.conversationId),
+          this.messages,
+        )?.contextTokens
+      : undefined;
+  }
+
+  /** Quick estimate of how much context the model's next call starts from. */
+  estimateContextTokens(): number {
+    return (
+      this.codexContextTokens() ??
+      this.contextWindowManager.estimateInputTokens(this.messages)
+    );
+  }
+
   /**
    * Push the conversation's current context-window usage to clients so the
    * context-window indicator matches the numbers a user-initiated compaction
@@ -2959,11 +2974,13 @@ export class Conversation {
     run: () => Promise<ContextWindowResult>,
     onEvent?: (msg: AssistantEvent) => void,
   ): Promise<ContextWindowResult> {
-    const before = await this.calculateTokens(this.messages);
+    const before =
+      this.codexContextTokens() ?? (await this.calculateTokens(this.messages));
     const result = await run();
     // A no-op leaves the context unchanged, so before === after.
     const after = result.compacted
-      ? await this.calculateTokens(this.messages)
+      ? (this.codexContextTokens() ??
+        (await this.calculateTokens(this.messages)))
       : before;
     this.emitContextWindowUsage(after, result.maxInputTokens, onEvent);
     return {
@@ -2987,6 +3004,10 @@ export class Conversation {
     instructions?: string,
   ): Promise<ContextWindowResult> {
     return this.runUserCompaction(async () => {
+      const codex = await this.compactCodexSession();
+      if (codex) {
+        return codex;
+      }
       const claude = await this.compactClaudeSession({ instructions });
       return this.runCompaction(
         true,
@@ -3010,31 +3031,81 @@ export class Conversation {
   private async compactClaudeSession(
     options: { keepFrom?: number; instructions?: string } = {},
   ): Promise<ClaudeSessionCompaction | null> {
-    if (!this.compactsItself()) {
+    if (
+      this.resolveSizingWindow().effectiveContextWindow.harness !== "claude"
+    ) {
       return null;
     }
-    const conversation = getConversation(this.conversationId);
-    const { resolveConfiguredProvider } =
-      await import("../providers/provider-send-message.js");
-    const configured = await resolveConfiguredProvider("mainAgent", {
-      overrideProfile: resolveOverrideProfile(this) ?? undefined,
-      selectionSeed: this.conversationId,
-    });
-    if (!conversation || configured?.provider.name !== "claude-agent-sdk") {
+    const conversationDir = findConversationDir(this.conversationId);
+    const configured = await this.resolveMainProvider();
+    if (!conversationDir || configured?.provider.name !== "claude-agent-sdk") {
       return null;
     }
     const { compactClaudeSession } =
       await import("../agent/claude-sdk/compact.js");
     return compactClaudeSession({
-      conversationDir: getResolvedConversationDirPath(
-        this.conversationId,
-        conversation.createdAt,
-      ),
+      conversationDir,
       messages: this.messages,
       model: configured.resolvedConfig.model,
       signal: this.abortController?.signal,
       ...options,
     });
+  }
+
+  private async resolveMainProvider() {
+    const { resolveConfiguredProvider } =
+      await import("../providers/provider-send-message.js");
+    return resolveConfiguredProvider("mainAgent", {
+      overrideProfile: resolveOverrideProfile(this) ?? undefined,
+      selectionSeed: this.conversationId,
+    });
+  }
+
+  /**
+   * ChatGPT chats continue Codex's own session, so compacting one means Codex
+   * compacting that session. Only OpenAI can read the result, so Vellum's copy
+   * of the history keeps every turn. Null when Codex does not hold the
+   * conversation, so Vellum's compactor runs.
+   */
+  private async compactCodexSession(): Promise<ContextWindowResult | null> {
+    const { harness, maxInputTokens } =
+      this.resolveSizingWindow().effectiveContextWindow;
+    if (harness !== "codex") {
+      return null;
+    }
+    const conversationDir = findConversationDir(this.conversationId);
+    if (
+      !conversationDir ||
+      !harnessCompacts(harness, conversationDir, this.messages)
+    ) {
+      return null;
+    }
+    const configured = await this.resolveMainProvider();
+    if (!configured) {
+      return null;
+    }
+    const { systemPrompt, tools } = this.contextWindowManager.tokenCountInputs;
+    const response = await configured.provider.sendMessage(this.messages, {
+      systemPrompt,
+      tools,
+      config: {
+        callSite: "mainAgent",
+        overrideProfile: resolveOverrideProfile(this) ?? undefined,
+        selectionSeed: this.conversationId,
+        conversationId: this.conversationId,
+        codexSession: {
+          directory: conversationDir,
+          maxInputTokens,
+          compact: true,
+        },
+      },
+      signal: this.abortController?.signal,
+    });
+    await this.stripInjections();
+    return {
+      ...harnessCompactionResult(this.messages, response, maxInputTokens),
+      compacted: true,
+    };
   }
 
   /**
@@ -3221,8 +3292,11 @@ export class Conversation {
    * own session, so Vellum's automatic compaction stays out of it.
    */
   compactsItself(sizing?: CompactionSizing): boolean {
-    return this.resolveSizingWindow(sizing).effectiveContextWindow
-      .compactsItself;
+    return harnessCompacts(
+      this.resolveSizingWindow(sizing).effectiveContextWindow.harness,
+      findConversationDir(this.conversationId),
+      this.messages,
+    );
   }
 
   /**
@@ -3432,6 +3506,17 @@ export class Conversation {
         selfManaged: true,
       };
     }
+    await this.stripInjections();
+    const estimatedInputTokens = await this.calculateTokens(this.messages);
+    return {
+      previousEstimatedInputTokens,
+      estimatedInputTokens,
+      maxInputTokens: this.contextWindowManager.maxInputTokens,
+      preservedMessages: this.messages.length,
+    };
+  }
+
+  private async stripInjections(): Promise<void> {
     const stripped = stripInjectionsForCompaction(this.messages);
     // The marker is what keeps `loadFromDb` from rehydrating the stripped
     // blocks, so it lands before the ledgers reset (a reset without it would
@@ -3440,13 +3525,6 @@ export class Conversation {
     setConversationHistoryStrippedAt(this.conversationId, Date.now());
     this.messages = stripped;
     await this.graphMemory.onCompacted(0);
-    const estimatedInputTokens = await this.calculateTokens(this.messages);
-    return {
-      previousEstimatedInputTokens,
-      estimatedInputTokens,
-      maxInputTokens: this.contextWindowManager.maxInputTokens,
-      preservedMessages: this.messages.length,
-    };
   }
 
   setChannelCapabilities(caps: ChannelCapabilities | null): void {

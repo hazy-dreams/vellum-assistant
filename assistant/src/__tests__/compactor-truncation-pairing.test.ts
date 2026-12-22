@@ -73,7 +73,8 @@ ${SUMMARY}
  * `tool_use` emitted earlier in the same request (a `function_call_output`
  * with no preceding matching `function_call` is a 400). Rejects with the
  * provider's live error phrasing so a regression reproduces the real
- * failure mode.
+ * failure mode. It refuses to summarize an oversized history's earlier part,
+ * so the compactor truncates instead.
  */
 function makeValidatingProvider(response: string): {
   provider: Provider;
@@ -99,6 +100,9 @@ function makeValidatingProvider(response: string): {
             }
           }
         }
+      }
+      if (requestText(messages).includes("this is its earlier part")) {
+        throw new Error("The earlier part could not be summarized.");
       }
       captured = messages;
       return {

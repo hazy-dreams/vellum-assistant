@@ -140,11 +140,18 @@ current `contextWindow.maxInputTokens` (clamped to the 100k to 1M range Claude
 Code accepts), so a budget change in settings applies on the next run without
 restarting the session.
 
-`claude-agent-sdk` is listed in `SELF_COMPACTING_PROVIDER_KINDS`
-(`config/llm-context-resolution.ts`), which sets `compactsItself` on the
-effective context window. For those routes Vellum does not compact: the
-turn-start budget gate and the context overflow recovery pipeline are off, and
-`Conversation.maybeCompact` returns nothing (covering the wake pre-run check).
+`resolveEffectiveContextWindow` (`config/llm-context-resolution.ts`) reports
+these routes' `harness` as `claude`. While Claude's session has every reply in
+the conversation (`claudeSessionHolds` in `agent/claude-sdk/session.ts`), Vellum
+does not compact: the turn-start budget gate and the context overflow recovery
+pipeline are off, and `Conversation.maybeCompact` returns nothing (covering the
+wake pre-run check).
+
+After another model has answered, or when Claude has no session for the
+conversation, Claude is about to receive that history in one request. Vellum's
+budget gate then applies first: when the conversation is over the profile's
+budget, Claude summarizes it through Vellum's compactor, in parts if it is longer
+than one request can hold.
 
 Manual compaction goes to Claude too (`agent/claude-sdk/compact.ts`). `/compact`
 resumes the conversation's Claude session with Claude Code's own `/compact`

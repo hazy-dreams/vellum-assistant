@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 
@@ -24,7 +24,10 @@ import {
   listConversationAttachments,
   updateMessageMetadata,
 } from "../persistence/conversation-crud.js";
-import { getConversationDirPath } from "../persistence/conversation-disk-view.js";
+import {
+  findConversationDir,
+  getConversationDirPath,
+} from "../persistence/conversation-disk-view.js";
 import {
   COMPUTER_USE_SCREENSHOT_ATTACHMENT_IDS_KEY,
   computerUseScreenshotAttachmentIdsFromMetadata,
@@ -71,6 +74,11 @@ import {
   recordInjected as recordV3Injected,
 } from "../plugins/defaults/memory/v3/ever-injected-store.js";
 import { ensureMemoryV3InjectedSectionsSchema } from "../plugins/defaults/memory/v3/plugin-schema.js";
+import {
+  readCodexSession,
+  seenMark,
+  writeCodexSession,
+} from "../providers/openai/codex-session/state.js";
 import { handleListMessages } from "../runtime/routes/conversation-routes.js";
 
 await initializeDb();
@@ -2139,5 +2147,34 @@ describe("forkConversation with unfinalized rows", () => {
 
     expect(forkMessages).toHaveLength(2);
     expect(fork.forkParentMessageId).toBe(tail.id);
+  });
+
+  test("a fork gets its own copy of Codex's session", async () => {
+    const source = createConversation("Codex chat");
+    await addMessage(source.id, "user", "first", { skipIndexing: true });
+    const recordPath = join(process.env.VELLUM_WORKSPACE_DIR!, "record.jsonl");
+    writeFileSync(recordPath, "record");
+    writeCodexSession(findConversationDir(source.id)!, {
+      version: 1,
+      threadId: "thread",
+      recordPath,
+      marks: [
+        {
+          ...seenMark([
+            { role: "user", content: [{ type: "text", text: "first" }] },
+          ]),
+          replied: true,
+          contextTokens: 10,
+          recordBytes: 6,
+        },
+      ],
+    });
+
+    const fork = forkConversation({ conversationId: source.id });
+
+    const copy = readCodexSession(findConversationDir(fork.id)!)!;
+    expect(copy.forked).toBe(true);
+    expect(copy.recordPath).not.toBe(recordPath);
+    expect(readFileSync(copy.recordPath, "utf8")).toBe("record");
   });
 });

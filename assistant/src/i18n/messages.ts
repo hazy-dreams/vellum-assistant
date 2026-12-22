@@ -40,7 +40,7 @@ export const MESSAGE_CATALOGS: Record<
       "I stopped after repeated malformed tool calls to keep this conversation from growing indefinitely. Please try again, or switch models if the problem continues.",
     "channel.files.undelivered": "These files could not be delivered:",
     "conversation.clean.selfManaged":
-      "Nothing to clean. Claude manages its own context in this conversation; use /compact to compact it.",
+      "Nothing to clean. The model manages its own context in this conversation; use /compact to compact it.",
     "conversation.title.generating": "Generating title...",
     "conversation.title.untitled": "Untitled Conversation",
     "inference.chatgptModels.credentialsUnavailable":
@@ -61,7 +61,7 @@ export const MESSAGE_CATALOGS: Record<
       "Me detuve después de varias llamadas de herramienta con formato incorrecto para evitar que esta conversación creciera indefinidamente. Inténtalo de nuevo o cambia de modelo si el problema continúa.",
     "channel.files.undelivered": "No se pudieron entregar estos archivos:",
     "conversation.clean.selfManaged":
-      "No hay nada que limpiar. Claude gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
+      "No hay nada que limpiar. El modelo gestiona su propio contexto en esta conversación; usa /compact para compactarlo.",
     "conversation.title.generating": "Generando título...",
     "conversation.title.untitled": "Sin título",
     "inference.chatgptModels.credentialsUnavailable":

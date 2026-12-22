@@ -24,7 +24,9 @@ class FakeConversation {
   instructions: string | undefined;
   released: number[] = [];
   drained = 0;
-  contextWindowManager = { estimateInputTokens: () => this.tokens };
+  estimateContextTokens() {
+    return this.tokens;
+  }
   getMessages() {
     return [];
   }

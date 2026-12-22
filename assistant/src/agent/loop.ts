@@ -1,5 +1,6 @@
 import type { AnsweredQuestion } from "../api/events/question-answered.js";
 import type { ToolActivityMetadata } from "../api/events/tool-result.js";
+import type { AgentHarness } from "../config/llm-context-resolution.js";
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
 import {
@@ -87,6 +88,7 @@ import { ProviderError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { joinDeliveredMessages } from "../util/text-spacing.js";
 import { CompactionCircuit } from "./compaction-circuit.js";
+import { HarnessCompaction, harnessCompacts } from "./harness-compaction.js";
 import {
   deepRepairHistory,
   isRepairableOrderingError,
@@ -663,11 +665,11 @@ type AgentLoopContextWindowResolver = () => {
   maxInputTokens: number;
   overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
   /**
-   * The run's agent harness compacts its own session and may save that
-   * compaction into the run's history. Off when the caller holds indexes into
-   * the returned history (agent wakes).
+   * The agent harness the run's route uses. It compacts its own session and may
+   * save that compaction into the run's history. Omitted when the caller holds
+   * indexes into the returned history (agent wakes).
    */
-  compactsItself?: boolean;
+  harness?: AgentHarness | null;
 };
 
 /** Final request surface after the pre-model hook has settled. */
@@ -1509,6 +1511,32 @@ export class AgentLoop {
     };
   }
 
+  private usageEvent(
+    response: ProviderResponse,
+    providerDurationMs: number,
+  ): Extract<AgentEvent, { type: "usage" }> {
+    return {
+      type: "usage",
+      inputTokens: response.usage.inputTokens,
+      outputTokens: response.usage.outputTokens,
+      cacheCreationInputTokens: response.usage.cacheCreationInputTokens,
+      cacheReadInputTokens: response.usage.cacheReadInputTokens,
+      model: response.model,
+      actualProvider: response.actualProvider ?? this.provider.name,
+      // Only present when a wrapper rerouted this call, so the normal
+      // path's event shape stays byte-identical. There is no caller-side
+      // fallback value to fill in: the loop's own profile resolution is
+      // exactly what a reroute invalidates, and the daemon already reads
+      // its own resolution when this is absent.
+      ...(response.actualInferenceProfile !== undefined
+        ? { actualInferenceProfile: response.actualInferenceProfile }
+        : {}),
+      providerDurationMs,
+      rawRequest: response.rawRequest,
+      rawResponse: response.rawResponse,
+    };
+  }
+
   async run(options: AgentLoopRunOptions): Promise<AgentLoopRunResult> {
     const {
       messages,
@@ -1633,6 +1661,24 @@ export class AgentLoop {
       );
     }
 
+    const resolveMaxInputTokens = (): number =>
+      options.resolveContextWindow?.().maxInputTokens ??
+      this.config.maxInputTokens ??
+      180_000;
+
+    // Callers that index into the returned history omit the harness.
+    const savesCompaction =
+      options.resolveContextWindow?.().harness !== undefined;
+
+    /** The context window Vellum itself has to keep `messages` within, if any. */
+    const resolveBudgetWindow = (messages: Message[]) => {
+      const contextWindow = options.resolveContextWindow?.();
+      return contextWindow?.overflowRecovery.enabled &&
+        !harnessCompacts(contextWindow.harness, conversationDir, messages)
+        ? contextWindow
+        : null;
+    };
+
     /**
      * Turn a batch's raw `tool_result` blocks into the ones that reach the
      * provider-bound history and the client: oversized output is spooled to
@@ -1675,11 +1721,6 @@ export class AgentLoop {
         }
       }
 
-      const contextWindowTokens =
-        options.resolveContextWindow?.().maxInputTokens ??
-        this.config.maxInputTokens ??
-        180_000;
-
       const resultBlocks: ContentBlock[] = [];
       const additionalContextBlocks: TextContent[] = [];
       for (const block of rawBlocks) {
@@ -1693,7 +1734,7 @@ export class AgentLoop {
           messages,
           additionalContext: null,
           model,
-          maxInputTokens: contextWindowTokens,
+          maxInputTokens: resolveMaxInputTokens(),
           callSite: callSite ?? null,
           supportsDynamicUi,
         };
@@ -1851,8 +1892,8 @@ export class AgentLoop {
           // already rejected the call, so it must reduce regardless.
           const isFirstCallGate = toolUseTurns === 0;
           if (options.resolveContextWindow != null) {
-            const contextWindow = options.resolveContextWindow();
-            if (contextWindow.overflowRecovery.enabled) {
+            const contextWindow = resolveBudgetWindow(history);
+            if (contextWindow) {
               const { maxInputTokens, overflowRecovery } = contextWindow;
               const threshold = midLoopThreshold(
                 maxInputTokens,
@@ -2073,6 +2114,13 @@ export class AgentLoop {
           providerConfig.cacheTtl = this.config.cacheTtl;
         }
 
+        if (conversationDir) {
+          providerConfig.codexSession = {
+            directory: conversationDir,
+            maxInputTokens: resolveMaxInputTokens(),
+          };
+        }
+
         // Per-call LLM call-site identifier. Surfaces on the per-call
         // `config.callSite` so `RetryProvider.normalizeSendMessageOptions`
         // can route through `resolveCallSiteConfig` against
@@ -2179,6 +2227,16 @@ export class AgentLoop {
         // the client would otherwise see nothing.
         let streamedVisibleText = false;
 
+        // A provider that keeps its own session reports compacting it here.
+        const sessionCompaction = new HarnessCompaction({
+          conversationId: this.conversationId,
+          requestId,
+          emit: onEvent,
+          injectionLedgerResets,
+        });
+        let sessionCompactionStart: Promise<void> | undefined;
+        let sessionCompactionResponse: ProviderResponse | undefined;
+
         // The `onEvent` wrapping below applies sensitive-output placeholder
         // substitution to streamed text while forwarding every other event
         // type through unchanged.
@@ -2273,6 +2331,13 @@ export class AgentLoop {
                   ? { errorMessage: event.errorMessage }
                   : {}),
               });
+            } else if (event.type === "context_compacting" && savesCompaction) {
+              sessionCompactionStart = sessionCompaction.started(history);
+            } else if (event.type === "context_compacted") {
+              sessionCompactionResponse = event.response;
+              onEvent(
+                this.usageEvent(event.response, Date.now() - providerStart),
+              );
             }
           },
           signal,
@@ -2533,6 +2598,16 @@ export class AgentLoop {
           }
           providerCallError = llmCallError;
           throw llmCallError;
+        } finally {
+          await sessionCompactionStart;
+          if (savesCompaction && sessionCompactionResponse) {
+            history = await sessionCompaction.kept(
+              history,
+              sessionCompactionResponse,
+              resolveMaxInputTokens(),
+            );
+            newMessagesStart = history.length;
+          }
         }
 
         const providerDurationMs = Date.now() - providerStart;
@@ -2544,25 +2619,11 @@ export class AgentLoop {
         lastResponseModel = response.model;
 
         onEvent({
-          type: "usage",
-          inputTokens: response.usage.inputTokens,
-          outputTokens: response.usage.outputTokens,
-          cacheCreationInputTokens: response.usage.cacheCreationInputTokens,
-          cacheReadInputTokens: response.usage.cacheReadInputTokens,
-          model: response.model,
-          actualProvider: response.actualProvider ?? this.provider.name,
-          // Only present when a wrapper rerouted this call, so the normal
-          // path's event shape stays byte-identical. There is no caller-side
-          // fallback value to fill in: the loop's own profile resolution is
-          // exactly what a reroute invalidates, and the daemon already reads
-          // its own resolution when this is absent.
-          ...(response.actualInferenceProfile !== undefined
-            ? { actualInferenceProfile: response.actualInferenceProfile }
-            : {}),
-          providerDurationMs,
-          rawRequest: response.rawRequest,
-          rawResponse: response.rawResponse,
-          estimatedInputTokens: preSendEstimatedTokens,
+          ...this.usageEvent(response, providerDurationMs),
+          // A provider's own session holds something other than `history`.
+          ...(response.fromOwnSession
+            ? {}
+            : { estimatedInputTokens: preSendEstimatedTokens }),
         });
 
         // Flush any buffered streaming text from the substitution pipeline
@@ -3408,7 +3469,7 @@ export class AgentLoop {
         // overflow falls through to the generic error path below.
         if (
           looksLikeContextOverflowError(error) &&
-          (options.resolveContextWindow?.().overflowRecovery.enabled ?? false)
+          resolveBudgetWindow(history)
         ) {
           if (overflowLadderExhausted) {
             await stopTurn(

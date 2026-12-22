@@ -109,6 +109,37 @@ function servedAttribution(
   };
 }
 
+/** What a compaction's summary calls used together, as its result reports it. */
+function summaryUsage(
+  responses: ProviderResponse[],
+  args: Pick<CompactionRunArgs, "overrideProfile" | "provider">,
+) {
+  const last = responses.at(-1);
+  const total = (count: (usage: ProviderResponse["usage"]) => number) =>
+    responses.reduce((sum, { usage }) => sum + count(usage), 0);
+  return {
+    summaryCalls: responses.length,
+    summaryInputTokens: total((usage) => usage.inputTokens),
+    summaryOutputTokens: total((usage) => usage.outputTokens),
+    summaryCacheCreationInputTokens: total(
+      (usage) => usage.cacheCreationInputTokens ?? 0,
+    ),
+    summaryCacheReadInputTokens: total(
+      (usage) => usage.cacheReadInputTokens ?? 0,
+    ),
+    summaryModel: last?.model ?? "",
+    ...(last
+      ? {
+          ...servedAttribution(last, args.provider),
+          ...compactionUsageAttribution(args),
+        }
+      : {}),
+    summaryRawResponses: responses.flatMap(({ rawResponse }) =>
+      rawResponse ? [rawResponse] : [],
+    ),
+  };
+}
+
 /**
  * Best-effort: persist a successful compaction LLM call into
  * `llm_request_logs` with `call_site = "compactionAgent"`. The compactor
@@ -1227,36 +1258,186 @@ function compactionPrefixBudget(maxInputTokens: number): number {
   );
 }
 
-// Front-truncate the history handed to a compaction summary call so the call
-// itself fits the context window. Drops messages from the front until the
-// estimated prompt fits `budgetTokens`, then prepends a marker noting how many
-// were dropped so the model knows the summary covers only the visible portion.
-// Returns the input untouched when it already fits or holds a single message —
-// so a below-budget call keeps its prefix byte-aligned with the agent's warm
-// cache and pays no extra cache write.
-function truncateHistoryToBudget(args: {
+interface BudgetedHistory {
   messages: Message[];
   systemPrompt: string;
   budgetTokens: number;
   providerName: string;
   model?: string;
-}): Message[] {
-  const { messages, systemPrompt, budgetTokens, providerName, model } = args;
-  let estimate = estimatePromptTokens(messages, systemPrompt, {
-    providerName,
-    model,
+}
+
+function estimateHistory(
+  history: BudgetedHistory,
+  messages: Message[],
+): number {
+  return estimatePromptTokens(messages, history.systemPrompt, {
+    providerName: history.providerName,
+    model: history.model,
   });
-  if (estimate <= budgetTokens || messages.length <= 1) {
-    return messages;
+}
+
+function exceedsBudget(history: BudgetedHistory, messages: Message[]): boolean {
+  return estimateHistory(history, messages) > history.budgetTokens;
+}
+
+/** The first index in `[low, high)` that passes, or `high` when none does. */
+function firstPassing(
+  low: number,
+  high: number,
+  passes: (index: number) => boolean,
+): number {
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (passes(middle)) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
   }
-  let dropCount = 0;
-  while (estimate > budgetTokens && dropCount < messages.length - 1) {
-    dropCount++;
-    estimate = estimatePromptTokens(messages.slice(dropCount), systemPrompt, {
-      providerName,
-      model,
+  return low;
+}
+
+/**
+ * How many messages to take off the front so the rest fits the budget. The last
+ * message always stays.
+ */
+function countOverBudget(history: BudgetedHistory): number {
+  const { messages } = history;
+  if (messages.length <= 1 || !exceedsBudget(history, messages)) {
+    return 0;
+  }
+  return firstPassing(
+    1,
+    messages.length - 1,
+    (count) => !exceedsBudget(history, messages.slice(count)),
+  );
+}
+
+const EARLIER_PART_PROMPT = `This conversation is too long to summarize at once, so this is its earlier part. Summarize everything above, including what any earlier summary covers: what was decided, promised, done and left open, the names, dates and facts that came up, and the moments that mattered. Write it in your voice, as if you're remembering it. Reply with the summary only.`;
+
+/**
+ * Fits the history into one summary call. The oldest messages beyond the budget
+ * are summarized first, in as many calls as they need, so the final summary
+ * covers the whole conversation. When such a call can't be made, they are
+ * dropped instead. A history that already fits is sent as it is, which keeps
+ * its prefix aligned with the agent's warm cache.
+ */
+async function condenseHistoryToBudget(
+  args: CompactionRunArgs,
+): Promise<{ messages: Message[]; responses: ProviderResponse[] }> {
+  const responses: ProviderResponse[] = [];
+  // Estimated on what the request carries, since raw history would count media
+  // the request strips.
+  const history: BudgetedHistory = {
+    messages: preModelCallSanitize(args.messages),
+    systemPrompt: args.systemPrompt,
+    budgetTokens: compactionPrefixBudget(args.maxInputTokens),
+    providerName: args.provider.tokenEstimationProvider ?? args.provider.name,
+    model: args.provider.defaultModel,
+  };
+  let summarized = 0;
+  // Messages past a caller-fixed boundary stay in the chat, so no summary
+  // covers them.
+  const summarizable = args.fixedTailStartIndex ?? args.messages.length - 1;
+
+  for (;;) {
+    const { messages, budgetTokens } = history;
+    if (!exceedsBudget(history, messages)) {
+      return { messages, responses };
+    }
+    const summaryHead = summarized > 0 ? 1 : 0;
+    // Half the budget leaves the rest room for the summary it follows.
+    const over = countOverBudget({
+      ...history,
+      budgetTokens: Math.floor(budgetTokens / 2),
     });
+    const count = countForOneCall(
+      history,
+      Math.min(over, summarizable - summarized + summaryHead),
+    );
+    const summary =
+      count > 1
+        ? await summarizeEarlierPart(args, messages.slice(0, count))
+        : null;
+    if (!summary) {
+      const head = messages.slice(0, summaryHead);
+      const rest = truncateHistoryToBudget({
+        ...history,
+        messages: messages.slice(summaryHead),
+        budgetTokens: budgetTokens - estimateHistory(history, head),
+      });
+      return { messages: [...head, ...rest], responses };
+    }
+    responses.push(summary.response);
+    summarized += count - summaryHead;
+    history.messages = [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: `[Summary of the ${summarized} earlier messages]\n\n${summary.text}`,
+          },
+        ],
+      },
+      ...messages.slice(count),
+    ];
   }
+}
+
+/**
+ * How many of the first `limit` messages one call can summarize, ending before
+ * a user turn when it can so no tool call is parted from its result.
+ */
+function countForOneCall(history: BudgetedHistory, limit: number): number {
+  const fitting =
+    firstPassing(1, limit + 1, (count) =>
+      exceedsBudget(history, history.messages.slice(0, count)),
+    ) - 1;
+  for (let count = fitting; count > 1; count--) {
+    if (isForwardCutBoundary(history.messages, count)) {
+      return count;
+    }
+  }
+  return fitting;
+}
+
+async function summarizeEarlierPart(
+  args: CompactionRunArgs,
+  messages: Message[],
+): Promise<{ text: string; response: ProviderResponse } | null> {
+  try {
+    const response = await args.provider.sendMessage(
+      buildCompactionRequest(messages, {
+        role: "user",
+        content: [{ type: "text", text: EARLIER_PART_PROMPT }],
+      }),
+      {
+        tools: args.tools,
+        systemPrompt: args.systemPrompt,
+        signal: args.signal,
+        config: compactionRequestConfig(args),
+      },
+    );
+    recordCompactionRequestLog(args.conversationId, response, args.provider);
+    const text = extractTextFromResponse(response.content).trim();
+    return text ? { text, response } : null;
+  } catch (err) {
+    log.warn({ err }, "Summarizing the earlier part of a conversation failed");
+    return null;
+  }
+}
+
+// Front-truncate the history handed to a compaction summary call so the call
+// itself fits the context window. Drops messages from the front until the
+// estimated prompt fits `budgetTokens`, then prepends a marker noting how many
+// were dropped so the model knows the summary covers only the visible portion.
+// Returns the input untouched when it already fits or holds a single message,
+// so a below-budget call keeps its prefix byte-aligned with the agent's warm
+// cache and pays no extra cache write.
+function truncateHistoryToBudget(history: BudgetedHistory): Message[] {
+  const { messages, budgetTokens } = history;
+  let dropCount = countOverBudget(history);
   if (dropCount === 0) {
     return messages;
   }
@@ -1365,21 +1546,14 @@ export async function runAssistantDrivenCompaction(
 
   // Bound the summary call's own input to the context window. With no tool
   // pair to anchor an emergency split, an overflow recovery routes the full
-  // history straight here, so the summary call must front-truncate itself or
-  // it overflows in turn. Truncation operates on the sanitized projection
-  // (what the request actually carries) so the budget estimate is honest —
-  // estimating on raw history would count media bytes the request strips.
-  // `args.messages` stays intact for tail resolution below — only the
-  // outbound request is truncated. A below-budget history is returned
-  // untouched, keeping the prefix aligned with the agent's warm cache.
-  const summaryHistory = truncateHistoryToBudget({
-    messages: preModelCallSanitize(args.messages),
-    systemPrompt: args.systemPrompt,
-    budgetTokens: compactionPrefixBudget(args.maxInputTokens),
-    providerName: args.provider.tokenEstimationProvider ?? args.provider.name,
-    model: args.provider.defaultModel,
-  });
-  const requestMessages = buildCompactionRequest(summaryHistory, instruction);
+  // history straight here, as does moving a chat whose model kept its own
+  // session. `args.messages` stays intact for tail resolution below, since only
+  // the outbound request is condensed.
+  const condensed = await condenseHistoryToBudget(args);
+  const requestMessages = buildCompactionRequest(
+    condensed.messages,
+    instruction,
+  );
 
   let response: ProviderResponse;
   try {
@@ -1399,9 +1573,12 @@ export async function runAssistantDrivenCompaction(
     log.warn({ err }, "Compaction provider call failed");
     return {
       ...emptyResult(args, thresholdTokens, "provider error"),
+      ...summaryUsage(condensed.responses, args),
       summaryFailed: true,
     };
   }
+
+  const responses = [...condensed.responses, response];
 
   // Persist the compaction LLM call into `llm_request_logs` with
   // `call_site = "compactionAgent"`. Non-fatal on DB error — see helper.
@@ -1423,17 +1600,8 @@ export async function runAssistantDrivenCompaction(
     return {
       ...emptyResult(args, thresholdTokens, "unparseable response"),
       summaryFailed: false,
-      summaryInputTokens: response.usage.inputTokens,
-      summaryOutputTokens: response.usage.outputTokens,
-      summaryModel: response.model,
-      ...servedAttribution(response, args.provider),
-      summaryCacheCreationInputTokens:
-        response.usage.cacheCreationInputTokens ?? 0,
-      summaryCacheReadInputTokens: response.usage.cacheReadInputTokens ?? 0,
-      ...compactionUsageAttribution(args),
-      summaryRawResponses: response.rawResponse ? [response.rawResponse] : [],
+      ...summaryUsage(responses, args),
       summaryRequestLogId,
-      summaryCalls: 1,
     };
   }
 
@@ -1461,16 +1629,7 @@ export async function runAssistantDrivenCompaction(
       return {
         ...emptyResult(args, thresholdTokens, "tail_start unresolved"),
         summaryFailed: false,
-        summaryInputTokens: response.usage.inputTokens,
-        summaryOutputTokens: response.usage.outputTokens,
-        summaryModel: response.model,
-        ...servedAttribution(response, args.provider),
-        summaryCacheCreationInputTokens:
-          response.usage.cacheCreationInputTokens ?? 0,
-        summaryCacheReadInputTokens: response.usage.cacheReadInputTokens ?? 0,
-        ...compactionUsageAttribution(args),
-        summaryRawResponses: response.rawResponse ? [response.rawResponse] : [],
-        summaryCalls: 1,
+        ...summaryUsage(responses, args),
       };
     }
     resolvedTailIndex = modelTailIndex;
@@ -1631,17 +1790,8 @@ export async function runAssistantDrivenCompaction(
         "tail_start at head — nothing to compact",
       ),
       summaryFailed: false,
-      summaryInputTokens: response.usage.inputTokens,
-      summaryOutputTokens: response.usage.outputTokens,
-      summaryModel: response.model,
-      ...servedAttribution(response, args.provider),
-      summaryCacheCreationInputTokens:
-        response.usage.cacheCreationInputTokens ?? 0,
-      summaryCacheReadInputTokens: response.usage.cacheReadInputTokens ?? 0,
-      ...compactionUsageAttribution(args),
-      summaryRawResponses: response.rawResponse ? [response.rawResponse] : [],
+      ...summaryUsage(responses, args),
       summaryRequestLogId,
-      summaryCalls: 1,
     };
   }
 
@@ -1681,16 +1831,7 @@ export async function runAssistantDrivenCompaction(
     compactedMessages: tailIndex,
     compactedPersistedMessages,
     preservedTailMessages: args.messages.length - tailIndex,
-    summaryCalls: 1,
-    summaryInputTokens: response.usage.inputTokens,
-    summaryOutputTokens: response.usage.outputTokens,
-    summaryModel: response.model,
-    ...compactionUsageAttribution(args),
-    ...servedAttribution(response, args.provider),
-    summaryCacheCreationInputTokens:
-      response.usage.cacheCreationInputTokens ?? 0,
-    summaryCacheReadInputTokens: response.usage.cacheReadInputTokens ?? 0,
-    summaryRawResponses: response.rawResponse ? [response.rawResponse] : [],
+    ...summaryUsage(responses, args),
     summaryRequestLogId,
     summaryText: finalSummaryText,
     keyState: parsed.keyState,

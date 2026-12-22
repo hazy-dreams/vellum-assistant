@@ -306,6 +306,11 @@ export interface ProviderResponse {
     reasoningTokens?: number;
   };
   stopReason: string;
+  /**
+   * The provider answered from its own session, so `usage` measures that
+   * session rather than the messages in the request.
+   */
+  fromOwnSession?: true;
   /** Raw JSON request body sent to the provider (for diagnostics logging). */
   rawRequest?: unknown;
   /** Raw JSON response body received from the provider (for diagnostics logging). */
@@ -349,7 +354,10 @@ export type ProviderEvent =
       errorCode?: string;
       /** Optional human-readable error message from the provider. */
       errorMessage?: string;
-    };
+    }
+  /** The provider is compacting a session it keeps itself. */
+  | { type: "context_compacting" }
+  | { type: "context_compacted"; response: ProviderResponse };
 
 export interface SendMessageConfig {
   model?: string;
@@ -438,6 +446,18 @@ export interface SendMessageConfig {
    * set `manual` to avoid double-counting.
    */
   usageTracking?: "auto" | "manual";
+  /**
+   * Lets the provider keep this conversation in a session of its own instead
+   * of being sent the whole history each time. Only the ChatGPT subscription
+   * route does (through Codex); the rest ignore it.
+   */
+  codexSession?: {
+    /** Conversation directory the session's bookkeeping lives in. */
+    directory: string;
+    maxInputTokens: number;
+    /** Compact the session instead of asking the model for a reply. */
+    compact?: true;
+  };
   effort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
   speed?: "standard" | "fast";
   verbosity?: "low" | "medium" | "high";

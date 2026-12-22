@@ -460,6 +460,11 @@ function normalizeSendMessageOptions(
   delete nextConfig.usageTracking;
   delete nextConfig.requestHeaders;
 
+  // Only the ChatGPT subscription route, an `openai` client, keeps sessions.
+  if (providerName !== "openai") {
+    delete nextConfig.codexSession;
+  }
+
   // Preserve the per-conversation prompt-cache key before `selectionSeed` is
   // stripped below. Gated to providers whose Responses transport consumes it
   // as `prompt_cache_key` (direct OpenAI, and OpenRouter's `openai/*`

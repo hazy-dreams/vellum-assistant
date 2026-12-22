@@ -6,7 +6,7 @@ This page describes what the fork changes and how to build and check it. It avoi
 
 ## What the fork changes
 
-- **Subscriptions instead of API keys.** A Claude subscription through Claude Code, or a ChatGPT subscription, can power the assistant. Model lists come from each provider live, so new models show up without code changes. See [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md) for how the Claude path works and its licensing boundaries.
+- **Subscriptions instead of API keys.** A Claude subscription through Claude Code, or a ChatGPT subscription, can power the assistant. Model lists come from each provider live, so new models show up without code changes. See [assistant/docs/claude-subscription.md](assistant/docs/claude-subscription.md) for how the Claude path works and its licensing boundaries. ChatGPT chats run in OpenAI's Codex, which keeps the session; see [assistant/docs/chatgpt-subscription.md](assistant/docs/chatgpt-subscription.md).
 - **Your own model profiles.** Vellum's managed inference presets and platform connection are removed from the assistant. You pick a main profile, and optional Smart and Fast helper profiles cover background jobs that don't set their own.
 - **Claude turn handling.** Parallel tool results are grouped, expected interruptions are handled, native sessions are reused conservatively, and history and background wakes stay continuous ([details](docs/juno-history-wake-continuity.md)).
 - **iMessage.** One direct chat with the guardian, including approvals and alerts ([design](docs/juno-imessage-home-channel.md), [setup](FORKING.md)).

@@ -18,7 +18,7 @@ Juno's Vellum is a self-hosted fork of <a href="https://github.com/vellum-ai/vel
 
 ## How it differs from upstream
 
-- **Self-hosted, on the subscriptions you already have.** That's the main focus. Run it on your own Mac with a Claude subscription through Claude Code ([details](assistant/docs/claude-subscription.md)) or the ChatGPT subscription you use for Codex. API keys still work too.
+- **Self-hosted, on the subscriptions you already have.** That's the main focus. Run it on your own Mac with a Claude subscription through Claude Code ([details](assistant/docs/claude-subscription.md)) or the ChatGPT subscription you use for Codex ([details](assistant/docs/chatgpt-subscription.md)). API keys still work too.
 - **iMessage.** Text your assistant from your phone, and approve its tool requests or get its alerts right in the thread ([setup](FORKING.md)).
 - **A macOS app that updates itself** from this repo's GitHub Releases, signed with the fork's own certificate instead of an Apple developer account.
 

@@ -161,6 +161,35 @@ export function resolveEntryProviderKind(
 }
 
 /**
+ * Whether a resolved route signs in with a ChatGPT subscription, by the
+ * `chatgpt` identity or by naming the subscription's connection. An explicit
+ * `provider_connection` wins over an entry name, as in dispatch.
+ */
+export function usesChatgptSubscription({
+  provider,
+  provider_connection,
+}: {
+  provider: string;
+  provider_connection?: string;
+}): boolean {
+  if (provider === "chatgpt") {
+    return true;
+  }
+  const name = provider_connection ?? resolveEntryConnectionName(provider);
+  if (!name || expectedVendorProvider(provider) !== "openai") {
+    return false;
+  }
+  try {
+    return (
+      connectionProviderKind(name) === "openai" &&
+      getConnection(getDb(), name)?.auth.type === "oauth_subscription"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The catalog provider whose model limits judge a profile's (provider,
  * model) pair: routing identities translate to their concrete upstream
  * (chatgpt serves the OpenAI catalog), and an entry-name label resolves to its row's

@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import type {
@@ -28,6 +31,10 @@ import {
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import type { PreModelCallContext } from "../plugin-api/types.js";
+import {
+  createContextWindowManager,
+  disposeContextWindowManager,
+} from "../plugins/defaults/compaction/manager-store.js";
 import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import {
@@ -35,6 +42,7 @@ import {
   registerPlugin,
   resetPluginRegistryForTests,
 } from "../plugins/registry.js";
+import { ClaudeAgentSdkProvider } from "../providers/claude-agent-sdk/client.js";
 import {
   createConnection,
   deleteConnection,
@@ -50,6 +58,7 @@ import type {
   ClaudeSdkRunResult,
 } from "./claude-sdk/runtime.js";
 import * as sdkRuntime from "./claude-sdk/runtime.js";
+import { ClaudeSdkSessionStore } from "./claude-sdk/session.js";
 import { AgentLoop, type AgentLoopRunOptions } from "./loop.js";
 
 const originalLlm = structuredClone(getConfig().llm);
@@ -371,6 +380,128 @@ describe("AgentLoop Claude SDK dispatch", () => {
       true,
     );
     expect(calls).toHaveLength(0);
+  });
+
+  describe("a chat over Claude's window", () => {
+    const ask = (text: string): Message => ({
+      role: "user",
+      content: [{ type: "text", text }],
+    });
+    const answer = (text: string): Message => ({
+      role: "assistant",
+      content: [{ type: "text", text }],
+    });
+    const claudeTurn = [ask("Asked Claude"), answer("Claude's answer")];
+    const elsewhere = [1, 2, 3].flatMap((turn) => [
+      ask(`Asked elsewhere ${turn}`),
+      answer(`other answer ${turn} `.repeat(4_000)),
+    ]);
+    const window = {
+      enabled: true,
+      maxInputTokens: 30_000,
+      targetBudgetRatio: 0.3,
+      compactThreshold: 0.8,
+      summaryBudgetRatio: 0.05,
+      overflowRecovery: {
+        enabled: true,
+        safetyMarginRatio: 0.05,
+        maxAttempts: 3,
+        interactiveLatestTurnCompression: "summarize" as const,
+        nonInteractiveLatestTurnCompression: "truncate" as const,
+      },
+    };
+
+    /** Runs a chat Claude last saw at `seen`; its summaries come from Claude. */
+    async function runChat(seen: Message[], messages: Message[]) {
+      const conversationId = `long-chat-${randomUUID()}`;
+      const directory = mkdtempSync(join(tmpdir(), "loop-claude-session-"));
+      const store = new ClaudeSdkSessionStore(directory);
+      const turn = await store.begin({
+        messages: seen.slice(0, 1),
+        sessionExists: async () => true,
+      });
+      await store.complete(turn, seen);
+      const summaryPrompts: unknown[] = [];
+      const provider = new ClaudeAgentSdkProvider("sonnet", {
+        executablePath: "/usr/local/bin/claude",
+        preflight: async ({ executablePath, env }) => ({
+          ok: true,
+          executablePath,
+          env: env ?? {},
+        }),
+        query: ({ prompt }) => ({
+          close() {},
+          async *[Symbol.asyncIterator]() {
+            summaryPrompts.push(prompt);
+            yield {
+              type: "result",
+              subtype: "success",
+              is_error: false,
+              result:
+                '<compaction_result><summary>Everything so far</summary><key_state>none</key_state><tail_start timestamp="" preview="Asked elsewhere 3"/></compaction_result>',
+              usage: {
+                input_tokens: 1,
+                output_tokens: 1,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+              },
+              modelUsage: {},
+              permission_denials: [],
+            } as unknown as SDKMessage;
+          },
+        }),
+      });
+      createContextWindowManager({ provider, config: window, conversationId });
+      restore.push(() => {
+        disposeContextWindowManager(conversationId);
+        rmSync(directory, { recursive: true, force: true });
+      });
+      const sdk = mockRuntime();
+      await new AgentLoop({
+        provider,
+        systemPrompt: "System",
+        conversationId,
+        resolveConversationDir: () => directory,
+      }).run({
+        ...baseRun,
+        messages,
+        overrideProfile: "subscription-profile",
+        modelProfileKey: "subscription-profile",
+        compactInPlace: true,
+        resolveContextWindow: () => ({ ...window, harness: "claude" }),
+      });
+      return {
+        summaryPrompts,
+        sent: sdk.mock.calls[0]![0].canonicalMessages!.flatMap(({ content }) =>
+          content.flatMap((block) =>
+            block.type === "text" ? [block.text.slice(0, 200)] : [],
+          ),
+        ),
+      };
+    }
+
+    test("is summarized by Claude before it receives turns another model answered", async () => {
+      const { summaryPrompts, sent } = await runChat(claudeTurn, [
+        ...claudeTurn,
+        ...elsewhere,
+        ask("Back with Claude"),
+      ]);
+      expect(summaryPrompts.length).toBeGreaterThan(0);
+      expect(sent[0]).toContain("Everything so far");
+      expect(sent).not.toContain("Asked elsewhere 1");
+      expect(sent).toContain("Asked elsewhere 3");
+      expect(sent).toContain("Back with Claude");
+    });
+
+    test("is left to Claude once its session has every reply", async () => {
+      const seen = [...claudeTurn, ...elsewhere];
+      const { summaryPrompts, sent } = await runChat(seen, [
+        ...seen,
+        ask("Next question"),
+      ]);
+      expect(summaryPrompts).toEqual([]);
+      expect(sent).toContain("Asked elsewhere 1");
+    });
   });
 
   test("a missing explicit connection fails before either SDK inference path", async () => {
