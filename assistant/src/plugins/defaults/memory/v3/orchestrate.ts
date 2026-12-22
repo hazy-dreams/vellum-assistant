@@ -370,19 +370,15 @@ export interface OrchestrateResult {
   /** Whether the selector LLM judged a non-empty pool this turn (the
    *  `selector_ran` telemetry field). False when the pool was empty, when the
    *  disabled-selector passthrough kept every candidate, when a closed
-   *  injection gate hard-skipped selection, and when the selector's provider
-   *  failed and the retained stable candidates were kept unjudged
-   *  (`selectorFailure`). A false value with empty `selections` means the
+   *  injection gate hard-skipped selection, and when the selector could not
+   *  run (`selectorFailure`). A false value with empty `selections` means the
    *  selector was given nothing only when `pool` is absent; a failed attempt
-   *  can carry a finder-only pool with no fallback selections. */
+   *  carries the pool it was given. */
   selectorRan: boolean;
   /** Set when the selector could not be run this turn (provider unavailable,
-   *  or no usable tool call after the re-prompt retries). `selections` then
-   *  holds the retained stable candidates unjudged; finder candidates are
-   *  dropped because they are evidence for a judge, not evidence to inject on
-   *  their own. The
-   *  live injector queues a notice so the person knows this turn drew on
-   *  core memories only. */
+   *  or no usable tool call after the re-prompt retries). `selections` is then
+   *  empty, and the live injectors tell the person and the model that the turn
+   *  has no memories. */
   selectorFailure?: MemoryV3RetrievalUnavailableError;
   /** The pool as the selector was given it, in one numbering: the
    *  stable-prefix cards, then the finder lines. Absent when no pool was
@@ -462,12 +458,9 @@ export async function orchestrate(
   // relevance read by `selector_ran` anyway).
   //
   // A selector that cannot run at all (provider unavailable, or no usable
-  // tool call after the re-prompt retries) keeps the stable prefix unjudged
-  // and drops the finder candidates: the stable cards are
-  // conversation-independent and already sit in every turn's pool, while a
-  // finder line is evidence for a judge, not evidence to inject on its own.
-  // The failure rides the result so the injector can tell the person this
-  // turn drew on core memories only.
+  // tool call after the re-prompt retries) selects nothing: every candidate is
+  // evidence for a judge, not evidence to inject on its own. The failure rides
+  // the result so the injectors can tell the person and the model.
   const runSelection = (
     pool: SelectorPool,
   ): Promise<{
@@ -513,13 +506,10 @@ export async function orchestrate(
             finderCount: attemptedPool.finder.length,
             err: err.message,
           },
-          "memory-v3 selector unavailable; keeping the stable prefix unjudged",
+          "memory-v3 selector unavailable; selecting nothing",
         );
         return {
-          selections: selectAllPoolCandidates({
-            stable: attemptedPool.stable,
-            finder: [],
-          }),
+          selections: [],
           keptAll: false,
           pool: attemptedPool,
           selectorTurn: attemptedTurn,

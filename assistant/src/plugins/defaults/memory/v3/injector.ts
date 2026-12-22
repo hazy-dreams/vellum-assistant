@@ -42,6 +42,8 @@
  *    emitted. Runtime assembly splices the block right after any frozen
  *    `<memory>` sections; the hook persists the wrapped text under
  *    `metadata.memoryV3PointerBlock` and `conversation.ts` rehydrates it.
+ *    On a turn whose selector could not run, the block carries one line
+ *    saying so instead of paths.
  *    Historical user messages keep the pointer they were sent with, so the
  *    prefix through them stays byte-identical; re-entry and post-compaction
  *    assemblies tail-strip the current pointer before splicing a fresh one.
@@ -100,6 +102,7 @@ import { schedulePruneValve } from "./prune.js";
 import {
   renderInjectionBlockInner,
   renderPointerInner,
+  SELECTION_FAILED_INNER,
 } from "./render-injection.js";
 import { observeTurn } from "./shadow-plugin.js";
 import {
@@ -174,22 +177,15 @@ export function memoryV3TurnMemoSizeForTests(): number {
   return observedTurns.size;
 }
 
-/** What the turn still got when the selector could not run: nothing (the
- *  orchestration itself failed) or the stable prefix unjudged. */
-type MemoryV3DegradedScope = "none" | "stable-prefix";
-
 function queueMemoryV3ConversationNotice(
   err: MemoryV3RetrievalUnavailableError,
   ctx: TurnContext,
-  scope: MemoryV3DegradedScope,
 ): void {
   const notice: PendingConversationNotice = err.conversationNotice ?? {
     source: "memory_v3",
     code: "UNKNOWN",
     userMessage:
-      scope === "stable-prefix"
-        ? "Memory selection is temporarily unavailable, so this response draws only on your core memories. You can retry in a moment."
-        : "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
+      "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
     errorCategory: "memory_v3_degraded",
   };
   queueConversationNotice(
@@ -223,6 +219,9 @@ interface ObservedTurn {
   /** The resident sections this turn's latest sections-produce pointed at,
    *  rendered by the pointer injector (which runs after it). */
   pointer?: SectionRef[];
+  /** Whether the selector could not run, which the pointer injector tells the
+   *  model in place of a pointer. */
+  selectionFailed?: boolean;
   /** The entries the turn's FIRST produce rendered net-new (the ones its
    *  commit recorded), by slug and section key. A re-entry assembly within
    *  the turn re-emits them byte for byte instead of partitioning them
@@ -276,6 +275,16 @@ function rememberPointerEntries(
   }
 }
 
+function rememberSelectionFailed(
+  conversationId: string,
+  turnIndex: number,
+): void {
+  const cached = observedTurn(conversationId, turnIndex);
+  if (cached) {
+    cached.selectionFailed = true;
+  }
+}
+
 function rememberRendered(
   conversationId: string,
   turnIndex: number,
@@ -326,50 +335,31 @@ export const memoryV3Injector: Injector = {
       return null;
     }
 
+    const reportFailure = (err: MemoryV3RetrievalUnavailableError): null => {
+      rememberSelectionFailed(ctx.conversationId, ctx.turnIndex);
+      queueMemoryV3ConversationNotice(err, ctx);
+      log.error(
+        { err: err.message, conversationId: ctx.conversationId, mode: "live" },
+        "memory-v3 selection failed; skipping v3 memory for this turn",
+      );
+      return null;
+    };
+
     let observed: OrchestrateResult | null;
     try {
       observed = await observeTurnOnce(ctx.conversationId, ctx.turnIndex);
     } catch (err) {
-      if (err instanceof MemoryV3RetrievalUnavailableError) {
-        queueMemoryV3ConversationNotice(err, ctx, "none");
-        log.error(
-          {
-            err: err.message,
-            conversationId: ctx.conversationId,
-            mode: "live",
-          },
-          "memory-v3 selection failed; skipping v3 memory for this turn",
-        );
-      }
-      return null;
+      return err instanceof MemoryV3RetrievalUnavailableError
+        ? reportFailure(err)
+        : null;
     }
     if (!observed) {
       return null;
     }
-    const block = await renderSelections(ctx, observed);
-    // A selector that could not run left the stable prefix unjudged in
-    // `selections`. The person is told what this turn drew on only once the
-    // render is known: the prefix when a block carries it (an empty-text
-    // block means the sections already ride history), nothing when no block
-    // attaches.
     if (observed.selectorFailure) {
-      queueMemoryV3ConversationNotice(
-        observed.selectorFailure,
-        ctx,
-        block === null ? "none" : "stable-prefix",
-      );
-      log.warn(
-        {
-          err: observed.selectorFailure.message,
-          conversationId: ctx.conversationId,
-          stableCount: observed.selections.length,
-          attached: block !== null,
-          mode: "live",
-        },
-        "memory-v3 selector unavailable; the stable prefix stands in unjudged",
-      );
+      return reportFailure(observed.selectorFailure);
     }
-    return block;
+    return renderSelections(ctx, observed);
   },
 };
 
@@ -558,6 +548,17 @@ async function renderSelections(
   }
 }
 
+function pointerBlock(inner: string): InjectionBlock {
+  return {
+    id: MEMORY_V3_POINTER_BLOCK_ID,
+    text: wrapMemoryPointerBlock(inner),
+    // Immediately after the frozen `<memory>` blocks: `countMemoryPrefixBlocks`
+    // counts `<memory>` but not `<memory_pointer>`, so this lands between
+    // the sections and NOW.md / user text.
+    placement: "after-memory-prefix",
+  };
+}
+
 export const memoryV3PointerInjector: Injector = {
   name: "memory-v3-pointer",
   // After the sections injector, whose produce records the resident
@@ -568,7 +569,11 @@ export const memoryV3PointerInjector: Injector = {
     if (!turnIsEligible(ctx)) {
       return null;
     }
-    const remembered = observedTurn(ctx.conversationId, ctx.turnIndex)?.pointer;
+    const observed = observedTurn(ctx.conversationId, ctx.turnIndex);
+    if (observed?.selectionFailed) {
+      return pointerBlock(SELECTION_FAILED_INNER);
+    }
+    const remembered = observed?.pointer;
     if (!remembered || remembered.length === 0) {
       return null;
     }
@@ -585,13 +590,6 @@ export const memoryV3PointerInjector: Injector = {
     if (entries.length === 0) {
       return null;
     }
-    return {
-      id: MEMORY_V3_POINTER_BLOCK_ID,
-      text: wrapMemoryPointerBlock(renderPointerInner(entries)),
-      // Immediately after the frozen `<memory>` blocks: `countMemoryPrefixBlocks`
-      // counts `<memory>` but not `<memory_pointer>`, so this lands between
-      // the sections and NOW.md / user text.
-      placement: "after-memory-prefix",
-    };
+    return pointerBlock(renderPointerInner(entries));
   },
 };

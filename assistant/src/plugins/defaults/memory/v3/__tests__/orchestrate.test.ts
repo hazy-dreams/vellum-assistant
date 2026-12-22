@@ -2520,7 +2520,7 @@ describe("orchestrate: rare-term lane", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Selector infrastructure failure: the stable prefix is kept unjudged.
+// Selector infrastructure failure: no page is selected.
 // ---------------------------------------------------------------------------
 
 describe("selector infrastructure failure", () => {
@@ -2536,7 +2536,7 @@ describe("selector infrastructure failure", () => {
     };
   }
 
-  test("keeps the stable prefix unjudged, drops the finder tail, and records selector_ran: false", async () => {
+  test("selects nothing, keeps the attempted pool, and records selector_ran: false", async () => {
     const lanes = await buildLanes();
     providerStub = failingProvider();
 
@@ -2545,16 +2545,15 @@ describe("selector infrastructure failure", () => {
       depsOf(lanes, { coreSlugs: ["topic-c"], hotSlugs: ["topic-d"] }),
     );
 
-    // The selector was tried (and retried) before the fallback engaged.
+    // The selector was tried (and retried) before the turn gave up on it.
     expect(selectCalls).toBeGreaterThan(1);
     // The finder lane surfaced topic-a for the query, so the pool held it.
     expect(result.lanes.finder.map((c) => c.slug)).toContain("topic-a");
-    // Only the stable prefix survives, in cache order, with no sections.
-    expect(result.selections.map((s) => s.slug)).toEqual([
+    expect(result.pool!.stable.map((c) => c.slug)).toEqual([
       "topic-c",
       "topic-d",
     ]);
-    expect(result.selections.every((s) => s.sections.length === 0)).toBe(true);
+    expect(result.selections).toEqual([]);
     expect(result.selectorRan).toBe(false);
     expect(result.selectorFailure).toBeInstanceOf(
       MemoryV3RetrievalUnavailableError,
@@ -2564,25 +2563,9 @@ describe("selector infrastructure failure", () => {
       selector_ran: false,
       selector_failed: true,
       selector_kept_all: false,
-      selected_count: 2,
+      selected_count: 0,
       pool_size: 3,
     });
-  });
-
-  test("with no stable prefix the turn keeps nothing, and the failure still rides the result", async () => {
-    const lanes = await buildLanes();
-    providerStub = failingProvider();
-
-    const result = await orchestrate(
-      makeTurn(1, "apple banana"),
-      depsOf(lanes),
-    );
-
-    expect(result.selections).toEqual([]);
-    expect(result.selectorRan).toBe(false);
-    expect(result.selectorFailure).toBeInstanceOf(
-      MemoryV3RetrievalUnavailableError,
-    );
   });
 
   test("a non-infrastructure throw from the selector still propagates", async () => {

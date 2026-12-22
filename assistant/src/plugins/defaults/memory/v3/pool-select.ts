@@ -42,11 +42,9 @@
  *   - infrastructure failure (selector provider unavailable — e.g. a transient
  *     CES credential blip drops the API key — or no usable `tool_use` / schema
  *     mismatch surviving the short re-prompt retry) → throw
- *     {@link MemoryV3RetrievalUnavailableError}. The orchestrator keeps the
- *     stable prefix unjudged for the turn and drops the finder candidates,
- *     recording the pool with `selector_ran = 0`; the live injector renders
- *     that prefix and queues a notice that the turn drew on core memories
- *     only.
+ *     {@link MemoryV3RetrievalUnavailableError}. The orchestrator selects
+ *     nothing for the turn, recording the pool with `selector_ran = 0`, and
+ *     the live injectors tell the person and the model.
  */
 
 import type {
@@ -1098,8 +1096,8 @@ export interface PoolSelection {
  * keeps none. TypeSafe answers one noul per candidate and never omits ids,
  * so `keptAll` is always false on that path. An infrastructure failure
  * (after a short re-prompt retry) throws
- * {@link MemoryV3RetrievalUnavailableError}, and the orchestrator keeps the
- * stable prefix unjudged in its place.
+ * {@link MemoryV3RetrievalUnavailableError}, and the orchestrator selects
+ * nothing.
  *
  * `systemPrompt` is the selector's instruction scaffold; it defaults to the
  * bundled {@link SYSTEM_PROMPT} and is overridable via `memory.v3.selectorPromptPath`

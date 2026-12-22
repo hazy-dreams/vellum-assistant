@@ -124,9 +124,8 @@ interface StoredPool {
  *
  * A result without `pool` records no candidates: the injection gate either
  * hard-skipped selection or no pool was assembled. A failed selector attempt
- * still carries the exact pool it received, with retained stable cards chosen
- * by the unjudged fallback and finder lines unchosen. The disabled-selector
- * passthrough also carries and records its pool.
+ * still carries the exact pool it received, with nothing chosen. The
+ * disabled-selector passthrough also carries and records its pool.
  */
 export function buildPoolRecord(result: OrchestrateResult): PoolRecord {
   const pool = result.pool;
