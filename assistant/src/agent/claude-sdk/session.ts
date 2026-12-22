@@ -113,6 +113,12 @@ function userTurnStart(messages: Message[]): number {
   return 0;
 }
 
+/** Drops the interrupted run's own output, which ends at the next request. */
+function afterInterruptedRun(unseen: Message[]): Message[] {
+  const nextRequest = unseen.findIndex(hasUserRequest);
+  return nextRequest === -1 ? [] : unseen.slice(nextRequest);
+}
+
 const REPLAY_ERROR =
   "Claude Agent needs a new user request. A completed or interrupted prompt cannot be replayed automatically.";
 
@@ -135,9 +141,9 @@ export class ClaudeSdkSessionStore {
   /**
    * Resumes the saved session when Claude still has it and history still
    * holds the last block Claude saw. Only what follows that block is sent (for
-   * example turns another model answered), or only the trailing user turn after
-   * an interrupted run. Without that block there is no telling what Claude
-   * missed, so a new session starts from the full history.
+   * example turns another model answered), minus the output of an interrupted
+   * run, which Claude's session already has. Without that block there is no
+   * telling what Claude missed, so a new session starts from the full history.
    */
   async begin(options: {
     messages: Message[];
@@ -159,9 +165,7 @@ export class ClaudeSdkSessionStore {
       let currentTurnStart: number;
       if (resume) {
         const unseen = split[1];
-        messages = previous.inFlight
-          ? unseen.slice(userTurnStart(unseen))
-          : unseen;
+        messages = previous.inFlight ? afterInterruptedRun(unseen) : unseen;
         currentTurnStart = userTurnStart(messages);
       } else {
         messages = split ? [...split[0], ...split[1]] : canonicalMessages;
