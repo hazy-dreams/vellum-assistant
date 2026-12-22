@@ -15,7 +15,7 @@ import {
   parseMessageMetadata,
 } from "../persistence/conversation-crud.js";
 import { isReactionMessageMetadata } from "../persistence/conversation-types.js";
-import { findOvertakenSourceMessageId } from "../persistence/delivery-crud.js";
+import { findMessageToQuote } from "../persistence/delivery-crud.js";
 import { isPrivateAssistantText } from "../persistence/user-facing-content.js";
 import { getLogger } from "../util/logger.js";
 import { joinWithSpacing } from "../util/text-spacing.js";
@@ -39,8 +39,11 @@ type DeliverRenderedReplyParams = {
   fallbackText?: string;
   /** Stable across delivery attempts for one stored assistant reply. */
   replyId?: string;
-  /** The stored user message this reply answers. */
-  answersMessageId?: string;
+  /**
+   * Asked before each new message is sent: the provider id of the message it
+   * should quote, if any.
+   */
+  messageToQuote?: () => string | undefined;
   attachments?: RuntimeAttachmentMetadata[];
   assistantId?: string;
   interSegmentDelayMs?: number;
@@ -152,7 +155,7 @@ export async function deliverRenderedReplyViaCallback(
     textSegments,
     fallbackText,
     replyId,
-    answersMessageId,
+    messageToQuote,
     attachments,
     assistantId,
     interSegmentDelayMs = INTER_SEGMENT_DELAY_MS,
@@ -233,12 +236,6 @@ export async function deliverRenderedReplyViaCallback(
     return;
   }
 
-  // The reply's first message carries the attachment; the rest follow it.
-  const replyToMessageId =
-    transport?.threadsLateReplies && answersMessageId && startFromSegment === 0
-      ? findOvertakenSourceMessageId(answersMessageId)
-      : undefined;
-
   // Only the first segment uses messageTs for in-place update;
   // subsequent segments are posted as new messages.
   let currentMessageTs = messageTs;
@@ -283,11 +280,12 @@ export async function deliverRenderedReplyViaCallback(
         }
       }
     } else {
+      const replyToMessageId = messageToQuote?.();
       result = await deliverChannelReply(callbackUrl, {
         chatId,
         text: segmentText,
         ...keyFor(i),
-        ...(isFirstSegment && replyToMessageId ? { replyToMessageId } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
         renderRichly: true,
         attachments: segmentAttachments,
         assistantId,
@@ -318,6 +316,8 @@ export type DeliverReplyOptions = {
    * delivery. When set, fallback scans never cross into older turns.
    */
   sinceMessageId?: string;
+  /** The inbound event this delivery answers, for channels that quote it. */
+  inboundEventId?: string;
   startFromSegment?: number;
   onSegmentDelivered?: (deliveredCount: number) => void;
   /** Restricts the reply to one reader. Absent means the whole room. */
@@ -448,28 +448,29 @@ export function resolveTurnReplyMessageId(
   }
 }
 
+/** The rows that follow a user message, up to the next one a person sent. */
+function readTurn(
+  conversationId: string,
+  userMessageId: string,
+): PersistedMessage[] {
+  const msgs = getMessages(conversationId);
+  const userIndex = msgs.findIndex((msg) => msg.id === userMessageId);
+  if (userIndex === -1) {
+    return [];
+  }
+  const rows = msgs.slice(userIndex + 1);
+  const end = rows.findIndex(
+    (msg) => msg.role === "user" && !isToolResultUserMessage(msg),
+  );
+  return end === -1 ? rows : rows.slice(0, end);
+}
+
 export function findAssistantReplyMessageIdForTurn(
   conversationId: string,
   userMessageId: string,
 ): string | undefined {
-  const msgs = getMessages(conversationId);
-  const userIndex = msgs.findIndex((msg) => msg.id === userMessageId);
-  if (userIndex === -1) {
-    return undefined;
-  }
-
-  let turnEndIndex = msgs.length;
-  for (let i = userIndex + 1; i < msgs.length; i++) {
-    const msg = msgs[i];
-    if (msg.role === "user" && !isToolResultUserMessage(msg)) {
-      turnEndIndex = i;
-      break;
-    }
-  }
-
   let sentinelRowId: string | undefined;
-  for (let i = turnEndIndex - 1; i > userIndex; i--) {
-    const msg = msgs[i];
+  for (const msg of readTurn(conversationId, userMessageId).reverse()) {
     if (msg.role === "assistant") {
       const { rendered, replyAttachments } = readPersistedAssistantReply(msg);
       if (hasRealDeliverableReply(rendered, replyAttachments)) {
@@ -502,33 +503,16 @@ export function findAssistantReplyMessageIdForTurn(
  * persisting (a Telegram draft), would deliver the last message and silently
  * drop everything the tool already reported as `Delivered.`
  *
- * Bounded to the turn `userMessageId` opened. Elsewhere it is gated on the
- * rows' own visibility marker: an ordinary turn has no private rows, so this
- * is empty and its delivery is unchanged.
+ * Elsewhere it is gated on the rows' own visibility marker: an ordinary turn
+ * has no private rows, so this is empty and its delivery is unchanged.
  */
 function earlierSegmentsForTurn(
-  conversationId: string,
-  userMessageId: string,
+  turn: PersistedMessage[],
   replyMessageId: string,
   everyMessage: boolean,
 ): string[] {
-  let msgs: PersistedMessage[];
-  try {
-    msgs = getMessages(conversationId);
-  } catch {
-    // Combining is a refinement, never a reason to lose the reply.
-    return [];
-  }
-  const userIndex = msgs.findIndex((msg) => msg.id === userMessageId);
-  if (userIndex === -1) {
-    return [];
-  }
   const segments: string[] = [];
-  for (let i = userIndex + 1; i < msgs.length; i++) {
-    const msg = msgs[i];
-    if (msg.role === "user" && !isToolResultUserMessage(msg)) {
-      break;
-    }
+  for (const msg of turn) {
     if (msg.id === replyMessageId) {
       break;
     }
@@ -559,18 +543,23 @@ async function deliverPersistedAssistantMessageViaCallback(
     return false;
   }
 
+  const transport = getTransportForCallback(callbackUrl);
+  let turn: PersistedMessage[] = [];
+  if (options?.sinceMessageId) {
+    try {
+      turn = readTurn(conversationId, options.sinceMessageId);
+    } catch {
+      // The rest of the turn is a refinement, never a reason to lose the reply.
+    }
+  }
   // Everything the turn said before this row, so a channel with no surviving
   // live stream receives every message the model sent rather than only the
   // last one. Empty on every non-gated turn.
-  const earlier = options?.sinceMessageId
-    ? earlierSegmentsForTurn(
-        conversationId,
-        options.sinceMessageId,
-        msg.id,
-        getTransportForCallback(callbackUrl)?.sendsEachMessageAsWritten ===
-          true,
-      )
-    : [];
+  const earlier = earlierSegmentsForTurn(
+    turn,
+    msg.id,
+    transport?.sendsEachMessageAsWritten === true,
+  );
   const textSegments =
     earlier.length > 0
       ? [...earlier, ...rendered.textSegments]
@@ -592,6 +581,11 @@ async function deliverPersistedAssistantMessageViaCallback(
     await callerOnMessageTs?.(ts);
   };
 
+  const inboundEventId = transport?.threadsLateReplies
+    ? options?.inboundEventId
+    : undefined;
+  const turnMessageIds = [msg.id, ...turn.map((row) => row.id)];
+
   await deliverRenderedReplyViaCallback({
     callbackUrl,
     chatId: externalChatId,
@@ -600,7 +594,12 @@ async function deliverPersistedAssistantMessageViaCallback(
     // Scoped to the turn when its boundary is known: a turn delivered one
     // message at a time numbers its segments the same way on every pass.
     replyId: options?.sinceMessageId ?? msg.id,
-    answersMessageId: options?.sinceMessageId,
+    ...(inboundEventId
+      ? {
+          messageToQuote: () =>
+            findMessageToQuote(inboundEventId, turnMessageIds),
+        }
+      : {}),
     attachments: replyAttachments,
     assistantId,
     startFromSegment: options?.startFromSegment,

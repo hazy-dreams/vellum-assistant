@@ -8,6 +8,7 @@ const deliveryCalls: Array<{
   callbackUrl: string;
   assistantId?: string;
   messageId?: string;
+  inboundEventId?: string;
   startFromSegment?: number;
   messageTs?: string;
 }> = [];
@@ -31,6 +32,7 @@ mock.module("../runtime/channel-reply-delivery.js", () => ({
     assistantId?: string,
     options?: {
       messageId?: string;
+      inboundEventId?: string;
       startFromSegment?: number;
       messageTs?: string;
     },
@@ -41,6 +43,7 @@ mock.module("../runtime/channel-reply-delivery.js", () => ({
       callbackUrl,
       assistantId,
       messageId: options?.messageId,
+      inboundEventId: options?.inboundEventId,
       startFromSegment: options?.startFromSegment,
     };
     if (options?.messageTs !== undefined) {
@@ -1158,6 +1161,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/slack",
         assistantId: undefined,
         messageId: "assistant-live-retry-final",
+        inboundEventId: inbound.eventId,
         startFromSegment: 0,
         messageTs: "1700000000.000044",
       },
@@ -1238,6 +1242,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/slack",
         assistantId: undefined,
         messageId: "assistant-live-retry-same-reply",
+        inboundEventId: inbound.eventId,
         startFromSegment: 0,
       },
     ]);
@@ -1321,6 +1326,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/slack",
         assistantId: undefined,
         messageId: "assistant-live-retry-final-fails",
+        inboundEventId: inbound.eventId,
         startFromSegment: 0,
         messageTs: "1700000000.000055",
       },
@@ -1377,6 +1383,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/telegram",
         assistantId: "assistant-1",
         messageId: "assistant-delivery-only",
+        inboundEventId: inbound.eventId,
         startFromSegment: 2,
       },
     ]);
@@ -1432,6 +1439,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/slack",
         assistantId: "assistant-1",
         messageId: "assistant-delivery-only-stream",
+        inboundEventId: inbound.eventId,
         startFromSegment: 0,
         messageTs: "1700000000.000077",
       },
@@ -1518,6 +1526,7 @@ describe("channel-retry-sweep", () => {
         callbackUrl: "https://example.test/deliver/telegram",
         assistantId: "assistant-1",
         messageId: "assistant-delivery-fallback",
+        inboundEventId: inbound.eventId,
         startFromSegment: 0,
       },
     ]);

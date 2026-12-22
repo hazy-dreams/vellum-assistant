@@ -75,6 +75,7 @@ export async function finalizeEventDelivery(params: {
       {
         messageId: replyMessageId,
         sinceMessageId: userMessageId,
+        inboundEventId: eventId,
         startFromSegment,
         ...(streamMessageTs ? { messageTs: streamMessageTs } : {}),
         onSegmentDelivered: (count) =>

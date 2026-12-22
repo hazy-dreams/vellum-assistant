@@ -120,11 +120,16 @@ mock.module("../runtime/gateway-client.js", () => ({
   },
 }));
 
-const overtaken = new Map<string, string>();
+/** What each send finds to quote, and what it asked with. */
+const quoteAnswers: (string | undefined)[] = [];
+const quoteQuestions: [string, readonly string[]][] = [];
 const actualDeliveryCrud = await import("../persistence/delivery-crud.js");
 mock.module("../persistence/delivery-crud.js", () => ({
   ...actualDeliveryCrud,
-  findOvertakenSourceMessageId: (id: string) => overtaken.get(id),
+  findMessageToQuote: (eventId: string, turnMessageIds: readonly string[]) => {
+    quoteQuestions.push([eventId, turnMessageIds]);
+    return quoteAnswers.shift();
+  },
 }));
 
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -2356,40 +2361,58 @@ describe("a turn on a channel that sends each message as written", () => {
     ]);
   });
 
-  it("attaches only the first message of a late reply to what it answers", async () => {
+  it("asks before every message what it should quote", async () => {
     seedTurn();
-    overtaken.set("user-target", "bubble-1");
-    const attached = () =>
-      deliveryCalls.splice(0).map(({ payload }) => payload.replyToMessageId);
+    quoteAnswers.length = 0;
+    quoteQuestions.length = 0;
+    quoteAnswers.push(undefined, "bubble-1");
     const turn = {
       messageId: "assistant-result",
       sinceMessageId: "user-target",
+      inboundEventId: "event-1",
     };
-    try {
-      await deliverReplyViaCallback(
-        "conv-1",
-        "chat-1",
-        IMESSAGE,
-        undefined,
-        turn,
+    const quoted = () =>
+      deliveryCalls.splice(0).map(({ payload }) => payload.replyToMessageId);
+
+    await deliverReplyViaCallback(
+      "conv-1",
+      "chat-1",
+      IMESSAGE,
+      undefined,
+      turn,
+    );
+    expect(quoted()).toEqual([undefined, "bubble-1"]);
+    for (const [eventId, turnMessageIds] of quoteQuestions) {
+      expect(eventId).toBe("event-1");
+      expect(new Set(turnMessageIds)).toEqual(
+        new Set(["assistant-ack", "assistant-result"]),
       );
-      expect(attached()).toEqual(["bubble-1", undefined]);
-      await deliverReplyViaCallback("conv-1", "chat-1", IMESSAGE, undefined, {
-        ...turn,
-        startFromSegment: 1,
-      });
-      expect(attached()).toEqual([undefined]);
-      await deliverReplyViaCallback(
-        "conv-1",
-        "chat-1",
-        "https://callback.example.com/reply",
-        undefined,
-        turn,
-      );
-      expect(attached()).toEqual([undefined]);
-    } finally {
-      overtaken.clear();
     }
+
+    // A resumed delivery asks again for the message it still owes.
+    quoteAnswers.push("bubble-1");
+    await deliverReplyViaCallback("conv-1", "chat-1", IMESSAGE, undefined, {
+      ...turn,
+      startFromSegment: 1,
+    });
+    expect(quoted()).toEqual(["bubble-1"]);
+  });
+
+  it("never asks on a channel that does not quote late replies", async () => {
+    seedTurn();
+    quoteQuestions.length = 0;
+    await deliverReplyViaCallback(
+      "conv-1",
+      "chat-1",
+      "https://callback.example.com/reply",
+      undefined,
+      {
+        messageId: "assistant-result",
+        sinceMessageId: "user-target",
+        inboundEventId: "event-1",
+      },
+    );
+    expect(quoteQuestions).toEqual([]);
   });
 
   it("leaves a message still being written to the turn's delivery", async () => {
@@ -2403,6 +2426,7 @@ describe("a turn on a channel that sends each message as written", () => {
 
   it("sends once a message's tool starts, once per message, and records progress", async () => {
     seedTurn();
+    quoteQuestions.length = 0;
     const progress = createTurnProgressDelivery({
       eventId: "event-1",
       conversationId: "conv-1",
@@ -2426,6 +2450,7 @@ describe("a turn on a channel that sends each message as written", () => {
     expect(await progress.settle()).toBe(1);
     expect(sent()).toEqual([["on it", "reply:user-target:0"]]);
     expect(savedSegmentCounts).toEqual([["event-1", 1]]);
+    expect(quoteQuestions.map(([eventId]) => eventId)).toEqual(["event-1"]);
   });
 
   it("leaves other channels sending only the turn's reply", async () => {

@@ -64,6 +64,7 @@ export function createTurnProgressDelivery(params: {
             {
               messageId,
               sinceMessageId,
+              inboundEventId: eventId,
               startFromSegment: delivered,
               onSegmentDelivered: (count) => {
                 delivered = count;
