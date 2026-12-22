@@ -9,6 +9,7 @@ import {
   and,
   desc,
   eq,
+  gt,
   isNotNull,
   like,
   ne,
@@ -17,6 +18,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type { ChannelId } from "../channels/types.js";
 import type { ProviderMessageMetadata } from "../messaging/provider-message-metadata.js";
@@ -677,16 +679,21 @@ export function findMessageBySourceId(
   return { messageId: row.messageId, conversationId: row.conversationId };
 }
 
+const SentPayloadSchema = z.object({
+  sourceMetadata: z.object({ sentAt: z.string().datetime({ offset: true }) }),
+});
+
 /** When a stored message was sent, or when it arrived if that is unknown. */
 function sentTime(event: {
   createdAt: number;
   rawPayload: string | null;
 }): number {
-  const metadata = parseRawPayloadObject(event.rawPayload)?.sourceMetadata;
-  const sentAt = isPlainObject(metadata) ? metadata.sentAt : undefined;
-  const sent = typeof sentAt === "string" ? Date.parse(sentAt) : NaN;
-  // A phone whose clock runs ahead must not place a text after its arrival.
-  return Number.isNaN(sent) ? event.createdAt : Math.min(sent, event.createdAt);
+  const payload = SentPayloadSchema.safeParse(
+    parseRawPayloadObject(event.rawPayload),
+  );
+  return payload.success
+    ? Date.parse(payload.data.sourceMetadata.sentAt)
+    : event.createdAt;
 }
 
 /**
@@ -721,24 +728,6 @@ export function findMessageToQuote(
   if (!own?.sourceMessageId) {
     return undefined;
   }
-  const lastMessage = db
-    .select({
-      sourceMessageId: channelInboundEvents.sourceMessageId,
-      createdAt: channelInboundEvents.createdAt,
-      rawPayload: channelInboundEvents.rawPayload,
-    })
-    .from(channelInboundEvents)
-    .where(
-      and(
-        eq(channelInboundEvents.sourceChannel, own.sourceChannel),
-        eq(channelInboundEvents.externalChatId, own.externalChatId),
-        isMessage,
-        isNotNull(channelInboundEvents.rawPayload),
-      ),
-    )
-    .orderBy(desc(channelInboundEvents.createdAt), desc(sql`rowid`))
-    .limit(1)
-    .get();
   const lastPost = db
     .select({
       messageId: channelOutboundPosts.messageId,
@@ -754,13 +743,32 @@ export function findMessageToQuote(
     .orderBy(desc(channelOutboundPosts.createdAt), desc(sql`rowid`))
     .limit(1)
     .get();
-  const postIsLast =
-    lastPost !== undefined &&
-    (lastMessage === undefined || lastPost.createdAt >= sentTime(lastMessage));
-  const lastBelongsToTurn = postIsLast
-    ? turnMessageIds.includes(lastPost.messageId)
-    : lastMessage === undefined ||
-      lastMessage.sourceMessageId === own.sourceMessageId;
+  const postedAt = lastPost?.createdAt ?? 0;
+  const [lastMessage] = db
+    .select({
+      sourceMessageId: channelInboundEvents.sourceMessageId,
+      createdAt: channelInboundEvents.createdAt,
+      rawPayload: channelInboundEvents.rawPayload,
+    })
+    .from(channelInboundEvents)
+    .where(
+      and(
+        eq(channelInboundEvents.sourceChannel, own.sourceChannel),
+        eq(channelInboundEvents.externalChatId, own.externalChatId),
+        isMessage,
+        isNotNull(channelInboundEvents.rawPayload),
+        // Nothing arrives before it was sent, so earlier arrivals can't be last.
+        gt(channelInboundEvents.createdAt, postedAt),
+      ),
+    )
+    .orderBy(desc(channelInboundEvents.createdAt), desc(sql`rowid`))
+    .all()
+    .map((row) => ({ id: row.sourceMessageId, sentAt: sentTime(row) }))
+    .filter((message) => message.sentAt > postedAt)
+    .sort((a, b) => b.sentAt - a.sentAt);
+  const lastBelongsToTurn = lastMessage
+    ? lastMessage.id === own.sourceMessageId
+    : !lastPost || turnMessageIds.includes(lastPost.messageId);
   return lastBelongsToTurn ? undefined : own.sourceMessageId;
 }
 

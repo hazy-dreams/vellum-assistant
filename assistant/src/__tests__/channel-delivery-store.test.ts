@@ -985,7 +985,23 @@ describe("channel-delivery-store", () => {
       expect(findMessageToQuote(b.eventId, ["b-reply"])).toBeUndefined();
     });
 
-    test("places a text by its arrival when its send time is missing, unreadable or later", () => {
+    test("finds the newest text by send time when texts arrive out of order", () => {
+      const a = text("a");
+      insertMessage("a-ack", a.conversationId);
+      const beforePost = new Date(clock + 500).toISOString();
+      post("a-ack", "a-1", a.conversationId);
+
+      const beforeB = new Date(clock + 500).toISOString();
+      const b = text("b");
+      const lateAfterPost = text("late-1", { sentAt: beforeB });
+      const lateBeforePost = text("late-2", { sentAt: beforePost });
+      expect(findMessageToQuote(a.eventId, ["a-ack"])).toBe("a");
+      expect(findMessageToQuote(b.eventId, [])).toBeUndefined();
+      expect(findMessageToQuote(lateAfterPost.eventId, [])).toBe("late-1");
+      expect(findMessageToQuote(lateBeforePost.eventId, [])).toBe("late-2");
+    });
+
+    test("places a text by its arrival when its send time is missing, unreadable or ahead", () => {
       const a = text("a");
       insertMessage("a-reply", a.conversationId);
       insertMessage("b-reply", a.conversationId);
