@@ -20,6 +20,7 @@
  */
 import { repairHistory } from "../agent/history-repair/history-repair.js";
 import { optimizeImageForTransport } from "../agent/image-optimize.js";
+import { CALL_SITE_COMPACTION_AGENT } from "../api/constants/call-sites.js";
 import type { CompactionConfig } from "../config/schemas/compaction.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import { filterMessagesForUntrustedActor } from "../daemon/message-provenance.js";
@@ -40,6 +41,7 @@ import type {
 } from "../providers/types.js";
 import { type TrustClass } from "../runtime/actor-trust-resolver.js";
 import { resolveCapabilities } from "../runtime/capabilities.js";
+import type { LoggedCallSite } from "../usage/types.js";
 import {
   hasValidJpegStructure,
   sniffImageMimeType,
@@ -64,28 +66,11 @@ const log = getLogger("compactor");
  */
 const COMPACTION_CALL_SITE: LLMCallSite = "mainAgent";
 
-/**
- * Tag stamped on `llm_request_logs.call_site` and the usage event's
- * `callSite` for compaction-driven rows.
- *
- * Distinct from `COMPACTION_CALL_SITE` (above) on purpose: that constant
- * names the provider-config resolution site (set to `mainAgent` so we
- * inherit the agent's profile and keep the prefix cache warm). This
- * constant names the observability site (what the row is) so
- * inspectors and usage breakdowns can filter compaction calls. They're
- * semantically different even though both come from the same enum.
- */
-const COMPACTION_LOG_CALL_SITE: LLMCallSite = "compactionAgent";
-
 function compactionUsageAttribution(
   args: Pick<CompactionRunArgs, "overrideProfile">,
-): Pick<
-  CompactionRunResult,
-  "summaryCallSite" | "summaryResolutionCallSite" | "summaryOverrideProfile"
-> {
+): Pick<CompactionRunResult, "summaryCallSite" | "summaryOverrideProfile"> {
   return {
-    summaryCallSite: COMPACTION_LOG_CALL_SITE,
-    summaryResolutionCallSite: COMPACTION_CALL_SITE,
+    summaryCallSite: CALL_SITE_COMPACTION_AGENT,
     summaryOverrideProfile: args.overrideProfile ?? null,
   };
 }
@@ -150,7 +135,7 @@ function recordCompactionRequestLog(
       JSON.stringify(response.rawResponse),
       undefined,
       servedProvider(response, provider),
-      COMPACTION_LOG_CALL_SITE,
+      CALL_SITE_COMPACTION_AGENT,
     );
   } catch (err) {
     log.warn(
@@ -368,15 +353,8 @@ export interface CompactionRunResult {
   summaryInputTokens: number;
   summaryOutputTokens: number;
   summaryModel: string;
-  summaryCallSite?: LLMCallSite;
-  /**
-   * Call site used to resolve the winning inference profile for the
-   * summary. Compaction invokes the provider as `mainAgent` so the
-   * prefix cache stays warm; {@link summaryCallSite} is the observability
-   * tag (`compactionAgent`). Attribution uses this field for profile
-   * selection and {@link summaryCallSite} for the usage-row call site.
-   */
-  summaryResolutionCallSite?: LLMCallSite;
+  /** Labels the summary's usage row. It does not pick the summary's model. */
+  summaryCallSite?: LoggedCallSite;
   summaryOverrideProfile?: string | null;
   /**
    * Provider that actually served the summary call: the response's

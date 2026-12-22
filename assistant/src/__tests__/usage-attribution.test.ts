@@ -80,4 +80,27 @@ describe("resolveUsageAttribution — single-winner semantics", () => {
     expectResolvedProviderModelMatchesResolver("conversationSummarization");
     expectResolvedProviderModelMatchesResolver("mainAgent", "mine");
   });
+
+  test("a chat summary is credited to the model the chat runs on", () => {
+    setLlmConfig({
+      profiles: {
+        mine: completeProfile,
+        main: { ...completeProfile, model: "gpt-5.4" },
+      },
+      activeProfile: "main",
+      defaultProvider: { provider: "anthropic" },
+    });
+
+    const inherited = resolveUsageAttribution({ callSite: "compactionAgent" });
+    expect(inherited.callSite).toBe("compactionAgent");
+    expect(inherited.resolvedModel).toBe("gpt-5.4");
+
+    const pinned = resolveUsageAttribution({
+      callSite: "compactionAgent",
+      overrideProfile: "mine",
+    });
+    expect(pinned.callSite).toBe("compactionAgent");
+    expect(pinned.appliedProfile).toBe("mine");
+    expect(pinned.resolvedModel).toBe("gpt-5.5");
+  });
 });

@@ -47,7 +47,7 @@ describe("helper tier fallback", () => {
       profileName: "haiku",
       source: "helper",
     });
-    expect(selectWinningProfile("compactionAgent", config)).toMatchObject({
+    expect(selectWinningProfile("subagentSpawn", config)).toMatchObject({
       profileName: "opus",
       source: "helper",
     });
@@ -117,7 +117,7 @@ describe("helper tier fallback", () => {
     expect(resolveShippedDefaultProfileKey("conversationTitle", config)).toBe(
       "haiku",
     );
-    expect(resolveShippedDefaultProfileKey("compactionAgent", config)).toBe(
+    expect(resolveShippedDefaultProfileKey("subagentSpawn", config)).toBe(
       "opus",
     );
   });

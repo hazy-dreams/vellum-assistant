@@ -1,6 +1,13 @@
+import type { CALL_SITE_COMPACTION_AGENT } from "../api/constants/call-sites.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import type { UsageActor } from "./actors.js";
 import type { UsageAttributionProfileSource } from "./attribution.js";
+
+/**
+ * What a logged model call was for. Compaction has a label of its own, though
+ * the conversation's model makes the call.
+ */
+export type LoggedCallSite = LLMCallSite | typeof CALL_SITE_COMPACTION_AGENT;
 
 export type {
   UsageAttributionInput,
@@ -65,7 +72,7 @@ export interface UsageEventInput {
    */
   cronRunId?: string | null;
   requestId: string | null;
-  callSite?: LLMCallSite | null;
+  callSite?: LoggedCallSite | null;
   inferenceProfile?: string | null;
   inferenceProfileSource?: UsageAttributionProfileSource | null;
   /** Number of actual LLM API calls represented by this event (defaults to 1). */
@@ -87,7 +94,7 @@ export interface PricingResult {
 export interface UsageEvent extends UsageEventInput {
   id: string;
   createdAt: number;
-  callSite: LLMCallSite | null;
+  callSite: LoggedCallSite | null;
   inferenceProfile: string | null;
   inferenceProfileSource: UsageAttributionProfileSource | null;
   estimatedCostUsd: number | null;

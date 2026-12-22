@@ -64,12 +64,6 @@ const CATALOG_RECORD: CatalogRecord = {
       "Files memories and updates the knowledge base after conversations.",
     domain: "agentLoop",
   },
-  compactionAgent: {
-    id: "compactionAgent",
-    displayName: "Compaction Agent",
-    description: "Compacts conversation history to stay within context limits.",
-    domain: "agentLoop",
-  },
   callAgent: {
     id: "callAgent",
     displayName: "Call Agent",

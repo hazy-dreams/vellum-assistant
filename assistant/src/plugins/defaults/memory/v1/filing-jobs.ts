@@ -98,7 +98,7 @@ export async function pkbCompactionJob(): Promise<void> {
     jobName: "compaction",
     systemHint: "Knowledge base compaction",
     prompt: COMPACTION_PROMPT_TEMPLATE,
-    callSite: "compactionAgent",
+    callSite: "filingAgent",
   });
 }
 

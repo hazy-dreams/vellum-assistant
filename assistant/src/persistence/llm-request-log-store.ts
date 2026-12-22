@@ -20,7 +20,7 @@ import {
   CALL_SITE_SYNTHETIC_AGENT_ERROR_MESSAGE,
 } from "../api/constants/call-sites.js";
 import { getConfigReadOnly } from "../config/loader.js";
-import type { LLMCallSite } from "../config/schemas/llm.js";
+import type { LoggedCallSite } from "../usage/types.js";
 import { AssistantError, ProviderError } from "../util/errors.js";
 import {
   getAssistantMessageIdsInTurn,
@@ -86,7 +86,7 @@ export type LogRow = {
   /**
    * Logical call site that produced this row — `mainAgent`,
    * `compactionAgent`, etc. NULL on pre-migration-264 rows (no backfill).
-   * In practice values come from `LLMCallSite` (`config/schemas/llm.ts`).
+   * In practice values come from `LoggedCallSite` (`usage/types.ts`).
    */
   callSite: string | null;
   /**
@@ -319,7 +319,7 @@ export function recordRequestLog(
   responsePayload: string,
   messageId?: string,
   provider?: string,
-  callSite?: LLMCallSite,
+  callSite?: LoggedCallSite,
   latencyBreakdown?: string,
 ): string | null {
   // Master opt-out: when logging is disabled, skip the write entirely so no

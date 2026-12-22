@@ -174,7 +174,6 @@ export const LLMCallSiteEnum = z.enum([
   "subagentSpawn",
   "heartbeatAgent",
   "filingAgent",
-  "compactionAgent",
   "callAgent",
   "memoryExtraction",
   "memoryConsolidation",

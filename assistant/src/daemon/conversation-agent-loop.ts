@@ -89,6 +89,7 @@ import {
   startToolProfilingRequest,
 } from "../tools/tool-profiler.js";
 import type { UsageActor } from "../usage/actors.js";
+import type { LoggedCallSite } from "../usage/types.js";
 import { isPreemptedByNewMessage } from "../util/abort-reasons.js";
 import { getLogger } from "../util/logger.js";
 import { timeAgo } from "../util/time.js";
@@ -2479,7 +2480,7 @@ function emitUsage(
   llmCallCount = 1,
   contextWindow?: { tokens: number; maxTokens: number },
   attribution?: {
-    callSite: LLMCallSite | null;
+    callSite: LoggedCallSite | null;
     overrideProfile?: string | null;
     /**
      * Float `overrideProfile` above the call-site profile, matching how the
@@ -2562,8 +2563,7 @@ export async function applyCompactionResult(
     summaryCacheCreationInputTokens?: number;
     summaryCacheReadInputTokens?: number;
     summaryRawResponses?: unknown[];
-    summaryCallSite?: LLMCallSite;
-    summaryResolutionCallSite?: LLMCallSite;
+    summaryCallSite?: LoggedCallSite;
     summaryOverrideProfile?: string | null;
     summaryActualProvider?: string;
     summaryActualInferenceProfile?: string;
@@ -2667,9 +2667,6 @@ export async function applyCompactionResult(
     // this parameter independently off their own state and never share it.
     {
       callSite: result.summaryCallSite ?? null,
-      ...(result.summaryResolutionCallSite != null
-        ? { profileResolutionCallSite: result.summaryResolutionCallSite }
-        : {}),
       overrideProfile:
         result.summaryActualInferenceProfile ??
         result.summaryOverrideProfile ??

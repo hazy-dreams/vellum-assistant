@@ -1,5 +1,7 @@
-import type { LLMCallSite } from "../config/schemas/llm.js";
-import type { UsageAttributionProfileSource } from "../usage/types.js";
+import type {
+  LoggedCallSite,
+  UsageAttributionProfileSource,
+} from "../usage/types.js";
 import type * as wire from "./telemetry-wire.generated.js";
 import { telemetryEventSchema } from "./telemetry-wire.generated.js";
 import type { TurnOutcome } from "./turn-outcome.js";
@@ -162,7 +164,7 @@ export interface LlmUsageTelemetryEvent extends TelemetryEventBase {
    */
   raw_usage: Record<string, unknown> | null;
   actor: string;
-  llm_call_site: LLMCallSite | null;
+  llm_call_site: LoggedCallSite | null;
   inference_profile: string | null;
   inference_profile_source: UsageAttributionProfileSource | null;
   /** Computed estimated cost in USD for this LLM call. Null when pricing data is unavailable. */
