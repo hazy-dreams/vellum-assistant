@@ -1,3 +1,4 @@
+import { CALL_SITE_COMPACTION_AGENT } from "../api/constants/call-sites.js";
 import {
   resolveCallSiteConfig,
   selectWinningProfile,
@@ -7,6 +8,7 @@ import type { LLMCallSite } from "../config/schemas/llm.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import { resolveRoutingIdentity } from "../providers/routing-identity.js";
 import { safeStringSlice } from "../util/unicode.js";
+import type { LoggedCallSite } from "./types.js";
 
 const MAX_METADATA_VALUE_LENGTH = 128;
 
@@ -19,14 +21,7 @@ export type UsageAttributionProfileSource =
   | "unknown";
 
 export interface UsageAttributionInput {
-  callSite: LLMCallSite | null;
-  /**
-   * Call site used to pick the winning profile. Defaults to {@link callSite}.
-   * Compaction invokes the provider as `mainAgent` (prefix cache) but tags
-   * the usage row as `compactionAgent`; pass `mainAgent` here so
-   * `appliedProfile` / `profileSource` match the request that ran.
-   */
-  profileResolutionCallSite?: LLMCallSite | null;
+  callSite: LoggedCallSite | null;
   overrideProfile?: string | null;
   /**
    * Mirrors `ResolveCallSiteOpts.forceOverrideProfile`: the override profile
@@ -45,7 +40,7 @@ export interface UsageAttributionInput {
 }
 
 export interface UsageAttributionSnapshot {
-  callSite: LLMCallSite | null;
+  callSite: LoggedCallSite | null;
   activeProfile: string | null;
   overrideProfile: string | null;
   callSiteProfile: string | null;
@@ -138,7 +133,9 @@ export function resolveUsageAttribution(
 ): UsageAttributionSnapshot {
   const llm = getConfig().llm;
   const callSite = input.callSite;
-  const resolutionCallSite = input.profileResolutionCallSite ?? callSite;
+  // The conversation's own model writes its compaction summaries.
+  const resolutionCallSite =
+    callSite === CALL_SITE_COMPACTION_AGENT ? "mainAgent" : callSite;
   const overrideProfile = normalizeProfileId(input.overrideProfile);
 
   if (resolutionCallSite == null) {

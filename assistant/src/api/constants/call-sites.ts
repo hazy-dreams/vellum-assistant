@@ -33,7 +33,7 @@ export const CALL_SITE_SYNTHETIC_AGENT_ERROR_MESSAGE =
  * branches on this value to tag it as a compaction rather than a
  * main-agent call.
  *
- * Mirrors the `compactionAgent` member of the backend's `LLMCallSite`
- * enum (the value stamped on the row at write time).
+ * A label only, like the synthetic marker above: the conversation's own model
+ * writes the summary, so there is no profile to configure for it.
  */
 export const CALL_SITE_COMPACTION_AGENT = "compactionAgent";

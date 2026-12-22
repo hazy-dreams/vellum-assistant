@@ -111,13 +111,13 @@ describe("pkbFilingJob", () => {
 });
 
 describe("pkbCompactionJob", () => {
-  test("runs the compaction prompt as the compactionAgent call site", async () => {
+  test("runs the compaction prompt as the filingAgent call site", async () => {
     await pkbCompactionJob();
 
     expect(runBackgroundJobMock).toHaveBeenCalledTimes(1);
     const opts = runBackgroundJobMock.mock.calls[0]![0]!;
     expect(opts.jobName).toBe("compaction");
-    expect(opts.callSite).toBe("compactionAgent");
+    expect(opts.callSite).toBe("filingAgent");
     expect(String(opts.prompt)).toContain("daily PKB compaction job");
   });
 });

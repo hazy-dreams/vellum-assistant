@@ -252,7 +252,7 @@ export interface TurnContext {
   /**
    * The {@link LLMCallSite} this turn belongs to — `"mainAgent"` for the
    * user-facing conversational reply, or the specific background/utility site
-   * (`"compactionAgent"`, `"subagentSpawn"`, `"memoryConsolidation"`,
+   * (`"filingAgent"`, `"subagentSpawn"`, `"memoryConsolidation"`,
    * `"conversationTitle"`, …) when the agent loop is driving non-main work
    * that happens to share the same `conversationId`.
    *

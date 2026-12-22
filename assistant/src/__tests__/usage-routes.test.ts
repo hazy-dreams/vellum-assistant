@@ -628,7 +628,7 @@ describe("usage routes", () => {
 
       expect(body.breakdown.map((row) => row.group)).toEqual([
         "Main Agent",
-        "Compaction Agent",
+        "Compaction",
         "Unknown Task",
       ]);
       expect(body.breakdown.map((row) => row.groupKey)).toEqual([
@@ -772,7 +772,7 @@ describe("usage routes", () => {
         totalInputTokens: 850,
       });
       expect(body.buckets[0].groups["value:compactionAgent"]).toMatchObject({
-        group: "Compaction Agent",
+        group: "Compaction",
         groupKey: "compactionAgent",
         totalInputTokens: 500,
       });

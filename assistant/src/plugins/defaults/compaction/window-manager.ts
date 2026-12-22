@@ -14,12 +14,7 @@
  * marker is wrapped around the assistant-role memory message we emit on
  * successful compaction so those code paths keep working unchanged.
  */
-import type {
-  ContentBlock,
-  LLMCallSite,
-  Message,
-  Provider,
-} from "@vellumai/plugin-api";
+import type { ContentBlock, Message, Provider } from "@vellumai/plugin-api";
 
 import { getConfig } from "../../../config/loader.js";
 import type { CompactionConfig } from "../../../config/schemas/compaction.js";
@@ -83,9 +78,7 @@ export interface ContextWindowResult {
   summaryInputTokens: number;
   summaryOutputTokens: number;
   summaryModel: string;
-  summaryCallSite?: LLMCallSite;
-  /** See {@link CompactionRunResult.summaryResolutionCallSite}. */
-  summaryResolutionCallSite?: LLMCallSite;
+  summaryCallSite?: CompactionRunResult["summaryCallSite"];
   summaryOverrideProfile?: string | null;
   /** See {@link CompactionRunResult.summaryActualProvider}. */
   summaryActualProvider?: string;

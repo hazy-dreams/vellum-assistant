@@ -198,14 +198,14 @@ describe("AgentLoop — a call interrupted mid-generation", () => {
   });
 
   test("does not resume a background call site", async () => {
-    // A compaction, subagent, or other background call answers to a caller
+    // A filing, subagent, or other background call answers to a caller
     // that owns its own failure handling; nobody is sitting there to type
     // "continue" at it.
     const { provider, callCount } = scriptedProvider([
       { kind: "interrupt", thinking: "summarizing" },
     ]);
 
-    await runLoop(provider, "compactionAgent");
+    await runLoop(provider, "filingAgent");
 
     expect(callCount()).toBe(1);
   });
