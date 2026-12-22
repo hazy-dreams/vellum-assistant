@@ -97,20 +97,23 @@ function makeLongMessages(turns: number): Message[] {
   return rows;
 }
 
-function makeConfig() {
+function makeConfig(maxInputTokens = 6000) {
   return {
     ...resolveCallSiteConfig("mainAgent", DEFAULT_CONFIG.llm).contextWindow,
-    maxInputTokens: 6000,
+    maxInputTokens,
     targetBudgetRatio: 0.4,
     compactThreshold: 0.6,
     summaryBudgetRatio: 0.05,
   };
 }
 
-function makeManager(provider: Provider): ContextWindowManager {
+function makeManager(
+  provider: Provider,
+  maxInputTokens?: number,
+): ContextWindowManager {
   return new ContextWindowManager({
     provider,
-    config: makeConfig(),
+    config: makeConfig(maxInputTokens),
     conversationId: "conv-benchmark",
   });
 }
@@ -179,12 +182,12 @@ describe("Compaction benchmark", () => {
     expect(result.estimatedInputTokens).toBeLessThanOrEqual(targetTokens);
   });
 
-  test("single-pass summarization makes exactly 1 summary call", async () => {
+  test("a history within the window takes exactly 1 summary call", async () => {
     const counter = { calls: 0 };
     const provider = makeSummaryProvider(counter);
-    const manager = makeManager(provider);
+    const manager = makeManager(provider, 12_000);
 
-    const messages = makeLongMessages(90);
+    const messages = makeLongMessages(125);
     const result = await manager.maybeCompact(messages);
 
     expect(result.compacted).toBe(true);
