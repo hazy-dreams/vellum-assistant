@@ -97,6 +97,8 @@ interface InboundEventBase<C extends InboundChannelId> {
   source: {
     updateId: string;
     messageId?: string;
+    /** When the person sent it (ISO 8601), on a channel that says. */
+    sentAt?: string;
     chatType?: string;
     /**
      * How visible the conversation is, on the permission matrix's own axis.

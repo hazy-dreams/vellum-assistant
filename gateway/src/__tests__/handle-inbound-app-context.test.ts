@@ -153,6 +153,13 @@ describe("handle-inbound app context", () => {
     expect(runtimePayloads[0]!.sourceMetadata!.replyTo).toEqual(replyTo);
   });
 
+  test("forwards when the message was sent", async () => {
+    const sentAt = "2026-02-05T19:31:13.074Z";
+    await handleInbound(makeConfig(), makeSlackEvent({ sentAt }), ROUTING);
+
+    expect(runtimePayloads[0]!.sourceMetadata!.sentAt).toBe(sentAt);
+  });
+
   test("omits appContext entirely when the event carries none", async () => {
     await handleInbound(makeConfig(), makeSlackEvent(), ROUTING);
 

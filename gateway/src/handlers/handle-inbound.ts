@@ -403,6 +403,7 @@ export async function handleInbound(
         sourceMetadata: {
           updateId: event.source.updateId,
           messageId: event.source.messageId,
+          ...(event.source.sentAt ? { sentAt: event.source.sentAt } : {}),
           ...(event.source.actorUnattributed
             ? { actorUnattributed: true }
             : {}),

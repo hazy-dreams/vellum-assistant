@@ -42,6 +42,8 @@ export const SourceMetadataSchema = z
     updateId: z.string().optional(),
     /** Provider message ID (e.g. Slack message `ts`). */
     messageId: z.string().optional(),
+    /** When the person sent it (ISO 8601), which can be well before it arrived. */
+    sentAt: z.string().optional(),
     /**
      * Provider chat type (e.g. Telegram "private", "group"). Answers whether a
      * room is multi-party, which drives group etiquette.

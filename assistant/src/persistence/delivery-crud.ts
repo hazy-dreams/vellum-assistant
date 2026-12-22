@@ -9,6 +9,7 @@ import {
   and,
   desc,
   eq,
+  gt,
   isNotNull,
   like,
   ne,
@@ -17,6 +18,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type { ChannelId } from "../channels/types.js";
 import type { ProviderMessageMetadata } from "../messaging/provider-message-metadata.js";
@@ -677,6 +679,24 @@ export function findMessageBySourceId(
   return { messageId: row.messageId, conversationId: row.conversationId };
 }
 
+const SentPayloadSchema = z.object({
+  sourceMetadata: z.object({ sentAt: z.string().datetime({ offset: true }) }),
+});
+
+/** When a stored message was sent, or when it arrived if that is unknown. */
+function sentTime(event: {
+  createdAt: number;
+  rawPayload: string | null;
+}): number {
+  const payload = SentPayloadSchema.safeParse(
+    parseRawPayloadObject(event.rawPayload),
+  );
+  // A phone whose clock runs ahead must not place a text after its arrival.
+  return payload.success
+    ? Math.min(Date.parse(payload.data.sourceMetadata.sentAt), event.createdAt)
+    : event.createdAt;
+}
+
 /**
  * The provider id of the message an inbound event carried, when the last thing
  * in its chat is neither that message nor a post of the turn answering it.
@@ -685,6 +705,8 @@ export function findMessageBySourceId(
  *
  * A message counts once its payload is stored, which happens when it is handed
  * to a turn. One consumed on the way in, such as an approval answer, does not.
+ * It is placed by when it was sent where the channel says, since the chat shows
+ * a text that arrived late above the posts made while it was on its way.
  */
 export function findMessageToQuote(
   eventId: string,
@@ -707,23 +729,6 @@ export function findMessageToQuote(
   if (!own?.sourceMessageId) {
     return undefined;
   }
-  const lastMessage = db
-    .select({
-      sourceMessageId: channelInboundEvents.sourceMessageId,
-      createdAt: channelInboundEvents.createdAt,
-    })
-    .from(channelInboundEvents)
-    .where(
-      and(
-        eq(channelInboundEvents.sourceChannel, own.sourceChannel),
-        eq(channelInboundEvents.externalChatId, own.externalChatId),
-        isMessage,
-        isNotNull(channelInboundEvents.rawPayload),
-      ),
-    )
-    .orderBy(desc(channelInboundEvents.createdAt), desc(sql`rowid`))
-    .limit(1)
-    .get();
   const lastPost = db
     .select({
       messageId: channelOutboundPosts.messageId,
@@ -739,13 +744,32 @@ export function findMessageToQuote(
     .orderBy(desc(channelOutboundPosts.createdAt), desc(sql`rowid`))
     .limit(1)
     .get();
-  const postIsLast =
-    lastPost !== undefined &&
-    (lastMessage === undefined || lastPost.createdAt >= lastMessage.createdAt);
-  const lastBelongsToTurn = postIsLast
-    ? turnMessageIds.includes(lastPost.messageId)
-    : lastMessage === undefined ||
-      lastMessage.sourceMessageId === own.sourceMessageId;
+  const postedAt = lastPost?.createdAt ?? 0;
+  const [lastMessage] = db
+    .select({
+      sourceMessageId: channelInboundEvents.sourceMessageId,
+      createdAt: channelInboundEvents.createdAt,
+      rawPayload: channelInboundEvents.rawPayload,
+    })
+    .from(channelInboundEvents)
+    .where(
+      and(
+        eq(channelInboundEvents.sourceChannel, own.sourceChannel),
+        eq(channelInboundEvents.externalChatId, own.externalChatId),
+        isMessage,
+        isNotNull(channelInboundEvents.rawPayload),
+        // Nothing arrives before it was sent, so earlier arrivals can't be last.
+        gt(channelInboundEvents.createdAt, postedAt),
+      ),
+    )
+    .orderBy(desc(channelInboundEvents.createdAt), desc(sql`rowid`))
+    .all()
+    .map((row) => ({ id: row.sourceMessageId, sentAt: sentTime(row) }))
+    .filter((message) => message.sentAt > postedAt)
+    .sort((a, b) => b.sentAt - a.sentAt);
+  const lastBelongsToTurn = lastMessage
+    ? lastMessage.id === own.sourceMessageId
+    : !lastPost || turnMessageIds.includes(lastPost.messageId);
   return lastBelongsToTurn ? undefined : own.sourceMessageId;
 }
 

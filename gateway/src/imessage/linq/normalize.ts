@@ -393,6 +393,7 @@ export function normalizeLinqInbound(
     chatType: transportOf(inbound.service),
     conversationType: "dm" as const,
     isDirectMessage: true,
+    ...(inbound.sentAt ? { sentAt: inbound.sentAt } : {}),
   };
 
   if (inbound.reaction) {
