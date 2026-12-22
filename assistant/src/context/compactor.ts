@@ -35,6 +35,7 @@ import type {
   Message,
   Provider,
   ProviderResponse,
+  SendMessageConfig,
   ToolDefinition,
 } from "../providers/types.js";
 import { type TrustClass } from "../runtime/actor-trust-resolver.js";
@@ -1213,6 +1214,24 @@ function buildCompactionRequest(
   ];
 }
 
+/**
+ * Config for a compaction summary call. Carries the conversation id the way
+ * the agent loop's own calls do, so the call resolves the same profile and
+ * reaches the replica that holds the conversation's prompt cache.
+ */
+function compactionRequestConfig(
+  args: Pick<CompactionRunArgs, "conversationId" | "overrideProfile">,
+): SendMessageConfig {
+  return {
+    callSite: COMPACTION_CALL_SITE,
+    selectionSeed: args.conversationId,
+    conversationId: args.conversationId,
+    usageTracking: "manual",
+    tool_choice: { type: "none" },
+    ...(args.overrideProfile ? { overrideProfile: args.overrideProfile } : {}),
+  };
+}
+
 // Token headroom a compaction summary call reserves on top of its history: room
 // for the instruction message and the summary the model emits, so a request
 // front-truncated to `compactionPrefixBudget` still fits the context window.
@@ -1396,14 +1415,7 @@ export async function runAssistantDrivenCompaction(
       tools: args.tools,
       systemPrompt: args.systemPrompt,
       signal: args.signal,
-      config: {
-        callSite: COMPACTION_CALL_SITE,
-        usageTracking: "manual",
-        tool_choice: { type: "none" },
-        ...(args.overrideProfile
-          ? { overrideProfile: args.overrideProfile }
-          : {}),
-      },
+      config: compactionRequestConfig(args),
     });
   } catch (err) {
     log.warn({ err }, "Compaction provider call failed");
@@ -1937,14 +1949,7 @@ export async function runEmergencyCompaction(
       tools: args.tools,
       systemPrompt: args.systemPrompt,
       signal: args.signal,
-      config: {
-        callSite: COMPACTION_CALL_SITE,
-        usageTracking: "manual",
-        tool_choice: { type: "none" },
-        ...(args.overrideProfile
-          ? { overrideProfile: args.overrideProfile }
-          : {}),
-      },
+      config: compactionRequestConfig(args),
     });
   } catch (err) {
     log.warn({ err }, "Emergency compaction provider call failed");
