@@ -3173,6 +3173,7 @@ describe("Conversation checkpoint handoff", () => {
         conversationId: "conv-1",
         hint: "Background command completed",
         source: "background-tool",
+        persistTriggerAsEvent: true,
       },
       { resolveTarget: async () => conversation },
     );
@@ -3204,6 +3205,9 @@ describe("Conversation checkpoint handoff", () => {
     await waitForPendingRun(2);
     expect(JSON.stringify(pendingRuns[1].messages)).toContain("msg-1");
     expect(JSON.stringify(pendingRuns[1].messages)).toContain("tu-1");
+    expect(JSON.stringify(pendingRuns[1].messages)).toContain(
+      "Background command completed",
+    );
     await resolveRun(1);
     await wake;
     await waitForCondition(() => !conversation.isProcessing());

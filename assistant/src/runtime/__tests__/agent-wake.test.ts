@@ -4192,7 +4192,10 @@ describe("messages sent while a wake is working", () => {
     content: [{ type: "text", text: "All done." }],
   };
 
-  async function wakeWithQueue(queuedMessages: number) {
+  async function wakeWithQueue(
+    queuedMessages: number,
+    persistTriggerAsEvent = true,
+  ) {
     const conversation = makeWakeConversation({
       conversationId: "conv-wake-handoff",
       queuedMessages,
@@ -4216,7 +4219,7 @@ describe("messages sent while a wake is working", () => {
         conversationId: conversation.conversationId,
         source: "background-tool",
         hint: "Background command completed",
-        persistTriggerAsEvent: true,
+        persistTriggerAsEvent,
         suppressWakeSurface: true,
         backgroundToolCompletion: {
           id: "tool-123",
@@ -4245,6 +4248,14 @@ describe("messages sent while a wake is working", () => {
     // Handing over is a normal end for the finished command, not a cancel.
     expect(wakeOutcomeStamps).toEqual([]);
     expect(backgroundNotificationCalls[0]?.recoverOnly).toBe(true);
+  });
+
+  test("a wake whose instructions aren't in the history finishes first", async () => {
+    const { conversation, wake } = await wakeWithQueue(1, false);
+
+    expect(wake).toMatchObject({ exitReason: "no_tool_calls" });
+    expect(conversation.persistedTailCalls.at(-1)).toEqual(reply);
+    expect(conversation.drainReasons).toEqual(["loop_complete"]);
   });
 
   test("the wake runs to its end when nothing is waiting", async () => {

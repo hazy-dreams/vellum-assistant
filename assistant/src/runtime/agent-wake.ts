@@ -1618,8 +1618,12 @@ export async function wakeAgentForOpportunity(
       }
       goLive(checkpoint.history);
       await flushPendingTail(checkpoint.history);
-      return wakeAbortController.signal.aborted ||
-        conversation.canHandoffAtCheckpoint()
+      if (wakeAbortController.signal.aborted) {
+        return "handoff";
+      }
+      // A hint that isn't in the history is lost when this run ends, so a wake
+      // that has one finishes its work before a waiting message runs.
+      return wakeHintMessageCount === 0 && conversation.canHandoffAtCheckpoint()
         ? "handoff"
         : "continue";
     };
