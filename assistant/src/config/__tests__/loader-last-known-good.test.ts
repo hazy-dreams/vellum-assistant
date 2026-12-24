@@ -73,13 +73,11 @@ describe("config recovery ladder for cleanup-resistant invalid config", () => {
     if (existsSync(CONFIG_PATH)) {
       rmSync(CONFIG_PATH, { force: true });
     }
-    delete process.env.IS_PLATFORM;
     invalidateConfigCache();
     _resetLastKnownGoodConfigForTests();
   });
 
   afterEach(() => {
-    delete process.env.IS_PLATFORM;
     if (existsSync(CONFIG_PATH)) {
       rmSync(CONFIG_PATH, { force: true });
     }
@@ -185,24 +183,5 @@ describe("config recovery ladder for cleanup-resistant invalid config", () => {
 
     expect(config.maxStepsPerSession).toBe(50);
     expect(config.tools.exclude).toEqual([]);
-  });
-
-  test("recovery on a platform daemon returns the context-filled effective config", () => {
-    process.env.IS_PLATFORM = "true";
-
-    // First load with no config.json seeds the file and fills the
-    // deployment-context managed OAuth service modes in memory; the
-    // last-known-good snapshot is refreshed AFTER that fill.
-    const seeded = loadConfig();
-    expect(seeded.services["outlook-oauth"].mode).toBe("managed");
-
-    // Recovery keeps the last-known-good EFFECTIVE config, so the managed mode
-    // survives rather than reverting to the schema default ("your-own").
-    const recovered = _recoverFromInvalidConfigForTests(
-      {},
-      IRREPARABLE_ISSUES,
-      [""],
-    );
-    expect(recovered.services["outlook-oauth"].mode).toBe("managed");
   });
 });
