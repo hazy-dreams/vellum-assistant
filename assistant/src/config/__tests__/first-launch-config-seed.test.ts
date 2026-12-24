@@ -68,14 +68,11 @@ function readConfig(): Record<string, unknown> {
   return JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 }
 
-/** Stash and restore IS_PLATFORM across each test. */
-let originalIsPlatform: string | undefined;
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("deployment-context embedding-provider default (via loadConfig)", () => {
+describe("config.json first-launch seed and memory defaults", () => {
   beforeEach(() => {
     ensureTestDir();
     const resetPaths = [
@@ -92,130 +89,47 @@ describe("deployment-context embedding-provider default (via loadConfig)", () =>
     ensureTestDir();
     setStorePathForTesting(join(WORKSPACE_DIR, "keys.enc"));
     invalidateConfigCache();
-
-    originalIsPlatform = process.env.IS_PLATFORM;
-    delete process.env.IS_PLATFORM;
   });
 
   afterEach(() => {
     setStorePathForTesting(null);
     invalidateConfigCache();
-
-    if (originalIsPlatform !== undefined) {
-      process.env.IS_PLATFORM = originalIsPlatform;
-    } else {
-      delete process.env.IS_PLATFORM;
-    }
   });
 
-  test("IS_PLATFORM=true fills provider=gemini in memory without persisting it", () => {
-    writeConfig({});
-    process.env.IS_PLATFORM = "true";
-
-    const config = loadConfig();
-
-    // In-memory effective config reflects the platform intent.
-    expect(config.memory.embeddings.provider).toBe("gemini");
-    // geminiModel carries its own schema default — not forced here.
-    expect(config.memory.embeddings.geminiModel).toBe("gemini-embedding-2");
-
-    // config.json on disk is NOT mutated: no persisted provider / vectorSize /
-    // geminiDimensions under memory. The fill is in-memory only.
-    const raw = readConfig();
-    const memoryRaw = (raw.memory ?? {}) as Record<string, unknown>;
-    const embeddingsRaw = (memoryRaw.embeddings ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const qdrantRaw = (memoryRaw.qdrant ?? {}) as Record<string, unknown>;
-    expect(embeddingsRaw.provider).toBeUndefined();
-    expect(embeddingsRaw.geminiDimensions).toBeUndefined();
-    expect(qdrantRaw.vectorSize).toBeUndefined();
-  });
-
-  test("first launch (no config.json) persists managed service modes but not the platform embedding provider", () => {
-    // No config.json on disk: this is the first-launch SEED path that writes a
-    // default config so the file exists for users to edit.
+  test("first launch (no config.json) does not persist an embedding provider", () => {
     if (existsSync(CONFIG_PATH)) {
       rmSync(CONFIG_PATH, { force: true });
     }
-    process.env.IS_PLATFORM = "true";
 
     const config = loadConfig();
+    expect(config.memory.embeddings.provider).toBe("auto");
 
-    // In-memory effective config still reflects the platform intent.
-    expect(config.memory.embeddings.provider).toBe("gemini");
-
-    // The seeded config.json persists the managed service modes (for
-    // discoverability) but OMITS the embedding provider entirely — not even the
-    // schema default "auto". Persisting any value would be read back on the next
-    // load as an explicit user choice and permanently suppress re-applying the
-    // platform "gemini" default.
-    const raw = readConfig();
-    const memoryRaw = (raw.memory ?? {}) as Record<string, unknown>;
-    const embeddingsRaw = (memoryRaw.embeddings ?? {}) as Record<
-      string,
-      unknown
-    >;
+    // Any persisted value would read back as an explicit user choice.
+    const memoryRaw = readConfig().memory as Record<string, unknown>;
+    const embeddingsRaw = memoryRaw.embeddings as Record<string, unknown>;
+    expect(embeddingsRaw).toBeDefined();
     expect(embeddingsRaw.provider).toBeUndefined();
-
-    // Managed service modes ARE persisted on first launch, but web-search is
-    // exempt: `provider` is its only axis, and a context-filled `mode` would
-    // override BYOK configs on every load. The persisted value is the schema
-    // default rather than an injected "managed".
-    const servicesRaw = (raw.services ?? {}) as Record<string, unknown>;
-    const webSearchRaw = (servicesRaw["web-search"] ?? {}) as Record<
-      string,
-      unknown
-    >;
-    expect(webSearchRaw.mode).not.toBe("managed");
-
-    // image-generation's managed axis is its provider: the seeded value is
-    // the platform fill "vellum", never an injected managed mode.
-    const imageGenRaw = (servicesRaw["image-generation"] ?? {}) as Record<
-      string,
-      unknown
-    >;
-    expect(imageGenRaw.provider).toBe("vellum");
-    expect(imageGenRaw.mode).not.toBe("managed");
-
-    // Regression guard: on the NEXT load (config.json now exists with the
-    // provider leaf absent), the platform default re-applies in memory rather
-    // than being lost to a persisted "auto" read back as an explicit choice.
-    invalidateConfigCache();
-    expect(loadConfig().memory.embeddings.provider).toBe("gemini");
   });
 
-  test("IS_PLATFORM='1' also fills provider=gemini in memory", () => {
-    writeConfig({});
-    process.env.IS_PLATFORM = "1";
-
-    const config = loadConfig();
-
-    expect(config.memory.embeddings.provider).toBe("gemini");
-  });
-
-  test("explicit provider on disk wins over the platform default", () => {
+  test("an explicit embedding provider on disk is used and preserved", () => {
     writeConfig({
       memory: { embeddings: { provider: "local" } },
     });
-    process.env.IS_PLATFORM = "true";
 
     const config = loadConfig();
 
     expect(config.memory.embeddings.provider).toBe("local");
     expect(config.memory.qdrant.vectorSize).toBe(384);
 
-    // On-disk value is preserved exactly; the platform default does not bleed in.
+    // On-disk value is preserved exactly.
     const raw = readConfig();
     const memoryRaw = raw.memory as Record<string, unknown>;
     const embeddingsRaw = memoryRaw.embeddings as Record<string, unknown>;
     expect(embeddingsRaw.provider).toBe("local");
   });
 
-  test("provider stays auto when IS_PLATFORM is unset", () => {
+  test("the embedding provider defaults to auto", () => {
     writeConfig({});
-    delete process.env.IS_PLATFORM;
 
     const config = loadConfig();
 
@@ -227,7 +141,6 @@ describe("deployment-context embedding-provider default (via loadConfig)", () =>
     if (existsSync(CONFIG_PATH)) {
       rmSync(CONFIG_PATH, { force: true });
     }
-    delete process.env.IS_PLATFORM;
 
     const config = loadConfig();
 
@@ -254,7 +167,6 @@ describe("deployment-context embedding-provider default (via loadConfig)", () =>
     if (existsSync(CONFIG_PATH)) {
       rmSync(CONFIG_PATH, { force: true });
     }
-    delete process.env.IS_PLATFORM;
 
     loadConfig();
     enableMemoryV3LiveForNewWorkspacesMigration.run(WORKSPACE_DIR, {

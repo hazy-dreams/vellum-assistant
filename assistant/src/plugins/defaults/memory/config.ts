@@ -107,37 +107,10 @@ function deleteLeaf(
 }
 
 /**
- * Deployment-context fill for the memory slice, mirroring the memory entry of
- * the host loader's `getDeploymentContextDefaults()`: platform-managed
- * assistants (IS_PLATFORM) embed via the managed gemini backend unless the
- * provider leaf is explicitly set on disk. Kept local so this module does not
- * import the host loader (whose partial test mocks would otherwise break the
- * import); the parity test compares against the real loader under
- * IS_PLATFORM, so a divergent fill fails loudly there.
- */
-function applyDeploymentContextFill(
-  memory: MemoryConfig,
-  raw: Record<string, unknown>,
-): void {
-  if (process.env.IS_PLATFORM !== "true" && process.env.IS_PLATFORM !== "1") {
-    return;
-  }
-  const rawEmbeddings = raw.embeddings;
-  const explicitProvider =
-    rawEmbeddings !== null &&
-    typeof rawEmbeddings === "object" &&
-    !Array.isArray(rawEmbeddings) &&
-    (rawEmbeddings as Record<string, unknown>).provider !== undefined;
-  if (!explicitProvider) {
-    memory.embeddings.provider = "gemini";
-  }
-}
-
-/**
  * The `memory` slice of the workspace config, resolved by the plugin itself:
  * reads workspace/config.json's `memory` field directly (signature-cached),
- * applies schema defaults with the host loader's per-field invalid fallback,
- * and layers the deployment-context fill for leaves absent on disk.
+ * and applies schema defaults with the host loader's per-field invalid
+ * fallback.
  *
  * Resolution agrees with the host loader's `getConfig().memory` —
  * `memory-config-file-parity.test.ts` locks the two together. Unlike
@@ -152,7 +125,6 @@ export function getMemoryConfig(): MemoryConfig {
 
   const raw = readRawMemoryField(path);
   const memory = parseMemorySlice(raw);
-  applyDeploymentContextFill(memory, raw);
 
   cached = memory;
   cachedSignature = signature;

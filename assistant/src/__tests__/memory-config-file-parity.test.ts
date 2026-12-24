@@ -1,7 +1,7 @@
 /**
  * Locks the memory plugin's file-based config resolution (`getMemoryConfig`)
  * to the host loader's memory slice (`getConfig().memory`): same schema
- * defaults, same per-field invalid fallback, same deployment-context fill.
+ * defaults, same per-field invalid fallback.
  *
  * The plugin reads workspace/config.json's `memory` field itself; these
  * cases document that both resolutions agree on every file state. If the
@@ -18,7 +18,6 @@ import { getMemoryConfig } from "../plugins/defaults/memory/config.js";
 import { getWorkspaceConfigPath } from "../util/platform.js";
 
 const configPath = getWorkspaceConfigPath();
-const savedIsPlatform = process.env.IS_PLATFORM;
 
 function writeConfig(value: unknown): void {
   writeFileSync(configPath, JSON.stringify(value, null, 2));
@@ -26,7 +25,6 @@ function writeConfig(value: unknown): void {
 
 function resetState(): void {
   rmSync(configPath, { force: true });
-  delete process.env.IS_PLATFORM;
 }
 
 /** Assert the plugin resolution deep-equals the host loader's slice. */
@@ -38,12 +36,7 @@ function expectParity(): ReturnType<typeof getMemoryConfig> {
 
 describe("memory config file parity", () => {
   beforeEach(resetState);
-  afterEach(() => {
-    resetState();
-    if (savedIsPlatform !== undefined) {
-      process.env.IS_PLATFORM = savedIsPlatform;
-    }
-  });
+  afterEach(resetState);
 
   test("absent config.json resolves to schema defaults, without creating the file", () => {
     const memory = getMemoryConfig();
@@ -87,15 +80,7 @@ describe("memory config file parity", () => {
     expectParity();
   });
 
-  test("platform deployment fill applies when the leaf is absent on disk", () => {
-    process.env.IS_PLATFORM = "true";
-    writeConfig({ memory: {} });
-    const memory = expectParity();
-    expect(memory.embeddings.provider).toBe("gemini");
-  });
-
-  test("an explicit on-disk provider beats the platform fill", () => {
-    process.env.IS_PLATFORM = "true";
+  test("an explicit on-disk provider wins over the schema default", () => {
     writeConfig({ memory: { embeddings: { provider: "openai" } } });
     const memory = expectParity();
     expect(memory.embeddings.provider).toBe("openai");

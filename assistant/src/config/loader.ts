@@ -31,14 +31,11 @@ let suppressConfigDiskWritesDepth = 0;
 
 /**
  * The most recent effective config in this process. Captured inside
- * {@link validateWithSchema} on every validation-success path, then overwritten
- * by {@link loadConfig} with the deployment-context-filled config whenever
- * context defaults apply — so it reflects the config as consumers actually see
- * it (managed service modes and all), not just the pre-fill schema-defaulted
- * view. It is a safety net for the recovery ladder — when config.json later
- * fails validation even after per-key cleanup, the last-known-good config is
- * preferred over discarding the user's entire configuration and falling back to
- * schema defaults.
+ * {@link validateWithSchema} on every validation-success path. It is a safety
+ * net for the recovery ladder: when config.json later fails validation even
+ * after per-key cleanup, the last-known-good config is preferred over
+ * discarding the user's entire configuration and falling back to schema
+ * defaults.
  *
  * Deliberately NOT cleared by {@link invalidateConfigCache}: cache
  * invalidation forces a re-read from disk, but the safety net must survive a
@@ -122,104 +119,6 @@ export function applyNestedDefaults(config: unknown): AssistantConfig {
 
 function cloneDefaultConfig(): AssistantConfig {
   return applyNestedDefaults({});
-}
-
-/**
- * Returns deployment-context-aware config defaults that override schema
- * defaults for platform-managed assistants. Applied to every `loadConfig()`
- * call as a fill-only pass — they only fill keys that are absent from the
- * raw config on disk, so an explicit user choice (e.g. saving "your-own"
- * via the macOS Models & Services UI) always wins.
- *
- * IS_PLATFORM is set by the Vellum platform launcher for all hosted
- * assistant deployments. Local, Docker, and bare-metal assistants are
- * unaffected.
- */
-export function getDeploymentContextDefaults(): Record<string, unknown> {
-  if (process.env.IS_PLATFORM !== "true" && process.env.IS_PLATFORM !== "1") {
-    return {};
-  }
-  // Web-search carries no deployment default: `provider` is its only axis,
-  // the schema default (`inference-provider-native`) prefers native hosted
-  // search, and app-executed search falls back to the platform proxy when no
-  // BYOK key is configured. Filling a `mode` here would override BYOK
-  // configs on every load.
-  const managed = { mode: "managed" as const };
-  return {
-    // Express platform intent that hosted assistants embed via the managed
-    // Gemini backend. Fill-only (applied in-memory by
-    // `fillContextDefaultsForMissingKeys`), so it expresses the default without
-    // persisting it or overriding an explicit on-disk provider. The committed
-    // dimension (`memory.qdrant.vectorSize`) and `geminiModel` are NOT set here:
-    // the dimension is derived at startup by the embedding-identity reconcile
-    // from a live backend probe, and `geminiModel` carries its own schema
-    // default (`gemini-embedding-2`).
-    memory: { embeddings: { provider: "gemini" } },
-    services: {
-      // Image-generation is provider-only for the managed axis: `vellum`
-      // generates through the platform runtime proxy (the backend derives
-      // from the selected model's prefix at request time). Hosted assistants
-      // default to it here; fill-only, so an explicit on-disk BYOK provider
-      // (gemini/openai) always wins. Filling a `mode` instead would
-      // re-manage BYOK configs on every load.
-      "image-generation": { provider: "vellum" },
-      "google-oauth": managed,
-      "outlook-oauth": managed,
-      "linear-oauth": managed,
-      "github-oauth": managed,
-      "notion-oauth": managed,
-      "asana-oauth": managed,
-      "todoist-oauth": managed,
-      "discord-oauth": managed,
-      "hubspot-oauth": managed,
-      "monday-oauth": managed,
-      "shopify-oauth": managed,
-      "stripe-link-oauth": managed,
-      "figma-oauth": managed,
-      "quickbooks-oauth": managed,
-      "eventbrite-oauth": managed,
-      "calendly-oauth": managed,
-    },
-  };
-}
-
-/**
- * Apply `contextDefaults` to `target` for any leaf keys that are absent from
- * `fileConfig` (the raw config-on-disk payload). Mutates `target` in place.
- *
- * "Absent" is checked at the leaf level by walking the `contextDefaults`
- * shape: nested objects recurse so a partial override on disk (e.g.
- * `{services: {inference: {model: "x"}}}` with no explicit `mode`) lets the
- * context default for `mode` win while leaving the user's `model` untouched.
- *
- * Pre-condition: `target` has already been passed through `validateWithSchema`
- * so every nested object in `contextDefaults` has a corresponding object in
- * `target`. The defensive whole-subtree assignment in the `!targetChild`
- * branch only fires for malformed inputs.
- */
-export function fillContextDefaultsForMissingKeys(
-  target: Record<string, unknown>,
-  fileConfig: Record<string, unknown>,
-  contextDefaults: Record<string, unknown>,
-): void {
-  for (const [key, value] of Object.entries(contextDefaults)) {
-    const fileVal = fileConfig[key];
-    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      const targetChild = readPlainObject(target[key]);
-      const fileChild = readPlainObject(fileVal);
-      if (targetChild) {
-        fillContextDefaultsForMissingKeys(
-          targetChild,
-          fileChild ?? {},
-          value as Record<string, unknown>,
-        );
-      } else {
-        target[key] = structuredClone(value);
-      }
-    } else if (fileVal === undefined) {
-      target[key] = value;
-    }
-  }
 }
 
 /**
@@ -473,8 +372,8 @@ function clearConfigValidationResetNotice(): void {
  *   3. full schema defaults as the true last resort.
  *
  * Every success path records a `structuredClone` of the returned config as the
- * last-known-good safety net. Cloning is required because `loadConfig` mutates
- * the returned object in place via `fillContextDefaultsForMissingKeys`.
+ * last-known-good safety net. Cloning is required because `loadConfig` can
+ * mutate the returned object in place.
  */
 function validateWithSchema(raw: Record<string, unknown>): AssistantConfig {
   const result = AssistantConfigSchema.safeParse(raw);
@@ -1111,50 +1010,9 @@ export function loadConfig(): AssistantConfig {
     // Validate and apply defaults via Zod schema
     const config = validateWithSchema(fileConfig);
 
-    // Snapshot the schema-defaulted config BEFORE deployment-context fills are
-    // layered on — but only when the first-launch seed below will actually
-    // persist it. Disk records user intent (schema defaults only), while the
-    // in-memory `config` returned below carries the deployment-context fills as
-    // this run's effective values.
-    const willSeed = !configFileExisted && suppressConfigDiskWritesDepth === 0;
-
-    // Layer deployment-context defaults (e.g. IS_PLATFORM=true → all service
-    // modes = "managed") onto the in-memory config for any leaves that aren't
-    // explicitly set in `fileConfig`. This runs on every load — not just the
-    // first — because the workspace config file is written by upstream
-    // lifecycle steps (`mergeDefaultWorkspaceConfig`, `seedInferenceProfiles`)
-    // before `loadConfig()` is reached. Gating on `!configFileExisted` would
-    // make the context defaults dead code on platform-managed daemons whose
-    // config.json was created by those earlier steps without service-mode
-    // entries. Explicit user choices on disk are preserved because the helper
-    // only fills missing keys.
-    const contextDefaults = getDeploymentContextDefaults();
-    if (Object.keys(contextDefaults).length > 0) {
-      fillContextDefaultsForMissingKeys(
-        config as unknown as Record<string, unknown>,
-        fileConfig,
-        contextDefaults,
-      );
-      // Refresh the last-known-good safety net with the effective config.
-      // `validateWithSchema` captured a snapshot before these deployment-context
-      // fills (e.g. IS_PLATFORM=true → managed OAuth service modes) were layered
-      // on, so its snapshot reflects pre-fill schema defaults. The fills are part
-      // of this run's effective configuration, so a later recovery must restore
-      // them rather than flip a managed service mode back to its schema default.
-      lastKnownGoodConfig = structuredClone(config);
-    }
-
     // First-launch seed only: when config.json does not exist, write the
     // effective config to disk so users can discover and edit all available
-    // options. Deployment-context service-mode defaults (e.g. IS_PLATFORM=true →
-    // managed service modes) are included for discoverability, but the platform
-    // embedding-provider intent is OMITTED entirely — not even persisted as the
-    // schema default "auto". `fillContextDefaultsForMissingKeys` only fills a
-    // leaf absent from disk, so persisting any provider value (including "auto")
-    // would be read back as an explicit user choice on the next load and
-    // permanently suppress re-applying the platform "gemini" default. Leaving
-    // the leaf absent keeps the platform intent in-memory-only yet re-applied on
-    // every load.
+    // options.
     //
     // When the file already exists, leave it alone — disk represents user
     // intent, while the in-memory `cached: AssistantConfig` (above) has all
@@ -1162,15 +1020,16 @@ export function loadConfig(): AssistantConfig {
     // so consumers calling `getConfig().memory.v2.bm25_b` continue to receive
     // the schema default whenever the field is absent on disk. Contract: disk =
     // user intent, in-memory cache = effective values.
-    if (willSeed) {
+    if (!configFileExisted && suppressConfigDiskWritesDepth === 0) {
       try {
         const dir = dirname(configPath);
         if (!existsSync(dir)) {
           mkdirSync(dir, { recursive: true });
         }
         const seed = structuredClone(config);
-        // Drop the deployment-context embedding provider so it is never
-        // persisted (see above); the schema default re-applies in memory.
+        // Drop the embedding provider: a persisted value, even the schema
+        // default "auto", would read back as an explicit user choice. The
+        // schema default re-applies in memory on every load.
         delete (seed.memory.embeddings as { provider?: unknown }).provider;
         // Nothing under memory.v3 is persisted at seed time.
         //
@@ -1201,9 +1060,8 @@ export function loadConfig(): AssistantConfig {
         if (quarantinedConfigSaidMemoryV3Live(configPath)) {
           seed.memory.v3 = { live: true } as (typeof seed.memory)["v3"];
           config.memory.v3.live = true;
-          // Refresh the last-known-good safety net (mirrors the
-          // deployment-context refresh above): its snapshot was taken before
-          // the carry, so a later in-process validation recovery would
+          // Refresh the last-known-good safety net: its snapshot was taken
+          // before the carry, so a later in-process validation recovery would
           // otherwise restore live=false and demote the assistant in memory
           // despite the reseeded file on disk carrying true.
           lastKnownGoodConfig = structuredClone(config);

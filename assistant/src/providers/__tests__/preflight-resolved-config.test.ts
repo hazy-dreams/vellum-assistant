@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 let connectionsByName: Record<string, unknown> = {};
 let secureKeys: Record<string, string | undefined> = {};
@@ -74,11 +74,6 @@ beforeEach(() => {
   secureKeys = { "credential/anthropic/api_key": "sk-ant" };
   cesUnreachable = false;
   platformLoggedIn = false;
-  delete process.env.IS_PLATFORM;
-});
-
-afterEach(() => {
-  delete process.env.IS_PLATFORM;
 });
 
 describe("preflightResolvedConfig", () => {
