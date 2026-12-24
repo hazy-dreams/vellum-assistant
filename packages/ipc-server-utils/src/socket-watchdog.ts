@@ -50,12 +50,11 @@ export interface SocketWatchdogOptions {
    */
   createServer: () => Server;
   /**
-   * Invoked when a rebind succeeds. The consumer is responsible for
-   * swapping its primary server reference to `newServer` and disposing of
-   * `oldServer` (typically by tracking it as a legacy listener while
-   * in-flight clients drain, then closing it).
+   * Invoked when a rebind succeeds. The consumer swaps its primary server
+   * reference to `newServer`. The previous server is already closed; clients
+   * connected to it stay connected.
    */
-  onRebind: (newServer: Server, oldServer: Server) => void;
+  onRebind: (newServer: Server) => void;
   /** Pino-compatible logger. */
   log: SocketWatchdogLogger;
 }
@@ -96,7 +95,7 @@ export class SocketWatchdog {
   private readonly intervalMs: number;
   private readonly getServer: () => Server | null;
   private readonly createServer: () => Server;
-  private readonly onRebind: (newServer: Server, oldServer: Server) => void;
+  private readonly onRebind: (newServer: Server) => void;
   private readonly log: SocketWatchdogLogger;
 
   private handle: ReturnType<typeof setInterval> | null = null;
@@ -170,6 +169,9 @@ export class SocketWatchdog {
     ensureSocketDir(this.socketPath);
 
     const newServer = this.createServer();
+    // Closing a server deletes whatever file is at its socket path, so the old
+    // one has to go before the new one puts its file there.
+    initialServer.close();
     try {
       await new Promise<void>((resolve, reject) => {
         const onError = (err: unknown) => {
@@ -225,7 +227,7 @@ export class SocketWatchdog {
       return false;
     }
 
-    this.onRebind(newServer, initialServer);
+    this.onRebind(newServer);
 
     this.log.info(
       { path: this.socketPath },

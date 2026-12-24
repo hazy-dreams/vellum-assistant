@@ -63,7 +63,7 @@ const writeRuntime = (
   writeRuntimeEntries(dir, version);
   writeFileSync(
     path.join(dir, "runtime.json"),
-    JSON.stringify({ version, bunVersion: "1.3.11", runtimeBuildId }),
+    JSON.stringify({ version, bunVersion: "1.4.5", runtimeBuildId }),
     "utf8",
   );
   writeFileSync(

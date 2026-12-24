@@ -38,14 +38,9 @@ const publishSpy = spyOn(eventBus, "publish");
 const { publishCapacitorAppStateSource } =
   await import("@/runtime/event-sources/capacitor-app-state");
 
-// The dynamic `import("@capacitor/app")` and its `.then` chain each
-// queue a microtask, so listener registration lags synchronous test
-// code — flush before driving the captured handler.
-const flushMicrotasks = async (rounds = 4) => {
-  for (let i = 0; i < rounds; i++) {
-    await Promise.resolve();
-  }
-};
+// The source registers its listener after a dynamic import, so let that
+// finish before driving the captured handler.
+const listenerAttached = () => Bun.sleep(0);
 
 beforeEach(() => {
   // The edge window is module state shared with every other source that
@@ -65,7 +60,7 @@ beforeEach(() => {
 describe("publishCapacitorAppStateSource", () => {
   test("publishes app.resume(signal:'app_state') when isActive flips true", async () => {
     publishCapacitorAppStateSource();
-    await flushMicrotasks();
+    await listenerAttached();
 
     activeHandler!({ isActive: true });
 
@@ -76,7 +71,7 @@ describe("publishCapacitorAppStateSource", () => {
 
   test("publishes app.hidden(signal:'app_state') when isActive flips false", async () => {
     publishCapacitorAppStateSource();
-    await flushMicrotasks();
+    await listenerAttached();
 
     activeHandler!({ isActive: false });
 
@@ -90,7 +85,7 @@ describe("publishCapacitorAppStateSource", () => {
     addListenerMock.mockImplementationOnce(() => Promise.reject(err));
 
     publishCapacitorAppStateSource();
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(captureErrorMock).toHaveBeenCalledWith(err, {
       context: "event_bus_capacitor_init",

@@ -36,8 +36,8 @@ interface TestHarness {
   watchdog: SocketWatchdog;
   /** Mutated by tests to simulate stop()/restart. */
   serverRef: { current: Server | null };
-  /** Servers handed to onRebind, captured for assertions + cleanup. */
-  rebinds: Array<{ newServer: Server; oldServer: Server }>;
+  /** Servers handed to onRebind. */
+  rebinds: Server[];
   log: SocketWatchdogLogger;
   loggedErrors: Array<{ obj: object; msg?: string }>;
   /** Tracks every server the harness factory produced, for cleanup. */
@@ -54,7 +54,7 @@ interface BuildOptions {
 
 function buildHarness(opts: BuildOptions): TestHarness {
   const serverRef: { current: Server | null } = { current: null };
-  const rebinds: Array<{ newServer: Server; oldServer: Server }> = [];
+  const rebinds: Server[] = [];
   const loggedErrors: Array<{ obj: object; msg?: string }> = [];
   const spawnedServers: Server[] = [];
 
@@ -80,14 +80,9 @@ function buildHarness(opts: BuildOptions): TestHarness {
     intervalMs: opts.intervalMs ?? 0,
     getServer: opts.getServerOverride ?? (() => serverRef.current),
     createServer: opts.createServerOverride ?? defaultFactory,
-    onRebind: (newServer, oldServer) => {
-      rebinds.push({ newServer, oldServer });
+    onRebind: (newServer) => {
+      rebinds.push(newServer);
       serverRef.current = newServer;
-      // Mirror gateway behavior: close old server gracefully so its
-      // accept-loop drains. Close errors are not the watchdog's concern.
-      oldServer.close(() => {
-        /* drained */
-      });
     },
     log,
   });
@@ -218,8 +213,8 @@ describe("SocketWatchdog", () => {
     expect(rebound).toBe(true);
     expect(existsSync(socketPath)).toBe(true);
     expect(harness.rebinds).toHaveLength(1);
-    expect(harness.rebinds[0]!.oldServer).toBe(initial);
-    expect(harness.serverRef.current).toBe(harness.rebinds[0]!.newServer);
+    expect(initial.listening).toBe(false);
+    expect(harness.serverRef.current).toBe(harness.rebinds[0]!);
 
     // A fresh client can connect to the re-bound listener.
     const client = await connectClient(socketPath);
@@ -256,7 +251,7 @@ describe("SocketWatchdog", () => {
     });
 
     let getServerCalls = 0;
-    const rebinds: Array<{ newServer: Server; oldServer: Server }> = [];
+    const rebinds: Server[] = [];
     const spawnedNewServers: Server[] = [];
 
     const watchdog = new SocketWatchdog({
@@ -274,8 +269,8 @@ describe("SocketWatchdog", () => {
         spawnedNewServers.push(s);
         return s;
       },
-      onRebind: (n, o) => {
-        rebinds.push({ newServer: n, oldServer: o });
+      onRebind: (n) => {
+        rebinds.push(n);
       },
       log: { info: () => {}, warn: () => {}, error: () => {} },
     });
@@ -314,7 +309,7 @@ describe("SocketWatchdog", () => {
       initial.listen(socketPath);
     });
 
-    const rebinds: Array<{ newServer: Server; oldServer: Server }> = [];
+    const rebinds: Server[] = [];
     const loggedErrors: Array<{ obj: object; msg?: string }> = [];
     const failingFactory = () => {
       const s = createServer();
@@ -336,7 +331,7 @@ describe("SocketWatchdog", () => {
       intervalMs: 0,
       getServer: () => initial,
       createServer: failingFactory,
-      onRebind: (n, o) => rebinds.push({ newServer: n, oldServer: o }),
+      onRebind: (n) => rebinds.push(n),
       log: {
         info: () => {},
         warn: () => {},

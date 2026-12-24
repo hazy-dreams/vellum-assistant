@@ -38,6 +38,9 @@ function resetTables(): void {
   db.run("DELETE FROM conversations");
 }
 
+/** Calls are ordered by time, so two in the same millisecond could swap. */
+const nextMillisecond = () => Bun.sleep(2);
+
 function toolResultContent(toolUseIds: string[]): string {
   return JSON.stringify(
     toolUseIds.map((id) => ({
@@ -93,6 +96,7 @@ describe("getRequestLogsByMessageId — turn-aware query", () => {
       skipIndexing: true,
     });
 
+    await nextMillisecond();
     // Second LLM call → A2
     recordRequestLog(conv.id, '{"step":2}', '{"result":"done"}');
     const a2 = await addMessage(conv.id, "assistant", "All done!", {
@@ -167,6 +171,7 @@ describe("getRequestLogsByMessageId — turn-aware query", () => {
     await addMessage(conv.id, "user", "Second question", {
       skipIndexing: true,
     });
+    await nextMillisecond();
     recordRequestLog(conv.id, '{"turn":2,"step":1}', '{"tool":"bash"}');
     const a2 = await addMessage(conv.id, "assistant", "Using tool...", {
       skipIndexing: true,
@@ -177,6 +182,7 @@ describe("getRequestLogsByMessageId — turn-aware query", () => {
       skipIndexing: true,
     });
 
+    await nextMillisecond();
     recordRequestLog(conv.id, '{"turn":2,"step":2}', '{"result":"done"}');
     const a3 = await addMessage(conv.id, "assistant", "Second done!", {
       skipIndexing: true,

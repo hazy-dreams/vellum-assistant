@@ -50,9 +50,7 @@ describe("route constants", () => {
       "google/upload/gmail/v1/users/me/drafts?uploadType=media",
     );
 
-    expect(extractProxyRemainder(url)).toBe(
-      "upload/gmail/v1/users/me/drafts",
-    );
+    expect(extractProxyRemainder(url)).toBe("upload/gmail/v1/users/me/drafts");
     expect(url.search).toBe("?uploadType=media");
     expect(normalizeProxyPath("upload/gmail/v1/users/me/drafts")).toBe(
       "/upload/gmail/v1/users/me/drafts",
@@ -636,7 +634,7 @@ describe("materializeProxyResponse", () => {
   });
 
   test("a null-body status drops the entity metadata", () => {
-    // Bun writes its own `Content-Length: 0` over any value on these, so a
+    // Bun drops a 204's `Content-Length` and writes its own on a 205, so a
     // forwarded one would sit in the RouteResponse and never reach the wire.
     for (const [status, method] of [
       [204, "DELETE"],
@@ -655,9 +653,9 @@ describe("materializeProxyResponse", () => {
   });
 
   test("the length a null-body status declares is the one the wire carries", async () => {
-    // Served through Bun, as the HTTP adapter serves it: Bun writes its own
-    // `Content-Length: 0` on a null-body status, so anything the object
-    // declares and the wire does not is a number no caller can ever read.
+    // Served through Bun, as the HTTP adapter serves it: Bun sends no
+    // `Content-Length` on a 204, so anything the object declares and the wire
+    // does not is a number no caller can ever read.
     const response = materializeProxyResponse(
       { ...entityMetadataUpstream(), status: 204 },
       "DELETE",
@@ -677,7 +675,7 @@ describe("materializeProxyResponse", () => {
       )?.[1];
 
       expect(wire.status).toBe(204);
-      expect(wire.headers.get("content-length")).toBe(declared ?? "0");
+      expect(wire.headers.get("content-length")).toBe(declared ?? null);
     } finally {
       server.stop(true);
     }

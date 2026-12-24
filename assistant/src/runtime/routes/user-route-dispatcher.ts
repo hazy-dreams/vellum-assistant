@@ -166,10 +166,11 @@ export class UserRouteDispatcher {
       return this.dispatchViaHost(filePath, routePath, request, pluginName);
     }
 
-    // The context covers module evaluation, not just the handler call. A route
-    // module can reach a scoped host API at import time (a top-level `await`),
-    // and that import happens once per mtime, so a load left outside the
-    // context would take the unscoped branch and never be re-run scoped.
+    // The context wraps module evaluation, not just the handler call, but Bun
+    // drops it while a dynamic import evaluates
+    // (https://github.com/oven-sh/bun/issues/32693). Until that is fixed, a
+    // scoped host API called at a route module's top level has no plugin in
+    // context, as in hook and tool modules. Inside a handler it does.
     const serve = () =>
       this.serveInThread(filePath, location.routesDir, routePath, request);
     return pluginName ? runInPluginContext(pluginName, serve) : serve();

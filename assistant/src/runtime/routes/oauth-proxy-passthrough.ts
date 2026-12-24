@@ -96,10 +96,9 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
 
 /**
  * The same, minus the entity metadata a HEAD is made to read. Only a HEAD
- * keeps it: Bun forwards `content-length` verbatim there, and writes its own
- * `Content-Length: 0` over whatever a 204, 205, or 304 carries, so a
- * forwarded value would sit in the `RouteResponse` and never reach the wire.
- * RFC 7230 section 3.3.2 forbids the header on a 204 in any case.
+ * keeps it: Bun forwards `content-length` verbatim there, but drops it from a
+ * 204 and writes its own `Content-Length: 0` on a 205, so a forwarded value
+ * would sit in the `RouteResponse` and never reach the wire.
  */
 const STRIPPED_HEAD_RESPONSE_HEADERS = new Set(
   [...STRIPPED_RESPONSE_HEADERS].filter(
