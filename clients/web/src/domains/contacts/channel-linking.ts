@@ -22,6 +22,11 @@ import type { ContactChannelPayload } from "@/domains/contacts/types";
  */
 export const LINKABLE_CHANNEL_IDS: ReadonlySet<string> = new Set(["slack"]);
 
+/** Channel ids whose empty row asks for the address instead of opening a chat. */
+export const ADDRESS_ENTRY_CHANNEL_IDS: ReadonlySet<string> = new Set([
+  "email",
+]);
+
 /**
  * Normalized account row every per-adapter roster endpoint returns.
  * `GET /v1/slack/users` is the first implementation of this contract.

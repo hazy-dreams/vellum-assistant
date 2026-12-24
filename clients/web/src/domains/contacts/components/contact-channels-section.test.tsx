@@ -45,6 +45,21 @@ function phoneChannel(): ChannelInfo {
   };
 }
 
+function emailChannel(): ChannelInfo {
+  return {
+    id: "email",
+    source: "default",
+    label: "Email",
+    subtitle: "Reach your assistant by email",
+    icon: "mail",
+    supportsVerification: true,
+    setupMessages: {
+      guardian: "I'd like to set up email.",
+      contact: "I'd like to set up email as a way to reach this contact.",
+    },
+  };
+}
+
 function slackChannel(): ChannelInfo {
   return {
     id: "slack",
@@ -84,16 +99,16 @@ function getButton(label: string): HTMLButtonElement {
   return match;
 }
 
-function getDialogVerifyButton(): HTMLButtonElement {
+function getDialogButton(label: string): HTMLButtonElement {
   const dialog = document.querySelector('[data-slot="modal-content"]');
   if (!dialog) {
-    throw new Error("expected the verify modal to be open");
+    throw new Error("expected the address modal to be open");
   }
   const match = Array.from(dialog.querySelectorAll("button")).find(
-    (button) => button.textContent?.trim() === "Verify",
+    (button) => button.textContent?.trim() === label,
   );
   if (!match) {
-    throw new Error("expected a Verify button inside the modal");
+    throw new Error(`expected a "${label}" button inside the modal`);
   }
   return match;
 }
@@ -123,7 +138,7 @@ describe("ContactChannelsSection plugin verify", () => {
         'input[placeholder="+15551234567"]',
       ),
     ).not.toBeNull();
-    expect(getDialogVerifyButton().disabled).toBe(true);
+    expect(getDialogButton("Verify").disabled).toBe(true);
   });
 
   test("submits the entered address instead of starting setup chat", () => {
@@ -148,7 +163,7 @@ describe("ContactChannelsSection plugin verify", () => {
       throw new Error("expected the address field");
     }
     fireEvent.change(input, { target: { value: "+15551234567" } });
-    fireEvent.click(getDialogVerifyButton());
+    fireEvent.click(getDialogButton("Verify"));
 
     expect(onSetupChannel).not.toHaveBeenCalled();
     expect(onVerifyChannel).toHaveBeenCalledTimes(1);
@@ -171,7 +186,7 @@ describe("ContactChannelsSection plugin verify", () => {
     expect(
       document.querySelector('input[placeholder="+15551234567"]'),
     ).toBeNull();
-    fireEvent.click(getDialogVerifyButton());
+    fireEvent.click(getDialogButton("Verify"));
     expect(onVerifyChannel).toHaveBeenCalledTimes(1);
     expect(onVerifyChannel.mock.calls[0]).toEqual(["imessage", undefined]);
   });
@@ -195,10 +210,62 @@ describe("ContactChannelsSection plugin verify", () => {
   });
 });
 
+describe("ContactChannelsSection email", () => {
+  test.each(["contact", "self"] as const)(
+    "asks for the address instead of starting a setup chat (%s)",
+    (verifySubject) => {
+      const onSetupChannel = mock(() => {});
+      const onVerifyChannel = mock((_type: string, _address?: string) => {});
+
+      render(
+        <ContactChannelsSection
+          contactChannels={[]}
+          availableChannels={[emailChannel()]}
+          verifySubject={verifySubject}
+          onSetupChannel={onSetupChannel}
+          onVerifyChannel={onVerifyChannel}
+        />,
+      );
+
+      fireEvent.click(getButton("Add"));
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type="email"]',
+      );
+      if (!input) {
+        throw new Error("expected the email field");
+      }
+      expect(getDialogButton("Add").disabled).toBe(true);
+      fireEvent.change(input, { target: { value: "sam@example.com" } });
+      fireEvent.click(getDialogButton("Add"));
+
+      expect(onSetupChannel).not.toHaveBeenCalled();
+      expect(onVerifyChannel.mock.calls).toEqual([
+        ["email", "sam@example.com"],
+      ]);
+    },
+  );
+
+  test("confirms a saved address without asking for it again", () => {
+    render(
+      <ContactChannelsSection
+        contactChannels={[row({ type: "email", address: "sam@example.com" })]}
+        availableChannels={[emailChannel()]}
+        onVerifyChannel={() => {}}
+      />,
+    );
+
+    fireEvent.click(getButton("Verify"));
+
+    expect(document.querySelector('input[type="email"]')).toBeNull();
+    expect(document.body.textContent).toContain("Verify Email");
+  });
+});
+
 /**
- * One contact with a row in every action state, so each of the four actions
- * is on screen at once: a verified plugin row (Revoke), an unverified phone
- * row (Verify), and Slack with no row (Link account, Invite).
+ * One contact with a row in every action state, so every action is
+ * on screen at once: a verified plugin row (Revoke), an unverified phone row
+ * (Verify), email with no row (Add), and Slack with no row (Link account,
+ * Invite).
  */
 function renderEveryAction(actionsDisabled?: boolean) {
   render(
@@ -207,7 +274,12 @@ function renderEveryAction(actionsDisabled?: boolean) {
         row({ status: "verified" }),
         row({ id: "ch-2", type: "phone", address: "+15555550100" }),
       ]}
-      availableChannels={[pluginChannel(), phoneChannel(), slackChannel()]}
+      availableChannels={[
+        pluginChannel(),
+        phoneChannel(),
+        emailChannel(),
+        slackChannel(),
+      ]}
       actionsDisabled={actionsDisabled}
       onSetupChannel={() => {}}
       onVerifyChannel={() => {}}
@@ -217,7 +289,7 @@ function renderEveryAction(actionsDisabled?: boolean) {
   );
 }
 
-const ROW_ACTIONS = ["Revoke", "Verify", "Link account", "Invite"];
+const ROW_ACTIONS = ["Revoke", "Verify", "Add", "Link account", "Invite"];
 
 describe("ContactChannelsSection row actions", () => {
   test.each(ROW_ACTIONS)("offers %s while nothing is pending", (label) => {

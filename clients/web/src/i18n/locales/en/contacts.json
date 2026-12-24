@@ -1,5 +1,6 @@
 {
   "actions": {
+    "add": "Add",
     "save": "Save",
     "saving": "Saving…",
     "merge": "Merge…",
@@ -125,6 +126,11 @@
     "verifyAddressPlaceholder": "+15551234567",
     "verifyAddressMessageContact": "Enter the identifier this contact uses on {channel}. Your assistant will recognize them when they reach out from it.",
     "verifyAddressMessageGuardian": "Enter the identifier you use on {channel}. Your assistant will recognize you when you reach out from it.",
+    "addEmailTitle": "Add email",
+    "addEmailMessageContact": "Enter this contact's email address. Your assistant will recognize them when they write from it.",
+    "addEmailMessageGuardian": "Enter your email address. Your assistant will recognize you when you write from it.",
+    "addEmailLabel": "Email address",
+    "addEmailPlaceholder": "name@example.com",
     "revokeConfirmTitle": "Revoke {channel}",
     "revokeConfirmMessage": "This will disconnect the verified channel. The contact will need to re-verify to use this channel again.",
     "linkAccount": "Link account",
