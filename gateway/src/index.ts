@@ -779,6 +779,7 @@ async function main() {
     {
       path: A2A_AGENT_CARD_PATH,
       method: "GET",
+      auth: "none",
       handler: (req) => handleAgentCard(req),
     },
 
@@ -786,31 +787,38 @@ async function main() {
     {
       path: "/webhooks/telegram",
       precondition: requireTelegram,
+      auth: "custom",
       handler: (req) => handleTelegramWebhook(req),
     },
     {
       path: TWILIO_VOICE_WEBHOOK_PATH,
+      auth: "custom",
       handler: (req) => handleTwilioVoiceWebhook(req),
     },
     {
       path: TWILIO_STATUS_WEBHOOK_PATH,
+      auth: "custom",
       handler: (req) => handleTwilioStatusWebhook(req),
     },
     {
       path: "/webhooks/twilio/voice-verify",
+      auth: "custom",
       handler: (req) => handleTwilioVoiceVerifyCallback(req),
     },
     {
       path: "/webhooks/whatsapp",
       precondition: requireWhatsApp,
+      auth: "custom",
       handler: (req) => handleWhatsAppWebhook(req),
     },
     {
       path: "/webhooks/resend",
+      auth: "custom",
       handler: (req) => handleResendWebhook(req),
     },
     {
       path: "/webhooks/mailgun",
+      auth: "custom",
       handler: (req) => handleMailgunWebhook(req),
     },
     // Plugin-declared webhooks. Public like their neighbours above; what makes
@@ -820,6 +828,7 @@ async function main() {
     // declarations are upgraded in the pre-router, before this entry is reached.
     {
       path: PLUGIN_WEBHOOK_PATH_PATTERN,
+      auth: "custom",
       handler: (req, params) =>
         handlePluginWebhook(req, params[0]!, params[1]!),
     },
@@ -845,6 +854,7 @@ async function main() {
     {
       path: /^\/v1\/audio\/([^/]+)$/,
       method: "GET",
+      auth: "none",
       handler: (_req, params) => audioProxy.handleGetAudio(_req, params[0]),
     },
     {
@@ -857,6 +867,7 @@ async function main() {
     {
       path: "/oauth/client-metadata.json",
       method: "GET",
+      auth: "none",
       handler: () => handleMcpOAuthClientMetadata(),
     },
 

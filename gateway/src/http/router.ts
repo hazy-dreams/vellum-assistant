@@ -30,26 +30,21 @@ export type GetRawPeerIp = () => string;
  *                      recorded against the rate limiter
  * - "custom"       — the handler manages auth internally
  */
-type AuthStrategy =
-  | "none"
-  | "edge"
-  | "edge-scoped"
-  | "edge-guardian"
-  | "track-failures"
-  | "custom";
+type RouteAuth =
+  | {
+      auth: "none" | "edge" | "edge-guardian" | "track-failures" | "custom";
+      scope?: never;
+    }
+  | { auth: "edge-scoped"; scope: Scope };
 
 /** Params extracted from a regex path match (capture groups). */
 export type RouteParams = string[];
 
-export interface RouteDefinition {
+interface RouteBase {
   /** Static path string or regex pattern. Regex capture groups become `params`. */
   path: string | RegExp;
   /** HTTP method to match. Omit to match any method. */
   method?: string;
-  /** Auth strategy (default: "none"). */
-  auth?: AuthStrategy;
-  /** Required scope when auth is "edge-scoped". */
-  scope?: Scope;
   /**
    * Status codes that count as auth failures for rate limiting.
    * Only used with "track-failures" auth. Defaults to [401].
@@ -68,6 +63,9 @@ export interface RouteDefinition {
     getRawPeerIp: GetRawPeerIp,
   ) => Promise<Response> | Response;
 }
+
+/** `auth` has no default, so a public route has to say so with "none". */
+export type RouteDefinition = RouteBase & RouteAuth;
 
 export interface RouterDeps {
   authRateLimiter: AuthRateLimiter;
@@ -114,9 +112,7 @@ export function createRouter(
         if (preconditionResponse) return preconditionResponse;
       }
 
-      const auth = route.auth ?? "none";
-
-      switch (auth) {
+      switch (route.auth) {
         case "none":
         case "custom":
           return route.handler(
@@ -146,7 +142,7 @@ export function createRouter(
             authRateLimiter,
             getClientIp,
           );
-          const authError = await requireEdgeAuthWithScope(req, route.scope!);
+          const authError = await requireEdgeAuthWithScope(req, route.scope);
           if (authError) return authError;
           return route.handler(
             req,

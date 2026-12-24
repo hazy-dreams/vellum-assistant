@@ -62,6 +62,7 @@ function makeContactsRouter() {
   // Runtime proxy catch-all — must be last, matches everything.
   routes.push({
     path: /^\//,
+    auth: "none",
     handler: () => Response.json({ marker: "runtime-proxy" }),
   });
   return createRouter(routes, { authRateLimiter: new AuthRateLimiter() });
