@@ -18,7 +18,7 @@
  */
 
 import { type ComponentProps } from "react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
   act,
@@ -57,6 +57,13 @@ const { useAssistantFeatureFlagStore } =
   await import("@/stores/assistant-feature-flag-store");
 const { changeLocale } = await import("@/i18n");
 
+beforeEach(() => {
+  useAssistantFeatureFlagStore.setState({
+    sendUserMessage: false,
+    sessionGroups: false,
+  });
+});
+
 afterEach(async () => {
   cleanup();
   await changeLocale("en");
@@ -70,10 +77,6 @@ afterEach(async () => {
   useChatSessionStore.setState({
     expandedCardIds: new Map(),
     expandedToolCallIds: new Set(),
-  });
-  useAssistantFeatureFlagStore.setState({
-    sendUserMessage: false,
-    sessionGroups: false,
   });
 });
 

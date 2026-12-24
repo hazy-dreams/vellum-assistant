@@ -392,7 +392,7 @@
       "key": "chat-credential-reveal",
       "label": "Chat Credential Reveal",
       "description": "Persist chat secret redactions as sentinel markers instead of the legacy HTML marker, enriched with the vault identity when the value byte-matches a credential revealed this turn. Also gates the `credentials reveal --for-chat` channel and the live-stream swap that replaces an echoed reveal plaintext with its sentinel before emission. Redaction itself is NOT gated: a route-proven reveal plaintext stays out of persisted rows in both modes. Client chip rendering is gated on daemon version, not on this flag.",
-      "defaultEnabled": false
+      "defaultEnabled": true
     },
     {
       "id": "marketing-pricing-takeover",
@@ -423,8 +423,8 @@
       "scope": "assistant",
       "key": "activity-presence-suppression",
       "label": "Activity Presence Suppression",
-      "description": "Gates whether a background-activity failure notification is suppressed while a client reports itself visible on that conversation. Off by default; turn it on to stop notifying about work the user is already watching.",
-      "defaultEnabled": false
+      "description": "Gates whether a background-activity failure notification is suppressed while a client reports itself visible on that conversation. On by default; turn it off to be notified about failures in a conversation that is already on screen.",
+      "defaultEnabled": true
     },
     {
       "id": "web-presence-suppression",
@@ -488,7 +488,7 @@
       "key": "figma-oauth",
       "label": "Figma Integration",
       "description": "Gates the seeded Figma OAuth provider. When off, the provider is hidden from GET /v1/oauth/providers, its get-by-id route, and the connect/update routes, so it cannot be listed or connected from the CLI, gateway, or web integrations list. The row is still seeded into oauth_providers on startup, and existing connections keep injecting credentials; only its visibility changes.",
-      "defaultEnabled": false
+      "defaultEnabled": true
     },
     {
       "id": "quickbooks-oauth",
@@ -496,7 +496,7 @@
       "key": "quickbooks-oauth",
       "label": "QuickBooks Integration",
       "description": "Gates the seeded QuickBooks OAuth provider. When off, the provider is hidden from GET /v1/oauth/providers, its get-by-id route, and the connect/update routes, so it cannot be listed or connected from the CLI, gateway, or web integrations list. The row is still seeded into oauth_providers on startup, and existing connections keep injecting credentials; only its visibility changes.",
-      "defaultEnabled": false
+      "defaultEnabled": true
     },
     {
       "id": "shopify-oauth",
@@ -558,7 +558,7 @@
       "key": "session-groups",
       "label": "Session Groups",
       "description": "Records eligible computer use, browser, live vision, and ambient runs and presents them as collapsible transcript groups. Off preserves ordinary actions and the flat transcript without new session tracking.",
-      "defaultEnabled": false
+      "defaultEnabled": true
     },
     {
       "id": "assistant-desktop",
@@ -574,7 +574,7 @@
       "key": "sidebar-done",
       "label": "Sidebar Done",
       "description": "Turns archiving a chat into marking it done: the sidebar row carries a Done check instead of the overflow menu, an All chats page lists the full history, and done chats stay findable in search by default. Off keeps today's Archive wording, the overflow menu, and search that hides archived rows unless the query asks for them.",
-      "defaultEnabled": false
+      "defaultEnabled": true
     },
     {
       "id": "vellum-trusted-contacts",

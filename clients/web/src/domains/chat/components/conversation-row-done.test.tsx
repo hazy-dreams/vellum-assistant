@@ -142,6 +142,10 @@ afterAll(() => {
 });
 
 describe("ConversationRow: sidebar-done off", () => {
+  beforeEach(() => {
+    useClientFeatureFlagStore.setState({ sidebarDone: false });
+  });
+
   test("the trailing control is the actions menu, not a check", () => {
     const { queryByLabelText, getByLabelText } = renderRow({
       onArchive: () => {},

@@ -9,7 +9,15 @@
  * for 1); and contiguous same-phase collapsing into a single row.
  */
 
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { useState } from "react";
 
@@ -26,10 +34,11 @@ import { SubagentPhaseTimeline } from "@/domains/chat/components/subagent-phase-
 import type { ToolCallCardStep } from "@/domains/chat/utils/tool-call-card-utils";
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
 
-afterEach(() => {
-  cleanup();
+beforeEach(() => {
   useAssistantFeatureFlagStore.setState({ sessionGroups: false });
 });
+
+afterEach(cleanup);
 
 test("activity-only default steps cannot expand to an empty body with session groups disabled", async () => {
   const steps = [bash("", "completed", "1s", "tc-a", "Checking the release")];

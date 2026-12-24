@@ -1,6 +1,6 @@
 /**
- * Watches feature flag files for external modifications and invalidates /
- * refreshes the corresponding module-level caches.
+ * Watches the feature flag file for external modifications and invalidates
+ * the module-level cache.
  *
  * Uses the same fs.watch() + debounce pattern as CredentialWatcher and
  * ConfigFileWatcher. Watches the parent directory (not the file itself)
@@ -15,10 +15,6 @@ import {
   clearFeatureFlagStoreCache,
   getFeatureFlagStorePath,
 } from "./feature-flag-store.js";
-import {
-  refreshRemoteFeatureFlagStoreCache,
-  getRemoteFeatureFlagStorePath,
-} from "./feature-flag-remote-store.js";
 import { getLogger } from "./logger.js";
 
 const log = getLogger("feature-flag-watcher");
@@ -32,15 +28,11 @@ export interface FeatureFlagWatcherOptions {
 export class FeatureFlagWatcher {
   private watcher: FSWatcher | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private localFlagFilename: string;
-  private remoteFlagFilename: string;
-  /** Accumulates which files changed during the debounce window. */
-  private pendingFilenames = new Set<string>();
+  private flagFilename: string;
   private onChanged?: () => void;
 
   constructor(options?: FeatureFlagWatcherOptions) {
-    this.localFlagFilename = basename(getFeatureFlagStorePath());
-    this.remoteFlagFilename = basename(getRemoteFeatureFlagStorePath());
+    this.flagFilename = basename(getFeatureFlagStorePath());
     this.onChanged = options?.onChanged;
   }
 
@@ -55,14 +47,10 @@ export class FeatureFlagWatcher {
 
     try {
       this.watcher = watch(dir, { persistent: false }, (_event, filename) => {
-        if (
-          filename &&
-          filename !== this.localFlagFilename &&
-          filename !== this.remoteFlagFilename
-        ) {
+        if (filename && filename !== this.flagFilename) {
           return;
         }
-        this.scheduleInvalidation(filename ?? undefined);
+        this.scheduleInvalidation();
       });
 
       // Prevent unhandled FSWatcher errors (e.g. ENXIO when the watched
@@ -88,30 +76,14 @@ export class FeatureFlagWatcher {
     }
   }
 
-  private scheduleInvalidation(filename?: string): void {
-    if (filename) {
-      this.pendingFilenames.add(filename);
-    }
-
+  private scheduleInvalidation(): void {
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-
-      const filenames = this.pendingFilenames;
-      this.pendingFilenames = new Set<string>();
-
-      if (filenames.has(this.localFlagFilename)) {
-        clearFeatureFlagStoreCache();
-      }
-      if (filenames.has(this.remoteFlagFilename)) {
-        refreshRemoteFeatureFlagStoreCache();
-      }
-      log.info(
-        { filenames: [...filenames] },
-        "Feature flag cache invalidated due to file change",
-      );
+      clearFeatureFlagStoreCache();
+      log.info("Feature flag cache invalidated due to file change");
       this.onChanged?.();
     }, DEBOUNCE_MS);
   }

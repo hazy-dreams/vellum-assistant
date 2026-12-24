@@ -34,9 +34,9 @@ describe("feature flag catalog", () => {
     expect(ASSISTANT_FLAG_DEFAULTS.sendUserMessage).toBe(false);
   });
 
-  test("exposes session grouping to both flag stores defaulting off", () => {
-    expect(CLIENT_FLAG_DEFAULTS.sessionGroups).toBe(false);
-    expect(ASSISTANT_FLAG_DEFAULTS.sessionGroups).toBe(false);
+  test("exposes session grouping to both flag stores defaulting on", () => {
+    expect(CLIENT_FLAG_DEFAULTS.sessionGroups).toBe(true);
+    expect(ASSISTANT_FLAG_DEFAULTS.sessionGroups).toBe(true);
     expect("sessionGroups" in CLIENT_STRING_FLAG_DEFAULTS).toBe(false);
     expect("sessionGroups" in ASSISTANT_STRING_FLAG_DEFAULTS).toBe(false);
   });

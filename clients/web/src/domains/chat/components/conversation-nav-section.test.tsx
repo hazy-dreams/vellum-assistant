@@ -18,6 +18,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   mock,
@@ -192,6 +193,10 @@ describe("ConversationRowList overlay scroll", () => {
 });
 
 describe("ConversationRowList expand", () => {
+  beforeEach(() => {
+    useClientFeatureFlagStore.setState({ sidebarDone: false });
+  });
+
   test("an expandable last section rests at the cap and offers Expand", () => {
     const container = renderList(undefined, {
       items: MANY_ROWS,

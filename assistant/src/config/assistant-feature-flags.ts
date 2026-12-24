@@ -334,9 +334,8 @@ export async function refreshOverridesFromGateway(): Promise<boolean> {
  * Resolve the raw value for an assistant feature flag.
  *
  * Resolution order:
- *   1. Override from the gateway IPC fetch (includes platform-pushed remote
- *      values, which the gateway merges server-side: persisted > remote >
- *      registry)
+ *   1. Override from the gateway IPC fetch (the gateway merges env >
+ *      persisted > registry)
  *   2. Registry `defaultEnabled` (for declared assistant-scope keys)
  *   3. `false` (for undeclared keys with no override)
  *
