@@ -83,6 +83,8 @@ interface WakeConversationProbe {
   persistedTailCalls: Message[];
   /** Number of times `kickDrainQueue` was invoked. */
   drainQueueCalls: number;
+  /** The reason passed to each `kickDrainQueue` call. */
+  drainReasons: unknown[];
   /**
    * Cross-hook call sequence tag. Each push/persist/drain (and the
    * processing toggles that bracket them) appends an entry so tests can
@@ -434,6 +436,8 @@ function makeWakeConversation(options: {
   conversationId?: string;
   baseline?: Message[];
   scriptedAssistant?: Message | null;
+  /** Messages waiting in the conversation's queue. */
+  queuedMessages?: number;
   /** Extra tail messages appended *after* `scriptedAssistant` (e.g. tool_result, follow-up assistant). */
   scriptedTail?: Message[];
   scriptedEvents?: AgentEvent[];
@@ -475,6 +479,7 @@ function makeWakeConversation(options: {
     processingToggles: [],
     persistedTailCalls: [],
     drainQueueCalls: 0,
+    drainReasons: [],
     callSequence: [],
     processingDuringDrain: [],
     allowedToolSnapshots: [],
@@ -535,8 +540,9 @@ function makeWakeConversation(options: {
 
   const kickDrainQueue = options.omitDrainQueue
     ? undefined
-    : async () => {
+    : async (reason?: unknown) => {
         probe.drainQueueCalls += 1;
+        probe.drainReasons.push(reason);
         // Snapshot the live processing flag *inside* drain, not via the
         // toggle log, so we directly observe the state visible to the
         // dequeued message's enqueueMessage() gate.
@@ -600,6 +606,8 @@ function makeWakeConversation(options: {
     messages,
     getMessages: () => messages,
     isProcessing: () => processing,
+    canHandoffAtCheckpoint: () =>
+      processing && (options.queuedMessages ?? 0) > 0,
     abortController: null as AbortController | null,
     acquireProcessing() {
       if (processing) {
@@ -4166,6 +4174,97 @@ describe("background command completion notification wiring", () => {
       },
     );
   }
+});
+
+describe("messages sent while a wake is working", () => {
+  const call: Message = {
+    role: "assistant",
+    content: [
+      { type: "tool_use", id: "call-1", name: "example_tool", input: {} },
+    ],
+  };
+  const result: Message = {
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: "call-1", content: "ok" }],
+  };
+  const reply: Message = {
+    role: "assistant",
+    content: [{ type: "text", text: "All done." }],
+  };
+
+  async function wakeWithQueue(
+    queuedMessages: number,
+    persistTriggerAsEvent = true,
+  ) {
+    const conversation = makeWakeConversation({
+      conversationId: "conv-wake-handoff",
+      queuedMessages,
+      runImpl: async (input, onEvent, options) => {
+        const history = [...input, call, result];
+        const decision = await options!.onCheckpoint!({
+          history,
+          turnIndex: 0,
+          toolCount: 1,
+          hasToolUse: true,
+        });
+        if (decision === "handoff") {
+          return { ...runResult(history), exitReason: "handoff" };
+        }
+        await onEvent({ type: "agent_loop_exit", reason: "no_tool_calls" });
+        return runResult([...history, reply]);
+      },
+    });
+    const wake = await wakeAgentForOpportunity(
+      {
+        conversationId: conversation.conversationId,
+        source: "background-tool",
+        hint: "Background command completed",
+        persistTriggerAsEvent,
+        suppressWakeSurface: true,
+        backgroundToolCompletion: {
+          id: "tool-123",
+          toolName: "bash",
+          conversationId: conversation.conversationId,
+          command: "example-command",
+          startedAt: 1,
+          completedAt: 2,
+          status: "completed",
+          exitCode: 0,
+          output: "ok",
+        },
+      },
+      { resolveTarget: async () => conversation },
+    );
+    return { conversation, wake };
+  }
+
+  test("a waiting message takes over at the next checkpoint", async () => {
+    const { conversation, wake } = await wakeWithQueue(1);
+
+    expect(wake).toEqual({ invoked: true, producedToolCalls: true });
+    expect(conversation.persistedTailCalls.slice(-2)).toEqual([call, result]);
+    expect(conversation.drainReasons).toEqual(["checkpoint_handoff"]);
+    expect(conversation.processingDuringDrain).toEqual([false]);
+    // Handing over is a normal end for the finished command, not a cancel.
+    expect(wakeOutcomeStamps).toEqual([]);
+    expect(backgroundNotificationCalls[0]?.recoverOnly).toBe(true);
+  });
+
+  test("a wake whose instructions aren't in the history finishes first", async () => {
+    const { conversation, wake } = await wakeWithQueue(1, false);
+
+    expect(wake).toMatchObject({ exitReason: "no_tool_calls" });
+    expect(conversation.persistedTailCalls.at(-1)).toEqual(reply);
+    expect(conversation.drainReasons).toEqual(["loop_complete"]);
+  });
+
+  test("the wake runs to its end when nothing is waiting", async () => {
+    const { conversation, wake } = await wakeWithQueue(0);
+
+    expect(wake).toMatchObject({ exitReason: "no_tool_calls" });
+    expect(conversation.persistedTailCalls.at(-1)).toEqual(reply);
+    expect(conversation.drainReasons).toEqual(["loop_complete"]);
+  });
 });
 
 describe("scheduled wake cancellation", () => {

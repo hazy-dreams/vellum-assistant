@@ -62,6 +62,7 @@ function makeTarget(conversationId: string, run: Run): Conversation {
     trimAgedSightFrames: (msgs: Message[]) => msgs,
     getMessages: () => messages,
     ...mockProcessingClaim(),
+    canHandoffAtCheckpoint: () => false,
     setTrustContext: () => {},
     getTurnChannelContext: () => null,
     getTurnInterfaceContext: () => null,
