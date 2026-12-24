@@ -1666,6 +1666,11 @@ export async function handleLlmCallStarted(
         "Failed to clean up stranded reserved assistant row before new reservation",
       );
     }
+  } else if (state.lastAssistantMessageId) {
+    // The previous call's message stays in the transcript, so the chat gets it
+    // too. One that called a tool was already queued then; this covers one that
+    // was cut off at the output limit and is about to be continued.
+    deps.boundChatDelivery?.send(state.lastAssistantMessageId);
   }
 
   const modeSession = deps.ctx.modeSessions.getTurnOwner(deps.reqId);

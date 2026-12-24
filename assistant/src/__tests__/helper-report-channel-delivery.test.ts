@@ -22,6 +22,8 @@ import {
 } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { upsertBinding } from "../persistence/external-conversation-store.js";
+import { defaultMaxTokensContinuePlugin } from "../plugins/defaults/index.js";
+import { registerPlugin, unregisterPlugin } from "../plugins/registry.js";
 import type { ProviderResponse } from "../providers/types.js";
 import * as gatewayClient from "../runtime/gateway-client.js";
 import { injectMessageIntoParent } from "../subagent/notify.js";
@@ -108,6 +110,7 @@ beforeEach(() => {
 
 afterEach(() => {
   deliverSpy?.mockRestore();
+  unregisterPlugin(defaultMaxTokensContinuePlugin.manifest.name);
   deleteConversation(conversation.conversationId);
   conversation.dispose();
 });
@@ -144,6 +147,25 @@ describe("answers to a helper's report", () => {
         messageId: "linq-1",
       },
     );
+  });
+
+  test("an answer cut off at the output limit goes out whole", async () => {
+    registerPlugin(defaultMaxTokensContinuePlugin);
+    const id = open(
+      [
+        { ...textResponse("the first half"), stopReason: "max_tokens" },
+        textResponse("and the second half"),
+      ],
+      "imessage",
+    );
+
+    injectMessageIntoParent(id, REPORT, REPORT_METADATA);
+    await turnFinished(id, 2);
+
+    expect(sent.map(({ text }) => text)).toEqual([
+      "the first half",
+      "and the second half",
+    ]);
   });
 
   test("two reports answered in one turn send that answer once", async () => {
