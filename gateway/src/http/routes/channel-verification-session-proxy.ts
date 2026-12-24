@@ -242,7 +242,9 @@ export function createChannelVerificationSessionProxyHandler(
       // user's browser must not be able to race the legitimate local user.
       if (!isManaged && expectedSecrets.length === 0) {
         const guardError = rejectNonLocalCaller(req, clientIp, "guardian-init");
-        if (guardError) return guardError;
+        if (guardError) {
+          return guardError;
+        }
       }
       // Resolve the index of the provided secret within the ordered list.
       // We use indices (not raw secrets) in the consumed file and in-flight
@@ -439,7 +441,9 @@ export function createChannelVerificationSessionProxyHandler(
         clientIp,
         "guardian-reset-bootstrap",
       );
-      if (guardError) return guardError;
+      if (guardError) {
+        return guardError;
+      }
 
       // When bootstrap secrets are configured, require a valid one to
       // authorize the reset. This allows bare-metal re-pair (the macOS app
