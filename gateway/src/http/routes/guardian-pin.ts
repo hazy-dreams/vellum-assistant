@@ -47,8 +47,7 @@ const VELAY_ACTOR_HEADER = "x-velay-actor";
 
 /**
  * True when the gateway runs in managed/cloud mode (vembda + velay ingress).
- * Mirrors the `IS_PLATFORM` check used by the gateway's HTTP edge auth
- * (`src/http/middleware/auth.ts`) and feature-flag resolver.
+ * Mirrors the `IS_PLATFORM` check in the feature-flag resolver.
  */
 export function isPlatformManaged(): boolean {
   const v = process.env.IS_PLATFORM?.trim().toLowerCase();
@@ -100,8 +99,7 @@ export function extractVelayAttestedContext(
 
 /**
  * Managed-mode guardian check: cross-check a velay-attested caller's platform
- * user id against the bound platform user id, the same guard the
- * edge-auth middleware applies to guardian routes under the platform bypass.
+ * user id against the bound platform user id.
  *
  * Returns null when the caller is the guardian, else a 403/503 Response.
  */

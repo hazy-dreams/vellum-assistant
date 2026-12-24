@@ -9,65 +9,10 @@ import { validateEdgeToken } from "../../auth/token-exchange.js";
 import type { Scope, TokenClaims } from "../../auth/types.js";
 import type { AuthRateLimiter } from "../../auth-rate-limiter.js";
 import { getLogger } from "../../logger.js";
-import { readStoredPlatformUserId } from "../../platform-user-id.js";
 
 const log = getLogger("auth");
 
 type GetClientIp = () => string;
-
-// ---------------------------------------------------------------------------
-// Platform-managed auth bypass — DISABLE_HTTP_AUTH + IS_PLATFORM
-// ---------------------------------------------------------------------------
-//
-// Both flags must be set together to disable JWT validation. DISABLE_HTTP_AUTH
-// alone is insufficient — it closes the accidental misconfig case where the
-// flag gets set on a non-platform deployment (e.g. a leaked dev env var on a
-// public host). When the bypass IS active, the platform vembda sidecar is
-// expected to forward `X-Vellum-User-Id`; the gateway cross-checks that
-// against the bound platform user id. This means reaching the gateway
-// sidecar's port directly (without going through vembda) still requires
-// knowing the bound user id. The platform header alone is not a free-pass.
-
-/** True when DISABLE_HTTP_AUTH=true. */
-export function isHttpAuthDisabled(): boolean {
-  return process.env.DISABLE_HTTP_AUTH?.trim().toLowerCase() === "true";
-}
-
-/** True when IS_PLATFORM is set (vembda-managed deployment). */
-function isPlatformManaged(): boolean {
-  const v = process.env.IS_PLATFORM?.trim();
-  return v === "1" || v?.toLowerCase() === "true";
-}
-
-/**
- * True when the platform-managed auth bypass is in effect — both flags set.
- * Either alone leaves JWT validation in place.
- */
-function isPlatformAuthBypassActive(): boolean {
-  return isHttpAuthDisabled() && isPlatformManaged();
-}
-
-/**
- * Log auth bypass state at gateway startup. Call once after the logger is
- * initialized.
- */
-export function logAuthBypassState(): void {
-  if (!isHttpAuthDisabled()) {
-    return;
-  }
-  if (isPlatformManaged()) {
-    log.info(
-      "DISABLE_HTTP_AUTH + IS_PLATFORM both set: JWT validation bypassed; " +
-        "X-Vellum-User-Id is cross-checked against the bound platform user id",
-    );
-  } else {
-    log.warn(
-      "DISABLE_HTTP_AUTH is set but IS_PLATFORM is NOT — bypass is INACTIVE. " +
-        "JWT validation runs as normal. Set IS_PLATFORM=true to opt into the " +
-        "platform-managed auth model.",
-    );
-  }
-}
 
 /**
  * Build edge-auth guard functions that share a rate limiter and IP resolver.
@@ -76,14 +21,11 @@ export function logAuthBypassState(): void {
  * proof of a trusted caller: a web page in the user's browser and a remote
  * request relayed by a same-host tunnel both connect over 127.0.0.1.
  *
- *   - `requireEdgeAuth` — validates a JWT bearer token (aud=vellum-gateway)
- *     OR (when bypass is active) cross-checks X-Vellum-User-Id against the
- *     bound platform user id.
+ *   - `requireEdgeAuth` — validates a JWT bearer token (aud=vellum-gateway).
  *   - `requireEdgeAuthWithScope` — same, plus a scope-profile check on the
- *     decoded JWT. Under the platform bypass, scope is enforced upstream by
- *     vembda; the gateway only verifies the cross-checked user id.
- *   - `requireEdgeGuardianAuth` — same pattern, additionally requires the
- *     authenticated principal to match the bound guardian.
+ *     decoded JWT.
+ *   - `requireEdgeGuardianAuth` — same, plus the authenticated principal must
+ *     match the bound guardian.
  *
  * All three refuse a single-route grant (see `isSingleRouteGrant`): such a
  * grant is handed to code outside this install's trust boundary.
@@ -93,65 +35,9 @@ export function createAuthMiddleware(
   getClientIp: GetClientIp,
 ) {
   /**
-   * Cross-check `X-Vellum-User-Id` against the bound platform user id.
-   * Used by all three guards under the platform-managed bypass. Returns
-   * null on success, or a 4xx/5xx Response.
-   */
-  async function requirePlatformUserHeader(
-    req: Request,
-  ): Promise<Response | null> {
-    const headerUserId = req.headers.get("x-vellum-user-id");
-    if (!headerUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: missing X-Vellum-User-Id (platform bypass active)",
-      );
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    let storedUserId: string | undefined;
-    let unreachable = false;
-    try {
-      const result = await readStoredPlatformUserId();
-      storedUserId = result.userId;
-      unreachable = result.unreachable;
-    } catch (err) {
-      log.error(
-        { path: new URL(req.url).pathname, err },
-        "Edge auth: platform user id lookup failed",
-      );
-      return Response.json({ error: "Service Unavailable" }, { status: 503 });
-    }
-    if (unreachable) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth: platform identity prerequisites unreachable",
-      );
-      return Response.json({ error: "Service Unavailable" }, { status: 503 });
-    }
-    if (!storedUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: no platform user id bound on this assistant",
-      );
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (storedUserId !== headerUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: X-Vellum-User-Id does not match bound platform user id",
-      );
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return null;
-  }
-
-  /**
    * Validate a JWT bearer token (aud=vellum-gateway) for client-facing routes.
    */
   async function requireEdgeAuth(req: Request): Promise<Response | null> {
-    if (isPlatformAuthBypassActive()) {
-      return requirePlatformUserHeader(req);
-    }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
@@ -165,16 +51,12 @@ export function createAuthMiddleware(
 
   /**
    * Validate a JWT bearer token and check that its scope profile includes the
-   * required scope. Under the platform bypass, scope is enforced upstream by
-   * vembda — the gateway only confirms the user id.
+   * required scope.
    */
   async function requireEdgeAuthWithScope(
     req: Request,
     scope: Scope,
   ): Promise<Response | null> {
-    if (isPlatformAuthBypassActive()) {
-      return requirePlatformUserHeader(req);
-    }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
@@ -184,26 +66,6 @@ export function createAuthMiddleware(
       return rejectMalformedAuthorization(req, "Scoped edge auth", { scope });
     }
     return rejectMissingAuthorization(req, "Scoped edge auth", { scope });
-  }
-
-  /**
-   * Assert that the caller is the assistant's bound vellum guardian.
-   *
-   * Two auth modes:
-   *
-   *   1. Platform-managed (DISABLE_HTTP_AUTH + IS_PLATFORM): caller's identity
-   *      is asserted via X-Vellum-User-Id cross-checked against the bound
-   *      platform user id.
-   *   2. Default: validate the edge JWT, require an actor principal, assert it
-   *      matches the bound guardian's principal id.
-   */
-  async function requireEdgeGuardianAuth(
-    req: Request,
-  ): Promise<Response | null> {
-    if (isPlatformAuthBypassActive()) {
-      return requirePlatformUserHeader(req);
-    }
-    return requireEdgeGuardianAuthByActorPrincipal(req);
   }
 
   function validateEdgeBearer(req: Request, token: string): Response | null {
@@ -331,10 +193,10 @@ export function createAuthMiddleware(
   }
 
   /**
-   * Default path — validate JWT, require actor principal, assert it matches
-   * the bound vellum guardian.
+   * Validate a JWT bearer token, require an actor principal, and assert it
+   * matches the bound vellum guardian.
    */
-  async function requireEdgeGuardianAuthByActorPrincipal(
+  async function requireEdgeGuardianAuth(
     req: Request,
   ): Promise<Response | null> {
     const token = extractBearerToken(req);

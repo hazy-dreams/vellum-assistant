@@ -219,7 +219,6 @@ import { getGatewaySecurityDir } from "./paths.js";
 import { handleInbound } from "./handlers/handle-inbound.js";
 import { upsertContactChannel } from "./verification/contact-helpers.js";
 import { checkAuthRateLimit } from "./http/middleware/rate-limit.js";
-import { logAuthBypassState } from "./http/middleware/auth.js";
 import {
   resolveExtensionOrigin,
   handleExtensionPreflight,
@@ -2446,8 +2445,6 @@ async function main() {
     server.stop(true);
     process.exit(1);
   }
-
-  logAuthBypassState();
 
   // Start periodic background cleanup for dedup caches
   telegramDedupCache.startCleanup();

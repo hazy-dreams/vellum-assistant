@@ -315,7 +315,7 @@ export async function resolvePlatformUserId(): Promise<string> {
 }
 
 /**
- * Resolve the bound platform owner id for managed-mode edge auth.
+ * Resolve the bound platform owner id for velay-attested callers.
  *
  * `unreachable: true` only when the credential store is down, no API key
  * and/or platform base URL is available from env/last-good cache, and no

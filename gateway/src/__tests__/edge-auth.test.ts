@@ -1,18 +1,7 @@
 /**
  * Tests for `requireEdgeAuth` and `requireEdgeAuthWithScope` — the
- * client-facing edge guards.
- *
- * Two auth modes (mirrors `requireEdgeGuardianAuth`):
- *
- *  1. Platform-managed (DISABLE_HTTP_AUTH=true + IS_PLATFORM=true): identity
- *     asserted via `X-Vellum-User-Id` header cross-referenced against the
- *     stored `vellum:platform_user_id` credential. Scope authorization is
- *     delegated to the upstream platform proxy.
- *  2. Default: edge JWT validated; scoped guard additionally checks the
- *     scope_profile claim.
- *
- * Importantly, DISABLE_HTTP_AUTH alone (without IS_PLATFORM) does NOT
- * bypass JWT validation — protects against accidental misconfig.
+ * client-facing edge guards. Both validate the edge JWT; the scoped guard
+ * additionally checks the scope_profile claim.
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -25,27 +14,6 @@ import { eq } from "drizzle-orm";
 import "./test-preload.js";
 
 // --- Mocks (set BEFORE importing the module under test) -------------------
-
-let mockReadCredential = mock(
-  async (_key: string): Promise<string | undefined> => undefined,
-);
-let mockPlatformUserIdUnreachable = false;
-// Spread the actual module so untouched exports (getWorkspaceDir, …) stay
-// importable by transitive dependencies of the modules under test.
-const actualCredentialReader = await import("../credential-reader.js");
-mock.module("../credential-reader.js", () => ({
-  ...actualCredentialReader,
-  readCredential: (key: string) => mockReadCredential(key),
-}));
-mock.module("../platform-user-id.js", () => ({
-  readStoredPlatformUserId: async () => {
-    if (mockPlatformUserIdUnreachable) {
-      return { userId: undefined, unreachable: true };
-    }
-    const userId = await mockReadCredential("vellum:platform_user_id");
-    return { userId, unreachable: false };
-  },
-}));
 
 let mockValidateEdgeToken = mock(
   (
@@ -71,8 +39,6 @@ const { actorTokenRecords } = await import("../db/schema.js");
 const { actorTokenRecordHash, __resetLastUsedDebounceForTests } =
   await import("../auth/actor-token-revocation.js");
 
-const PLATFORM_USER_ID = "user-abc-123";
-
 function makeMiddleware() {
   const rl = new AuthRateLimiter();
   return createAuthMiddleware(rl, () => "1.2.3.4");
@@ -92,127 +58,20 @@ function makeLoopbackServer() {
 }
 
 beforeEach(() => {
-  mockReadCredential = mock(async () => undefined);
-  mockPlatformUserIdUnreachable = false;
   mockValidateEdgeToken = mock(() => ({ ok: false, reason: "noop" }));
 });
 
-afterEach(() => {
-  delete process.env.DISABLE_HTTP_AUTH;
-  delete process.env.IS_PLATFORM;
-});
-
 // =========================================================================
-// requireEdgeAuth — platform bypass active
+// requireEdgeAuth
 // =========================================================================
 
-describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_PLATFORM", () => {
-  beforeEach(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_PLATFORM = "true";
-  });
-
-  test("401 when X-Vellum-User-Id header is missing", async () => {
+describe("requireEdgeAuth", () => {
+  test("401 when bearer token missing", async () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(makeReq());
     expect(res?.status).toBe(401);
   });
 
-  test("403 when no platform_user_id is stored", async () => {
-    mockReadCredential = mock(async () => undefined);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("403 when X-Vellum-User-Id does not match stored credential", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-vellum-user-id": "different-user" }),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("503 when platform_user_id vault is unreachable", async () => {
-    mockPlatformUserIdUnreachable = true;
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("503 when readCredential throws", async () => {
-    mockReadCredential = mock(async () => {
-      throw new Error("cred store unavailable");
-    });
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("null (auth ok) when X-Vellum-User-Id matches stored credential", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res).toBeNull();
-  });
-
-  test("uses platform header check when a platform bearer is also forwarded", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({
-        "x-vellum-user-id": PLATFORM_USER_ID,
-        authorization: "Bearer vak_platform_key",
-      }),
-    );
-    expect(res).toBeNull();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-});
-
-// =========================================================================
-// requireEdgeAuth — accidental misconfig (only one flag set)
-// =========================================================================
-
-describe("requireEdgeAuth — DISABLE_HTTP_AUTH alone is insufficient", () => {
-  test("DISABLE_HTTP_AUTH=true without IS_PLATFORM still runs JWT validation", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    // IS_PLATFORM intentionally NOT set
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
-    // No bearer token + no bypass → 401, NOT a free pass
-    expect(res?.status).toBe(401);
-  });
-
-  test("IS_PLATFORM=true without DISABLE_HTTP_AUTH still runs JWT validation", async () => {
-    process.env.IS_PLATFORM = "true";
-    // DISABLE_HTTP_AUTH intentionally NOT set
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
-    expect(res?.status).toBe(401);
-  });
-
-  test("both flags unset → JWT validation runs", async () => {
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
-    expect(res?.status).toBe(401);
-  });
-});
-
-// =========================================================================
-// requireEdgeAuth — default (JWT) mode
-// =========================================================================
-
-describe("requireEdgeAuth — JWT mode", () => {
   test("null on valid bearer token", async () => {
     mockValidateEdgeToken = mock(() => ({
       ok: true,
@@ -245,51 +104,10 @@ describe("requireEdgeAuth — JWT mode", () => {
 });
 
 // =========================================================================
-// requireEdgeAuthWithScope — same bypass model + scope check on JWT path
+// requireEdgeAuthWithScope
 // =========================================================================
 
-describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_PLATFORM", () => {
-  beforeEach(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_PLATFORM = "true";
-  });
-
-  test("uses platform header check; no scope check on bypass path", async () => {
-    // Even with a scope profile that wouldn't grant the required scope under
-    // JWT mode, the bypass path only cross-checks the user header. Scope is
-    // enforced upstream by the platform proxy.
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-      // any scope — bypass path does not look at it
-      "ingress.write",
-    );
-    expect(res).toBeNull();
-  });
-
-  test("uses platform header check when a platform bearer is also forwarded", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq({
-        "x-vellum-user-id": PLATFORM_USER_ID,
-        authorization: "Bearer vak_platform_key",
-      }),
-      "ingress.write",
-    );
-    expect(res).toBeNull();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-
-  test("401 when X-Vellum-User-Id missing under bypass", async () => {
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(makeReq(), "ingress.write");
-    expect(res?.status).toBe(401);
-  });
-});
-
-describe("requireEdgeAuthWithScope — JWT mode", () => {
+describe("requireEdgeAuthWithScope", () => {
   test("403 when token's scope_profile lacks the required scope", async () => {
     // actor_client_v1 grants chat.* and settings.*, but NOT ingress.write
     mockValidateEdgeToken = mock(() => ({
