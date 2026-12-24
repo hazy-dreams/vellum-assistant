@@ -10,7 +10,15 @@
  * LatestTurnRow follows at the end of the DOM (visual bottom).
  */
 
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { act, createRef, useEffect } from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
@@ -165,10 +173,13 @@ function completedDescriptor(id: string): ModeSessionDescriptor {
   };
 }
 
+beforeEach(() => {
+  useAssistantFeatureFlagStore.setState({ sessionGroups: false });
+});
+
 afterEach(() => {
   cleanup();
   markdownRenderCount = 0;
-  useAssistantFeatureFlagStore.setState({ sessionGroups: false });
 });
 
 describe("Transcript", () => {
@@ -859,9 +870,9 @@ describe("Transcript", () => {
     ];
     // partitionLatestTurn -> historyItems: [a1, u1, a2] (3), anchor: u2,
     //                       responseItems: [a3].
-    const html = renderToStaticMarkup(
+    const html = render(
       <Transcript items={items} conversationId={null} onSurfaceAction={noop} />,
-    );
+    ).container.innerHTML;
 
     // All history message content appears in the rendered output.
     expect(html).toContain("hello");
@@ -899,9 +910,9 @@ describe("Transcript", () => {
       assistantMessage("a2", "THIRD_MSG"),
     ];
     // partition: history=[a1], anchor=u1, response=[a2]
-    const html = renderToStaticMarkup(
+    const html = render(
       <Transcript items={items} conversationId={null} onSurfaceAction={noop} />,
-    );
+    ).container.innerHTML;
 
     // In flex-col DOM order: history items come first (visual top),
     // LatestTurnRow (u1 + a2) is rendered last (visual bottom).

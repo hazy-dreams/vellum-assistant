@@ -118,7 +118,7 @@ describe("BrowserModeSessionProducer", () => {
       isSessionGroupsEnabled,
     );
 
-    setOverridesForTesting({});
+    setOverridesForTesting({ "session-groups": false });
     expect(isSessionGroupsEnabled()).toBe(false);
     expect(
       producer.beginOperation({
