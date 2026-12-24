@@ -267,6 +267,7 @@ const BASELINE: Record<string, readonly string[]> = {
     "../injection-presence.js",
     "../injector-order.js",
     "@qdrant/js-client-rest",
+    "@vellumai/environments/process-liveness",
     "crypto",
     "drizzle-orm",
     "node:crypto",
