@@ -13,7 +13,6 @@ import {
 const env = await import("../../../config/env.js");
 mock.module("../../../config/env.js", () => ({
   ...env,
-  isHttpAuthDisabled: () => true,
 }));
 
 const conversations = new Map<string, unknown>();

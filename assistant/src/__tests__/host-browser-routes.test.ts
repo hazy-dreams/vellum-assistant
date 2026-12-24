@@ -9,11 +9,6 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Module mocks ─────────────────────────────────────────────────────
 
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 // local-actor-identity reads the contacts table; stub it to a passthrough so
 // the resolver returns whatever header value the test provides.
 mock.module("../runtime/local-actor-identity.js", () => ({

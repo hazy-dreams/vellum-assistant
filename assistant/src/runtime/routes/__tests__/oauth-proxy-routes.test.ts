@@ -143,19 +143,6 @@ mock.module("../../../oauth/connection-resolver.js", () => ({
   },
 }));
 
-// Spread the real module so the rest of the import graph keeps its env
-// readers; only the two auth-bypass readings are pinned. They move
-// independently: DISABLE_HTTP_AUTH is set on any host, the platform-managed
-// bypass only on a vembda pod.
-let httpAuthDisabled = false;
-let platformAuthBypass = false;
-const env = await import("../../../config/env.js");
-mock.module("../../../config/env.js", () => ({
-  ...env,
-  isHttpAuthDisabled: () => httpAuthDisabled,
-  isPlatformAuthBypassActive: () => platformAuthBypass,
-}));
-
 const { handleOAuthProxy, ROUTES } = await import("../oauth-proxy-routes.js");
 const HTTP_ROUTES = routeDefinitionsToHTTPRoutes(ROUTES);
 
@@ -270,8 +257,6 @@ function requireCaptured(): OAuthConnectionRequest {
 }
 
 beforeEach(() => {
-  httpAuthDisabled = false;
-  platformAuthBypass = false;
   captured = undefined;
   upstreamBytes = undefined;
   requestError = undefined;
@@ -928,25 +913,6 @@ describe("grant binding", () => {
     expect(error.code).toBe("BAD_REQUEST");
     expect(error.message).toContain("Invalid OAuth proxy provider key");
     expect(resolverCalls).toHaveLength(0);
-  });
-
-  test("a platform-managed pod skips the comparison it has no subject for", async () => {
-    // The pod's daemon discards the token and synthesizes a context, so the
-    // grant's subject never reaches the handler.
-    httpAuthDisabled = true;
-    platformAuthBypass = true;
-
-    const response = await callProxy({ subject: "actor:self:dev-bypass" });
-
-    expect(response.status).toBe(200);
-  });
-
-  test("DISABLE_HTTP_AUTH off a platform pod still binds the grant", async () => {
-    httpAuthDisabled = true;
-
-    const response = await callProxy({ subject: "actor:self:dev-bypass" });
-
-    await expectRefusedBeforeResolution(response);
   });
 });
 

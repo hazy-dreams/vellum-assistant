@@ -23,8 +23,6 @@ import sharp from "sharp";
 // Must be registered before the host-cu-routes module is loaded.
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getPlatformBaseUrl: () => "https://platform.example.com",
   getGatewayInternalBaseUrl: () => "http://localhost:8080",
   getIngressPublicBaseUrl: () => undefined,

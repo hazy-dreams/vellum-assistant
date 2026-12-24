@@ -149,7 +149,7 @@ export async function getGuardianDelivery(input?: {
  * Synchronous read of the already-cached guardian deliveries, without any IO.
  *
  * Returns the fresh cached list for the given channel filter, or `undefined`
- * when the cache is cold or expired. Used by sync hot paths (SSE subscribe)
+ * when the cache is cold or expired. Used by sync hot paths (CLI IPC header injection)
  * that cannot await {@link getGuardianDelivery} but must resolve the SAME
  * gateway-owned principal the async paths land on. There is no fallback
  * fetch: on a cold/expired cache the caller proceeds without a principal.

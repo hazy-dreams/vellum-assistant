@@ -48,10 +48,9 @@ const findBySurfaceCalls: string[] = [];
 const getOrCreateCalls: string[] = [];
 const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 
-// Gateway guardian-delivery list (shared by the route's dev-bypass lookup and
-// the local-principal-trust mapper): null = unreachable, [] = no guardian.
+// Gateway guardian-delivery list (read by the local-principal-trust
+// mapper): null = unreachable, [] = no guardian.
 let mockGuardianList: Array<Record<string, unknown>> | null = [];
-let httpAuthDisabled = false;
 
 // Stub for the shared reset-drift helper. The route under test only consumes
 // its result (a guardian TrustContext or null); the gate itself is covered in
@@ -76,10 +75,6 @@ mock.module("../../../contacts/guardian-delivery-reader.js", () => ({
 // contact here.
 mock.module("../../../contacts/contact-store.js", () => ({
   findContactByAddress: () => null,
-}));
-
-mock.module("../../../config/env.js", () => ({
-  isHttpAuthDisabled: () => httpAuthDisabled,
 }));
 
 mock.module("../../guardian-vellum-migration.js", () => ({
@@ -206,7 +201,6 @@ beforeEach(() => {
   getOrCreateCalls.length = 0;
   rawGetCalls.length = 0;
   mockGuardianList = [];
-  httpAuthDisabled = false;
   reResolveCalls.length = 0;
   mockReResolve = null;
 });
@@ -407,30 +401,6 @@ describe("triggerSurfaceAction handler", () => {
     ]);
   });
 
-  test("resolves dev-bypass to the guardian principal before threading the turn", async () => {
-    httpAuthDisabled = true;
-    mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
-    const live = makeStub("conv-dev-thread");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-dt", actionId: "act-dt" },
-      headers: { "x-vellum-actor-principal-id": "dev-bypass" },
-    });
-
-    // dev-bypass is translated so the surface turn matches the SSE host-proxy
-    // client's registered guardian principal (CU/app-control same-actor check).
-    expect(live.surfaceActionCalls).toEqual([
-      {
-        surfaceId: "surf-dt",
-        actionId: "act-dt",
-        data: undefined,
-        sourceActorPrincipalId: GUARDIAN_PRINCIPAL,
-      },
-    ]);
-  });
-
   test("propagates accepted=false rejection as BadRequestError", async () => {
     const live = makeStub("conv-reject");
     live.handleSurfaceActionResult = {
@@ -530,43 +500,6 @@ describe("triggerSurfaceAction trust context", () => {
 
     expect(reResolveCalls).toEqual([VELLUM_PRINCIPAL_OLD]);
     expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
-  });
-
-  test("dev-bypass resolves the real guardian principal from the gateway, helper not called", async () => {
-    httpAuthDisabled = true;
-    mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
-    const live = makeStub("conv-dev");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-dev", actionId: "act-dev" },
-      headers: { "x-vellum-actor-principal-id": "dev-bypass" },
-    });
-
-    // The synthetic dev-bypass principal is translated to the real guardian,
-    // yielding a guardian trust context without consulting the drift helper.
-    expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
-    expect(reResolveCalls).toEqual([]);
-  });
-
-  test("dev-bypass with an empty gateway: helper null result → unknown (fail closed)", async () => {
-    httpAuthDisabled = true;
-    // The gateway has no active binding, so dev-bypass cannot translate to a
-    // real guardian; the first-pass resolve is unknown and the helper, returning
-    // null, leaves trust unknown.
-    mockGuardianList = [];
-    mockReResolve = null;
-    const live = makeStub("conv-dev-fallback");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-devf", actionId: "act-devf" },
-      headers: { "x-vellum-actor-principal-id": "dev-bypass" },
-    });
-
-    expect(live.lastRequesterTrustContext?.trustClass).toBe("unknown");
   });
 
   test("idle conversation: the requester is threaded to the action and the slot is left to the dispatch", async () => {

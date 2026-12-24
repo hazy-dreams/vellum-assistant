@@ -12,7 +12,6 @@
 import { beforeAll, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
   getAssistantDomain: () => "vellum.me",
 }));
 

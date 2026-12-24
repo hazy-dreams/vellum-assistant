@@ -8,8 +8,6 @@
  */
 import { describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 let cancelledId: string | undefined;
 mock.module("../daemon/handlers/conversations.js", () => ({
   cancelGeneration: (id: string) => {

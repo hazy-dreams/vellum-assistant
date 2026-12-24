@@ -14,8 +14,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -28,6 +26,7 @@ mock.module("../config/env.js", () => ({
 import { createConversation } from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { resetDbForTesting } from "./db-test-helpers.js";
 
@@ -39,6 +38,8 @@ type ConversationSummary = {
   source: string;
   conversationType: string;
 };
+
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 describe("GET /v1/conversations includes source discriminator", () => {
   let server: RuntimeHttpServer | null = null;
@@ -59,7 +60,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     createConversation("Second conversation");
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -76,7 +79,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     const created = createConversation("Default-source conversation");
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -94,7 +99,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     });
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {

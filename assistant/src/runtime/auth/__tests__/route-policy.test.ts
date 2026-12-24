@@ -19,14 +19,7 @@
  *   replace the prior "registry contents" tests.
  */
 
-import { describe, expect, mock, test } from "bun:test";
-
-// Track auth bypass state for tests
-let authDisabled = false;
-mock.module("../../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
+import { describe, expect, test } from "bun:test";
 
 import { TRUST_CLASS_VALUES } from "@vellumai/gateway-client";
 
@@ -85,14 +78,12 @@ const OAUTH_PROXY_POLICY: RoutePolicy = {
 
 describe("enforcePolicy", () => {
   test("policy: null is unprotected for a broad scope profile", () => {
-    authDisabled = false;
     const ctx = buildTestContext({ scopes: [] });
     const result = enforcePolicy("_internal/health", null, ctx);
     expect(result).toBeNull();
   });
 
   test("returns 403 when principal type is not allowed", () => {
-    authDisabled = false;
     // Actor trying to call a gateway-only ingress endpoint
     const ctx = buildTestContext({
       principalType: "actor",
@@ -108,7 +99,6 @@ describe("enforcePolicy", () => {
   });
 
   test("returns 403 when required scope is missing", () => {
-    authDisabled = false;
     // Actor missing chat.write
     const ctx = buildTestContext({ scopes: ["chat.read"] });
     const result = enforcePolicy("messages", ACTOR_WRITE_POLICY, ctx);
@@ -117,14 +107,12 @@ describe("enforcePolicy", () => {
   });
 
   test("allows actor with required scope and allowed principal type", () => {
-    authDisabled = false;
     const ctx = buildTestContext({ scopes: ["chat.write"] });
     const result = enforcePolicy("messages", ACTOR_WRITE_POLICY, ctx);
     expect(result).toBeNull();
   });
 
   test("allows svc_gateway with ingress.write on channels/inbound", () => {
-    authDisabled = false;
     const ctx = buildTestContext({
       principalType: "svc_gateway",
       scopes: ["ingress.write"],
@@ -137,21 +125,7 @@ describe("enforcePolicy", () => {
     expect(result).toBeNull();
   });
 
-  test("dev bypass allows all requests through regardless of policy", () => {
-    authDisabled = true;
-    // Actor trying to call channels/inbound (which requires svc_gateway)
-    const ctx = buildTestContext({ principalType: "actor", scopes: [] });
-    const result = enforcePolicy(
-      "channels/inbound",
-      GATEWAY_INGRESS_POLICY,
-      ctx,
-    );
-    expect(result).toBeNull();
-    authDisabled = false;
-  });
-
   test("rejects request when ANY required scope is missing", () => {
-    authDisabled = false;
     const multiScopePolicy: RoutePolicy = {
       requiredScopes: ["chat.write", "approval.write"],
       allowedPrincipalTypes: ["actor", "svc_gateway", "svc_daemon", "local"],
@@ -164,7 +138,6 @@ describe("enforcePolicy", () => {
   });
 
   test("allows a local principal holding oauth.proxy", () => {
-    authDisabled = false;
     const ctx = buildTestContext({
       principalType: "local",
       scopes: ["oauth.proxy"],
@@ -173,7 +146,6 @@ describe("enforcePolicy", () => {
   });
 
   test("oauth.proxy opens no other route", () => {
-    authDisabled = false;
     const ctx = buildTestContext({
       principalType: "local",
       scopes: ["oauth.proxy"],
@@ -188,7 +160,6 @@ describe("enforcePolicy", () => {
   });
 
   test("a fully scoped actor client cannot reach the oauth proxy route", () => {
-    authDisabled = false;
     const ctx = buildTestContext({
       principalType: "actor",
       scopes: [...resolveScopeProfile("actor_client_v1")],
@@ -199,7 +170,6 @@ describe("enforcePolicy", () => {
   });
 
   test("an unrecognized profile is refused on a route naming no scope", () => {
-    authDisabled = false;
     // Claims come from JSON, so a profile outside the union reaches this, and
     // a prototype key resolves to an object rather than the `true` a broad
     // profile carries.
@@ -215,7 +185,6 @@ describe("enforcePolicy", () => {
   });
 
   test("empty requiredScopes admits a broad-profile principal of allowed type", () => {
-    authDisabled = false;
     const openPolicy: RoutePolicy = {
       requiredScopes: [],
       allowedPrincipalTypes: ["actor", "svc_gateway", "svc_daemon", "local"],
@@ -251,7 +220,6 @@ function buildProxyGrantContext(): AuthContext {
 
 describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
   test("denies an unprotected route", () => {
-    authDisabled = false;
     const result = enforcePolicy(
       "integrations/a2a/invite/accept",
       null,
@@ -262,7 +230,6 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
   });
 
   test("denies a policy that names no scope", () => {
-    authDisabled = false;
     const result = enforcePolicy(
       "open",
       { requiredScopes: [], allowedPrincipalTypes: ["local"] },
@@ -273,7 +240,6 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
   });
 
   test("allows the passthrough policy", () => {
-    authDisabled = false;
     expect(
       enforcePolicy(
         "oauth/proxy",
@@ -284,7 +250,6 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
   });
 
   test("denies a settings.write policy", () => {
-    authDisabled = false;
     const result = enforcePolicy(
       "settings",
       { requiredScopes: ["settings.write"], allowedPrincipalTypes: ["local"] },
@@ -294,20 +259,7 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
     expect(result!.status).toBe(403);
   });
 
-  test("the dev bypass still admits it", () => {
-    authDisabled = true;
-    expect(
-      enforcePolicy(
-        "integrations/a2a/invite/accept",
-        null,
-        buildProxyGrantContext(),
-      ),
-    ).toBeNull();
-    authDisabled = false;
-  });
-
   test("a local CLI token still reaches an unprotected route", () => {
-    authDisabled = false;
     const ctx = buildTestContext({
       principalType: "local",
       scopes: [...resolveScopeProfile("local_v1")],
@@ -319,7 +271,6 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
   });
 
   test("the passthrough ROUTES entries admit the grant", async () => {
-    authDisabled = false;
     const { ROUTES } = await import("../../routes/index.js");
     const proxyRoutes = ROUTES.filter((r) =>
       r.operationId.startsWith("oauth_proxy_"),
@@ -465,7 +416,6 @@ describe("ROUTES policy declarations", () => {
     expect(route!.policy!.requiredScopes).toContain("internal.write");
 
     // An actor principal with settings.write is denied.
-    authDisabled = false;
     const actorCtx = buildTestContext({
       principalType: "actor",
       scopes: ["settings.write"],
@@ -551,7 +501,6 @@ describe("ROUTES policy declarations", () => {
     expect(getRoute?.policy).not.toBeNull();
     expect(postRoute?.policy).not.toBeNull();
 
-    authDisabled = false;
     const chatOnly = buildTestContext({
       principalType: "actor",
       scopes: ["chat.read", "chat.write"],

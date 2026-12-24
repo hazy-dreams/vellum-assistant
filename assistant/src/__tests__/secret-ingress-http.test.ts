@@ -6,8 +6,6 @@ import { setConfig } from "./helpers/set-config.js";
 // Mocks — must be declared before any imports that depend on them
 // ---------------------------------------------------------------------------
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-test" }),
   getConversationByKey: () => null,

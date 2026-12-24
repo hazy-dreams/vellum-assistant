@@ -1,20 +1,13 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { RuntimeHttpServer } from "../http-server.js";
 import {
   mintActorToken,
   mintGatewayToken,
-  requireHttpAuth,
   upgradeHeaders,
 } from "./runtime-ws-test-utils.js";
 
 describe("Live voice through the shared runtime upgrade", () => {
-  let restoreAuth: () => void;
-  beforeEach(() => {
-    restoreAuth = requireHttpAuth();
-  });
-  afterEach(() => restoreAuth());
-
   function upgrade(token: string, guardianPrincipalId?: string) {
     const runtime = new RuntimeHttpServer();
     const server = {

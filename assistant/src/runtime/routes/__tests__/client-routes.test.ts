@@ -4,7 +4,6 @@
  * GET /v1/clients (list_clients) applies a same-user filter to listings:
  * - Caller sees only clients owned by their `actorPrincipalId`.
  * - Clients with no stored `actorPrincipalId` are filtered out (fail-closed).
- * - Dev-bypass mode (`isHttpAuthDisabled()`) returns all clients.
  *
  * POST /v1/clients/presence (report_client_presence) records presence keyed
  * off the `x-vellum-client-id` header, and applies the same ownership posture:
@@ -16,17 +15,7 @@
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ── Module mocks (must be set up before importing the route) ──────────────
-
-let fakeHttpAuthDisabled = false;
-
-mock.module("../../../config/env.js", () => ({
-  isHttpAuthDisabled: () => fakeHttpAuthDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 // ── Real imports (after mocks) ────────────────────────────────────────────
-
 import {
   clearHubClients,
   registerHubClient,
@@ -78,7 +67,6 @@ function registerClient(args: {
 
 describe("list_clients route — same-user filter", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -134,24 +122,6 @@ describe("list_clients route — same-user filter", () => {
     expect(result.clients).toEqual([]);
   });
 
-  test("dev-bypass mode returns all clients regardless of actor", () => {
-    fakeHttpAuthDisabled = true;
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-    registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
-    registerClient({
-      clientId: "client-noprincipal",
-      actorPrincipalId: undefined,
-    });
-
-    const handler = findHandler("list_clients");
-    const result = handler({
-      headers: { "x-vellum-actor-principal-id": "user-A" },
-    }) as ListClientsResponse;
-
-    const ids = result.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-A1", "client-B1", "client-noprincipal"]);
-  });
-
   test("includes a degraded flag (false for a freshly connected client)", () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
@@ -167,7 +137,6 @@ describe("list_clients route — same-user filter", () => {
 
 describe("report_client_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -269,40 +238,6 @@ describe("report_client_presence route", () => {
     ).toBeUndefined();
   });
 
-  test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_client_presence");
-    const result = handler({
-      headers: {
-        "x-vellum-client-id": "client-A1",
-        "x-vellum-actor-principal-id": "user-B",
-      },
-      body: { state: "idle" },
-    }) as { recorded: boolean };
-
-    expect(result).toEqual({ recorded: true });
-    expect(assistantEventHub.getClientById("client-A1")?.presence?.state).toBe(
-      "idle",
-    );
-  });
-
-  test("dev-bypass mode returns recorded false for an unconnected client", () => {
-    fakeHttpAuthDisabled = true;
-
-    const handler = findHandler("report_client_presence");
-    const result = handler({
-      headers: {
-        "x-vellum-client-id": "client-gone",
-        "x-vellum-actor-principal-id": "user-A",
-      },
-      body: { state: "idle" },
-    }) as { recorded: boolean };
-
-    expect(result).toEqual({ recorded: false });
-  });
-
   test("throws BadRequestError when the client-id header is missing", () => {
     const handler = findHandler("report_client_presence");
 
@@ -336,7 +271,6 @@ describe("report_client_presence route", () => {
 
 describe("report_web_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -441,22 +375,6 @@ describe("report_web_presence route", () => {
     expect(
       assistantEventHub.getClientById("client-noprincipal")?.webPresence,
     ).toBeUndefined();
-  });
-
-  test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
-    registerWebClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_web_presence");
-    const result = handler({
-      headers: {
-        "x-vellum-client-id": "client-A1",
-        "x-vellum-actor-principal-id": "user-B",
-      },
-      body: { visible: true, focusedConversationId: "conv-1" },
-    }) as { recorded: boolean };
-
-    expect(result).toEqual({ recorded: true });
   });
 
   test("throws BadRequestError when the client-id header is missing", () => {

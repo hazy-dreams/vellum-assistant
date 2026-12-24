@@ -1,8 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => false,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,

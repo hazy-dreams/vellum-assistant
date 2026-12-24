@@ -735,8 +735,7 @@ function stopQuietly(transcriber: StreamingTranscriber | null): void {
  * one would let any caller holding the service token bind a session, and the
  * screen reads it drives, to somebody else's principal.
  *
- * It is the same binding `resolveActorPrincipalIdForLocalGuardian` falls
- * through to and the same one `live-voice-session.ts` stamps its turns with,
+ * It is the same binding `live-voice-session.ts` stamps its turns with,
  * so a watch session observes the principal the host-proxy result routes match
  * a desktop client against.
  *

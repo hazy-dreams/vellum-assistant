@@ -29,7 +29,6 @@ import { PLUGIN_ADMISSION_DENIED_NOTICE_PATH } from "@vellumai/gateway-client";
 const actualEnv = await import("../../../config/env.js");
 mock.module("../../../config/env.js", () => ({
   ...actualEnv,
-  isHttpAuthDisabled: () => false,
 }));
 
 import { getWorkspacePluginsDir } from "../../../util/platform.js";

@@ -1,19 +1,9 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { RuntimeHttpServer } from "../http-server.js";
-import {
-  mintGatewayToken,
-  requireHttpAuth,
-  upgradeHeaders,
-} from "./runtime-ws-test-utils.js";
+import { mintGatewayToken, upgradeHeaders } from "./runtime-ws-test-utils.js";
 
 describe("Watch capture target through the shared runtime upgrade", () => {
-  let restoreAuth: () => void;
-  beforeEach(() => {
-    restoreAuth = requireHttpAuth();
-  });
-  afterEach(() => restoreAuth());
-
   function upgrade(params: string) {
     const runtime = new RuntimeHttpServer();
     const server = {

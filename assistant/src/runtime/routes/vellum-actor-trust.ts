@@ -10,11 +10,9 @@
  * onto the conversation) and `surface-content-routes` (which only reads it
  * to scope the persisted-surface fallback) so the two routes cannot drift.
  */
-import { isHttpAuthDisabled } from "../../config/env.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
 import { getLogger } from "../../util/logger.js";
 import { reResolveTrustOnResetDrift } from "../guardian-vellum-migration.js";
-import { findLocalGuardianPrincipalId } from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
 
 const log = getLogger("vellum-actor-trust");
@@ -38,26 +36,21 @@ export async function resolveVellumActorTrustContext(
     return { trustClass: "guardian", sourceChannel };
   }
 
-  // Dev-bypass injects a synthetic principal that won't match the real
-  // guardian binding, so resolve the actual guardian principalId before
-  // mapping trust.
-  let principalId = actorPrincipalId;
-  if (isHttpAuthDisabled() && actorPrincipalId === "dev-bypass") {
-    principalId = (await findLocalGuardianPrincipalId()) ?? actorPrincipalId;
-  }
-
   let trustCtx = await resolveLocalPrincipalTrustContext({
-    actorPrincipalId: principalId,
+    actorPrincipalId,
     sourceChannel,
     conversationExternalId: "local",
   });
   if (trustCtx.trustClass === "unknown" && opts?.healResetDrift) {
-    const healed = await reResolveTrustOnResetDrift(principalId, sourceChannel);
+    const healed = await reResolveTrustOnResetDrift(
+      actorPrincipalId,
+      sourceChannel,
+    );
     if (healed) {
       trustCtx = healed;
       if (healed.trustClass !== "unknown") {
         log.info(
-          { actorPrincipalId: principalId, trustClass: trustCtx.trustClass },
+          { actorPrincipalId, trustClass: trustCtx.trustClass },
           "Trust re-resolved from local mirror after gateway reset drift",
         );
       }

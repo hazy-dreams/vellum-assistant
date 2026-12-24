@@ -14,11 +14,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => false,
   getInternalGatewayTarget: () => "http://localhost:7822",
   getGatewayBaseUrl: () => "http://localhost:7822",
   getRuntimeGatewayOriginSecret: () => undefined,
-  isHttpAuthDisabledWithoutSafetyGate: () => false,
   checkUnrecognizedEnvVars: () => {},
 }));
 

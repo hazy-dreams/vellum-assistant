@@ -86,7 +86,6 @@ afterEach(() => {
   for (const conversationId of registered.splice(0)) {
     deleteConversation(conversationId);
   }
-  delete process.env.DISABLE_HTTP_AUTH;
 });
 
 describe("queued message steer: actor scoping", () => {

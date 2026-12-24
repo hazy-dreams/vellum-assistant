@@ -12,8 +12,6 @@ import type { SecretPromptResult } from "../permissions/secret-prompt-types.js";
 import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -82,8 +80,31 @@ mock.module("../daemon/approval-generators.js", () => ({
   createApprovalConversationGenerator: () => undefined,
 }));
 
+// The approval endpoints admit only the bound guardian, so serve a binding that
+// names the principal in the bearer token.
+const GUARDIAN_PRINCIPAL = "test-principal-id";
+mock.module("../ipc/gateway-client.js", () => ({
+  ipcCall: async (method: string) =>
+    method === "resolve_guardian_delivery"
+      ? {
+          guardians: [
+            {
+              channelType: "vellum",
+              contactId: "test-contact-id",
+              principalId: GUARDIAN_PRINCIPAL,
+              address: GUARDIAN_PRINCIPAL,
+              status: "active",
+            },
+          ],
+        }
+      : undefined,
+  ipcCallPersistent: async () => undefined,
+  resetPersistentClient: () => {},
+}));
+
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
@@ -241,10 +262,9 @@ function makeConfirmationEmittingSession(opts?: {
 // Tests
 // ---------------------------------------------------------------------------
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS = {
+  Authorization: `Bearer ${mintActorToken(GUARDIAN_PRINCIPAL)}`,
+};
 
 describe("standalone approval endpoints — HTTP layer", () => {
   let server: RuntimeHttpServer;

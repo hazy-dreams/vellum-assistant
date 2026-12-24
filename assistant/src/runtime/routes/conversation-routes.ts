@@ -42,7 +42,6 @@ import {
   supportsHostProxy,
 } from "../../channels/types.js";
 import { isAssistantFeatureFlagEnabled } from "../../config/assistant-feature-flags.js";
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
 import { getConversationProfiles } from "../../config/profile-text-generation.js";
 import { isModeSessionRecoveryHealthy } from "../../config/session-groups-gate.js";
@@ -184,10 +183,6 @@ import type {
   RuntimeMessagePayload,
   SendMessageDeps,
 } from "../http-types.js";
-import {
-  findLocalGuardianPrincipalId,
-  resolveActorPrincipalIdForLocalGuardian,
-} from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
 import { stripNoResponseMarkers } from "../no-response.js";
 import * as pendingInteractions from "../pending-interactions.js";
@@ -2090,65 +2085,38 @@ export async function handleSendMessage(
   // acting actor for a run and must not fire for a send that merely queues.
   let resolvedTrustCtx: TrustContext;
   if (actorPrincipalId) {
-    // Dev bypass (HTTP auth disabled): the synthetic "dev-bypass" principal
-    // won't match any guardian binding. Resolve the real guardian principal and
-    // map that through, failing closed to unknown on an empty gateway.
-    if (isHttpAuthDisabled() && actorPrincipalId === "dev-bypass") {
-      const guardianPrincipalId = await findLocalGuardianPrincipalId();
-      let trustCtx: TrustContext = guardianPrincipalId
-        ? withSourceChannel(
-            sourceChannel,
-            await resolveLocalPrincipalTrustContext({
-              actorPrincipalId: guardianPrincipalId,
-              sourceChannel: "vellum",
-              conversationExternalId: "local",
-            }),
-          )
-        : { trustClass: "unknown", sourceChannel };
-      if (guardianPrincipalId && trustCtx.trustClass === "unknown") {
-        const healed = await reResolveTrustOnResetDrift(
-          guardianPrincipalId,
-          sourceChannel,
-        );
-        if (healed) {
-          trustCtx = healed;
-        }
-      }
-      resolvedTrustCtx = trustCtx;
-    } else {
-      let trustCtx = withSourceChannel(
+    let trustCtx = withSourceChannel(
+      sourceChannel,
+      await resolveLocalPrincipalTrustContext({
+        actorPrincipalId,
+        sourceChannel: "vellum",
+        conversationExternalId: "local",
+      }),
+    );
+    if (trustCtx.trustClass === "unknown") {
+      const healed = await reResolveTrustOnResetDrift(
+        actorPrincipalId,
         sourceChannel,
-        await resolveLocalPrincipalTrustContext({
-          actorPrincipalId,
-          sourceChannel: "vellum",
-          conversationExternalId: "local",
-        }),
       );
-      if (trustCtx.trustClass === "unknown") {
-        const healed = await reResolveTrustOnResetDrift(
-          actorPrincipalId,
-          sourceChannel,
+      if (healed && healed.trustClass !== "unknown") {
+        trustCtx = healed;
+        log.info(
+          { actorPrincipalId, trustClass: trustCtx.trustClass },
+          "Trust re-resolved from local mirror after gateway returned unknown",
         );
-        if (healed && healed.trustClass !== "unknown") {
-          trustCtx = healed;
-          log.info(
-            { actorPrincipalId, trustClass: trustCtx.trustClass },
-            "Trust re-resolved from local mirror after gateway returned unknown",
-          );
-        } else {
-          log.warn(
-            {
-              actorPrincipalId,
-              sourceChannel,
-              trustClass: "unknown",
-              principalType,
-            },
-            "JWT-verified actor resolved to unknown trust class — possible guardian binding drift (e.g. DB reset without re-bootstrap)",
-          );
-        }
+      } else {
+        log.warn(
+          {
+            actorPrincipalId,
+            sourceChannel,
+            trustClass: "unknown",
+            principalType,
+          },
+          "JWT-verified actor resolved to unknown trust class — possible guardian binding drift (e.g. DB reset without re-bootstrap)",
+        );
       }
-      resolvedTrustCtx = trustCtx;
     }
+    resolvedTrustCtx = trustCtx;
   } else {
     // Service principals (svc_gateway) or tokens without an actor ID
     // get a minimal guardian context so downstream code has something.
@@ -2162,13 +2130,7 @@ export async function handleSendMessage(
   const turnTrustContext = resolvedTrustCtx;
 
   const isInteractive = isInteractiveInterface(sourceInterface);
-  // Translate the dev-bypass actor principal to the real guardian principal
-  // before the same-actor host-proxy gate so web/iOS turns match the macOS
-  // client's SSE-registered principal. No-op for real JWT principals in
-  // non-dev-bypass deployments.
-  const sourceActorPrincipalId = await resolveActorPrincipalIdForLocalGuardian(
-    actorPrincipalId ?? undefined,
-  );
+  const sourceActorPrincipalId = actorPrincipalId ?? undefined;
   // Delivery needs no wiring: the conversation's sink is the SSE hub for its
   // whole life. Presence travels with the turn (`isInteractive` below), which
   // is what keeps host_bash/host_file/host_cu gated for non-desktop

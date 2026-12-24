@@ -12,8 +12,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "./helpers/set-config.js";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 const formatCompactResultMock = mock(
   (result: { maxInputTokens: number }) =>
     `Context Compacted\n\nContext: 10,000 / ${result.maxInputTokens.toLocaleString(

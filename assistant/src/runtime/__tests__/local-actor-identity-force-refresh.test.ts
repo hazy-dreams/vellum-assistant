@@ -16,11 +16,6 @@ let freshResult: GuardianDelivery[] | null = null;
 let cachedCalls = 0;
 let freshCalls = 0;
 
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: () => {
     cachedCalls++;
@@ -34,10 +29,7 @@ mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   guardianForChannel: (list: GuardianDelivery[]) => list[0],
 }));
 
-import {
-  findLocalGuardianPrincipalId,
-  resolveActorPrincipalIdForLocalGuardian,
-} from "../local-actor-identity.js";
+import { findLocalGuardianPrincipalId } from "../local-actor-identity.js";
 
 afterAll(() => {
   mock.restore();
@@ -75,30 +67,5 @@ describe("local guardian principal lookup — cache bypass", () => {
       "guardian-fresh",
     );
     expect(freshCalls).toBe(1);
-  });
-
-  test("resolveActorPrincipalIdForLocalGuardian threads forceRefresh through", async () => {
-    cachedResult = [];
-    freshResult = [guardian("guardian-fresh")];
-
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("dev-bypass"),
-    ).toBeUndefined();
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("dev-bypass", {
-        forceRefresh: true,
-      }),
-    ).toBe("guardian-fresh");
-    expect(freshCalls).toBe(1);
-  });
-
-  test("a non-dev-bypass principal is passed through without any lookup", async () => {
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("actor-123", {
-        forceRefresh: true,
-      }),
-    ).toBe("actor-123");
-    expect(cachedCalls).toBe(0);
-    expect(freshCalls).toBe(0);
   });
 });

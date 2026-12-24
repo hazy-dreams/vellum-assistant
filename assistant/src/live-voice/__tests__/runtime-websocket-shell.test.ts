@@ -95,7 +95,6 @@ mock.module("../live-voice-credential-preflight.js", () => ({
 import {
   mintActorToken,
   mintGatewayToken,
-  requireHttpAuth,
   upgradeHeaders,
   waitForClose,
 } from "../../runtime/__tests__/runtime-ws-test-utils.js";
@@ -195,7 +194,6 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
   let baseUrl: string;
   let wsBaseUrl: string;
   let clients: WebSocket[];
-  let restoreAuthEnv: () => void;
 
   beforeAll(() => {
     shellMocksActive = true;
@@ -206,7 +204,6 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
   });
 
   beforeEach(async () => {
-    restoreAuthEnv = requireHttpAuth();
     resolveStreamingTranscriberImpl = async () => createResolvedTranscriber();
     resolveStreamingTranscriberMock.mockClear();
     resolvedTranscribers.length = 0;
@@ -223,7 +220,6 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
       closeClient(client);
     }
     await server.stop();
-    restoreAuthEnv();
   });
 
   function openLiveVoiceClient(token = mintGatewayToken()): WebSocket {

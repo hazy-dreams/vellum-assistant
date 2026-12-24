@@ -134,7 +134,6 @@ import {
   resolvePricingForUsage,
   usesAnthropicPricingRules,
 } from "../../util/pricing.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { publishConfigChanged } from "../sync/resource-sync-events.js";
 import {
   BadRequestError,
@@ -1793,14 +1792,9 @@ async function handleDeleteQueuedMessage(args: RouteHandlerArgs) {
   }
   // Verified caller identity. Both adapters derive this header from the auth
   // context, never from a caller-supplied one. Normalize it exactly as the
-  // send path does before comparing against the principal recorded at
-  // enqueue, or the two disagree: `resolveActorPrincipalIdForLocalGuardian`
-  // translates the synthetic `dev-bypass` principal to the real local
-  // guardian under `DISABLE_HTTP_AUTH=true` (a no-op for real JWT
-  // principals), and every sibling handler in this layer trims first.
-  const actorPrincipalId = await resolveActorPrincipalIdForLocalGuardian(
-    headers["x-vellum-actor-principal-id"]?.trim() || undefined,
-  );
+  // send path does before comparing against the principal recorded at enqueue.
+  const actorPrincipalId =
+    headers["x-vellum-actor-principal-id"]?.trim() || undefined;
   const result = deleteQueuedMessage(conversationId, pathParams.id ?? "", {
     actorPrincipalId,
   });
@@ -1826,9 +1820,8 @@ async function handleSteerToMessage(args: RouteHandlerArgs) {
   }
   // Verified caller identity, normalized exactly as the delete path above
   // (see the comment in `handleDeleteQueuedMessage`).
-  const actorPrincipalId = await resolveActorPrincipalIdForLocalGuardian(
-    headers["x-vellum-actor-principal-id"]?.trim() || undefined,
-  );
+  const actorPrincipalId =
+    headers["x-vellum-actor-principal-id"]?.trim() || undefined;
   const result = steerToMessage(conversationId, pathParams.id ?? "", {
     actorPrincipalId,
   });

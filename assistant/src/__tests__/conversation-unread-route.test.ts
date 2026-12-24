@@ -1,8 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -37,8 +35,11 @@ function routePolicy(endpoint: string, method?: string) {
   );
   return route?.policy ?? null;
 }
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { UserError } from "../util/errors.js";
+
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 describe("POST /v1/conversations/unread", () => {
   let server: RuntimeHttpServer;
@@ -78,7 +79,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
     });
 
@@ -99,7 +100,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ conversationId: "conv-123" }),
     });
 
@@ -122,7 +123,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ conversationId: "conv-no-assistant" }),
     });
 

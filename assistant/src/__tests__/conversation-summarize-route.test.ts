@@ -15,11 +15,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 const formatSummarizeUpToResultMock = mock(
   (result: { compactedMessages: number }) =>
     `**Conversation summarized**\nSummarized ${result.compactedMessages} earlier messages.`,

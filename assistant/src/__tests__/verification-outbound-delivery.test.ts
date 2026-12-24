@@ -25,7 +25,6 @@ import "./test-preload.js";
 const realEnv = await import("../config/env.js");
 mock.module("../config/env.js", () => ({
   ...realEnv,
-  isHttpAuthDisabled: () => true,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
 }));
 

@@ -16,8 +16,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 // modules. These are shared across all describe blocks in this file.
 // ────────────────────────────────────────────────────────────────────────────
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 const routeGuardianReplyMock = mock(async () => ({
   consumed: false,
   decisionApplied: false,
@@ -96,7 +94,7 @@ mock.module("../runtime/local-actor-identity.js", () => ({
 
 // Capture the sourceActorPrincipalId that handleSendMessage threads into
 // shouldAttachHostProxyForCapability / preactivateHostProxySkills, so tests
-// can assert the dev-bypass translation landed before the CU proxy gate.
+// can assert which principal reaches the CU proxy gate.
 // The macOS "native_support" path short-circuits before reading the
 // principal, so only web/ios turns exercise the same-actor branch.
 const hostProxyAttachCalls: Array<{
@@ -806,72 +804,13 @@ describe("HTTP POST /v1/messages trust context from the gateway binding", () => 
     expect(await trustClassFor("vellum-principal-healed")).toBe("unknown");
   });
 
-  test("dev-bypass maps the gateway guardian principal to guardian", async () => {
-    expect(await trustClassFor("dev-bypass")).toBe("guardian");
-  });
-
-  test("dev-bypass fails closed to unknown on an empty gateway", async () => {
-    // No active gateway binding: dev-bypass cannot translate to a real guardian,
-    // and the helper (null) leaves trust unknown — parity with /v1/surface-actions.
-    mockGuardians = [];
-    mockReResolve = null;
-    expect(await trustClassFor("dev-bypass")).toBe("unknown");
-  });
-
   test("preserves the request body channel on the guardian-match happy path", async () => {
     const ctx = await trustContextFor("test-user", "telegram");
     expect(ctx.trustClass).toBe("guardian");
     expect(ctx.sourceChannel).toBe("telegram");
   });
 
-  // A web turn's "dev-bypass" principal must translate to the real guardian
-  // principal before the CU/app-control same-actor proxy-attachment gate,
-  // so it matches the macOS client's SSE-registered principal.
-  test("dev-bypass is translated to the guardian principal before the CU proxy attach gate (web turn)", async () => {
-    hostProxyAttachCalls.length = 0;
-    preactivateCalls.length = 0;
-    const conversation = makeConversation();
-    const res = await callHandler(
-      (args) =>
-        handleSendMessage(args, {
-          sendMessageDeps: {
-            getOrCreateConversation: async () => conversation,
-            assistantEventHub: { publish: async () => {} } as any,
-            resolveAttachments: () => [],
-          },
-        }),
-      new Request("http://localhost/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-vellum-actor-principal-id": "dev-bypass",
-          "x-vellum-principal-type": "actor",
-        },
-        body: JSON.stringify({
-          conversationKey: "cu-attach-key",
-          content: "hi",
-          sourceChannel: "vellum",
-          interface: "web",
-        }),
-      }),
-      undefined,
-      202,
-    );
-    expect(res.status).toBe(202);
-
-    // The CU attach gate receives the translated guardian principal, not
-    // the raw "dev-bypass" string.
-    const cuCall = hostProxyAttachCalls.find((c) => c.capability === "host_cu");
-    expect(cuCall).toBeDefined();
-    expect(cuCall?.sourceActorPrincipalId).toBe("test-user");
-    expect(cuCall?.sourceActorPrincipalId).not.toBe("dev-bypass");
-
-    // Preactivation receives the same translated principal.
-    const preactivateCall = preactivateCalls[0];
-    expect(preactivateCall?.sourceActorPrincipalId).toBe("test-user");
-  });
-
-  test("real (non-dev-bypass) principal passes through the CU proxy attach gate unchanged", async () => {
+  test("the caller's principal passes through the CU proxy attach gate unchanged", async () => {
     hostProxyAttachCalls.length = 0;
     const conversation = makeConversation();
     await callHandler(

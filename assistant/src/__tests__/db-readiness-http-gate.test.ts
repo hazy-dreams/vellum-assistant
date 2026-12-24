@@ -2,8 +2,6 @@ import { createServer } from "node:net";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -18,8 +16,11 @@ import {
   setDbMigrationFailed,
   setDbReady,
 } from "../daemon/daemon-readiness.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
+
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 describe("DB migration readiness HTTP gate", () => {
   let server: RuntimeHttpServer | null = null;
@@ -39,7 +40,9 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(503);
 
     const body = (await response.json()) as Record<string, unknown>;
@@ -51,7 +54,7 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/health"));
+    const response = await fetch(url("/health"), { headers: AUTH_HEADERS });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as Record<string, unknown>;
@@ -96,6 +99,7 @@ describe("DB migration readiness HTTP gate", () => {
 
     let response = await fetch(url("/admin/rollback-migrations"), {
       method: "POST",
+      headers: AUTH_HEADERS,
     });
     expect(response.status).toBe(503);
     let body = (await response.json()) as Record<string, unknown>;
@@ -106,18 +110,21 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrationFailed(new Error("boom"));
     response = await fetch(url("/admin/rollback-migrations"), {
       method: "POST",
+      headers: AUTH_HEADERS,
     });
     body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     expect(body.reason).not.toBe("db_migrations_failed");
 
     // The parameterized job-status route (GCS import polling) passes the
     // gate by prefix in the failed state.
-    response = await fetch(url("/migrations/jobs/some-job-id"));
+    response = await fetch(url("/migrations/jobs/some-job-id"), {
+      headers: AUTH_HEADERS,
+    });
     body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     expect(body.reason).not.toBe("db_migrations_failed");
 
     // Non-repair routes stay gated in the failed state.
-    response = await fetch(url("/conversations"));
+    response = await fetch(url("/conversations"), { headers: AUTH_HEADERS });
     expect(response.status).toBe(503);
     body = (await response.json()) as Record<string, unknown>;
     expect(body.reason).toBe("db_migrations_failed");
@@ -127,7 +134,9 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/debug/database"));
+    const response = await fetch(url("/debug/database"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as Record<string, unknown>;
@@ -146,7 +155,9 @@ describe("DB migration readiness HTTP gate", () => {
     });
     await startServer();
 
-    const response = await fetch(url("/debug/database"));
+    const response = await fetch(url("/debug/database"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as Record<string, unknown>;
@@ -162,7 +173,9 @@ describe("DB migration readiness HTTP gate", () => {
     ]);
     expect(body.validationError).toBe("schema mismatch");
 
-    const conversations = await fetch(url("/conversations"));
+    const conversations = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(conversations.status).toBe(503);
   });
 
@@ -170,7 +183,9 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/config/schema"));
+    const response = await fetch(url("/config/schema"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(503);
 
     const body = (await response.json()) as Record<string, unknown>;

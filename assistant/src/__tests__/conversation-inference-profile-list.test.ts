@@ -10,8 +10,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -27,6 +25,7 @@ import {
 } from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { resetDbForTesting } from "./db-test-helpers.js";
 
@@ -37,6 +36,8 @@ type ConversationSummary = {
   title: string;
   inferenceProfile?: string;
 };
+
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 describe("conversation HTTP responses include inferenceProfile", () => {
   let server: RuntimeHttpServer | null = null;
@@ -59,7 +60,9 @@ describe("conversation HTTP responses include inferenceProfile", () => {
 
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -79,7 +82,9 @@ describe("conversation HTTP responses include inferenceProfile", () => {
 
     await startServer();
 
-    const response = await fetch(url(`/conversations/${conv.id}`));
+    const response = await fetch(url(`/conversations/${conv.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
