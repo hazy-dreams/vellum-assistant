@@ -250,7 +250,6 @@ const BASELINE: Record<string, readonly string[]> = {
     "../../../util/log-redact.js",
     "../../../util/logger.js",
     "../../../util/platform.js",
-    "../../../util/process-liveness.js",
     "../../../util/promise-guard.js",
     "../../../util/retry.js",
     "../../../util/sqlite-retry.js",

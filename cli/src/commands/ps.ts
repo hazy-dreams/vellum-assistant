@@ -1,6 +1,6 @@
 import { join } from "path";
 
-import { isPidAlive } from "@vellumai/local-mode";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 import {
   extractHostFromUrl,

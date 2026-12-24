@@ -9,12 +9,10 @@
  */
 import { dirname, join } from "node:path";
 
+import { getBackupsDir } from "@vellumai/environments/backups-dir";
 import type { ShellInvocation } from "@vellumai/environments/shell";
 
-import {
-  getLocalBackupsDir,
-  getVellumCliBackupsDir,
-} from "../../backup/paths.js";
+import { getLocalBackupsDir } from "../../backup/paths.js";
 import { getConfig } from "../../config/loader.js";
 import {
   getDbPath,
@@ -41,7 +39,7 @@ function getReadOnlyFolders(): string[] {
     // The installed versions of the assistant.
     join(vellumRoot(), "runtime"),
     getLocalBackupsDir(getConfig().backup.localDirectory),
-    getVellumCliBackupsDir(),
+    getBackupsDir(),
     // The sandbox matches real paths, so a symlinked one would protect nothing.
   ].map(resolveRealPath);
 }

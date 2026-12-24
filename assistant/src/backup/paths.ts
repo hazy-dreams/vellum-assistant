@@ -22,16 +22,6 @@ export function getLocalBackupsDir(override?: string | null): string {
   return override ?? join(getBackupRootDir(), "local");
 }
 
-/**
- * Where the `vellum` CLI keeps the backups it makes, including the one before
- * each upgrade. Mirrors `getBackupsDir` in `cli/src/lib/backup-ops.ts`.
- */
-export function getVellumCliBackupsDir(): string {
-  const dataHome =
-    process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share");
-  return join(dataHome, "vellum", "backups");
-}
-
 function safeUserInfoHomedir(): string {
   try {
     return userInfo().homedir;

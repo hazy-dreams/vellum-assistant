@@ -17,7 +17,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
 import { cloudAssistantHubUrl } from "@vellumai/environments";
-import { isPidAlive } from "@vellumai/local-mode";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 import {
   getAssistantDisplayName,

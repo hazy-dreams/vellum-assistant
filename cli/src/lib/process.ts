@@ -2,7 +2,7 @@ import { execFileSync } from "child_process";
 import { existsSync, readFileSync, unlinkSync } from "fs";
 import { platform } from "os";
 
-import { isPidAlive } from "@vellumai/local-mode";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 import {
   httpHealthCheck,

@@ -9,7 +9,7 @@ import { resolveEnvironmentName } from "./environment";
 import type { LockfileAssistant } from "./lockfile-contract";
 import { getLockfileData } from "./lockfile";
 import { assertSafePathSegment } from "./paths";
-import { isPidAlive } from "./process-liveness";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 const HEALTH_TIMEOUT_MS = 1_500;
 const STARTING_GRACE_MS = 60_000;

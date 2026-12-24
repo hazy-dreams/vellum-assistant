@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { isPidAlive } from "./process-liveness";
+import { isPidAlive } from "./process-liveness.js";
 
 describe("isPidAlive", () => {
   test("is true for a process we may not signal", () => {
@@ -20,5 +20,7 @@ describe("isPidAlive", () => {
     expect(isPidAlive(process.pid)).toBe(true);
     expect(isPidAlive(spawnSync("true").pid)).toBe(false);
     expect(isPidAlive(Number("starting"))).toBe(false);
+    expect(isPidAlive(0)).toBe(false);
+    expect(isPidAlive(-process.pid)).toBe(false);
   });
 });

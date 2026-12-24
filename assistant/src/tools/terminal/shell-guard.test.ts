@@ -10,10 +10,9 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import {
-  getLocalBackupsDir,
-  getVellumCliBackupsDir,
-} from "../../backup/paths.js";
+import { getBackupsDir } from "@vellumai/environments/backups-dir";
+
+import { getLocalBackupsDir } from "../../backup/paths.js";
 import { buildShellInvocation } from "../../util/host-process.js";
 import {
   getDbPath,
@@ -37,7 +36,7 @@ beforeAll(() => {
     getProtectedDir(),
     join(vellumRoot(), "runtime"),
     getLocalBackupsDir(),
-    getVellumCliBackupsDir(),
+    getBackupsDir(),
   ];
   for (const folder of readOnlyFolders) {
     mkdirSync(folder, { recursive: true });

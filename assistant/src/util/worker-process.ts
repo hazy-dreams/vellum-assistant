@@ -19,9 +19,10 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 import { getCurrentLogFilePath, getLogger } from "./logger.js";
 import { setOomScoreAdj, WORKER_OOM_SCORE_ADJ } from "./oom-priority.js";
-import { isProcessAlive } from "./process-liveness.js";
 import {
   listProcessTable,
   type ProcessTableRow,
@@ -328,7 +329,7 @@ export function classifyOrphanAfterWait(
 /** Re-read the orphan's fate for `pid` from the live process table. */
 function orphanFate(pid: number, signature: readonly string[]): OrphanFate {
   return classifyOrphanAfterWait(
-    isProcessAlive(pid),
+    isPidAlive(pid),
     readRawProcessCommand(pid),
     signature,
   );
@@ -358,7 +359,7 @@ const ORPHAN_KILL_CONFIRM_MS = 1_000;
 /** Poll until `pid` is gone or `timeoutMs` elapses. */
 async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline && isProcessAlive(pid)) {
+  while (Date.now() < deadline && isPidAlive(pid)) {
     await Bun.sleep(ORPHAN_STOP_POLL_INTERVAL_MS);
   }
 }

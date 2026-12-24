@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isPidAlive } from "./process-liveness";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 export type LockfileLockResult<T> =
   { ok: true; value: T } | { ok: false; error: string };

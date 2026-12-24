@@ -16,10 +16,11 @@
  * util with a subset of its exports; each wrapper resolves its function at
  * call time, so `mock.module` interception keeps working through the waist.
  */
+import * as hostProcessLiveness from "@vellumai/environments/process-liveness";
+
 import type { AbortReason } from "../../../util/abort-reasons.js";
 import * as hostAbortReasons from "../../../util/abort-reasons.js";
 import * as hostLogRedact from "../../../util/log-redact.js";
-import * as hostProcessLiveness from "../../../util/process-liveness.js";
 import * as hostRetry from "../../../util/retry.js";
 import type { SqliteRetryOptions } from "../../../util/sqlite-retry.js";
 import * as hostSqliteRetry from "../../../util/sqlite-retry.js";
@@ -39,8 +40,8 @@ export function redactLogString(value: string): string {
   return hostLogRedact.redactLogString(value);
 }
 
-export function isProcessAlive(pid: number): boolean {
-  return hostProcessLiveness.isProcessAlive(pid);
+export function isPidAlive(pid: number): boolean {
+  return hostProcessLiveness.isPidAlive(pid);
 }
 
 export function computeRetryDelay(
