@@ -574,10 +574,19 @@ function applyDaemonEnvOverrides(
   applySelfRestartEnv(env, options?.assistantId);
 }
 
+/** Where the CLI looks for its lockfile, tokens, data and logs. */
+const CLI_LOCATION_ENV = [
+  "VELLUM_LOCKFILE_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+];
+
 /**
  * Tell the assistant how to restart itself through this CLI. `unsetEnv` names
  * what only the assistant was given, so a restart it launches does not hand
- * its settings and signing key on to the other services.
+ * its settings and signing key on to the other services. `setEnv` holds the
+ * CLI's own locations, which a packaged assistant is not given.
  */
 export function applySelfRestartEnv(
   env: Record<string, string | undefined>,
@@ -599,6 +608,12 @@ export function applySelfRestartEnv(
       "VELLUM_SELF_RESTART",
       ...Object.keys(env).filter((key) => process.env[key] === undefined),
     ],
+    setEnv: Object.fromEntries(
+      CLI_LOCATION_ENV.flatMap((key) => {
+        const value = process.env[key];
+        return value === undefined ? [] : [[key, value]];
+      }),
+    ),
   });
 }
 

@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import { type CliInvocation, runSleep, runWake } from "@vellumai/local-mode";
 
 import { resolveTargetAssistant } from "../lib/assistant-config.js";
+import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 import { relaunchDetached } from "../lib/detached-process.js";
 import { isCompiledCli } from "../lib/local.js";
 
@@ -80,7 +81,7 @@ export async function restart(): Promise<void> {
   }
 
   const { assistantId, cloud } = resolveTargetAssistant(
-    args.find((arg) => !arg.startsWith("-")),
+    parseAssistantTargetArg(args),
   );
   if (cloud && cloud !== "local" && cloud !== "docker") {
     console.error(

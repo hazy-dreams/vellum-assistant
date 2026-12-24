@@ -18,6 +18,8 @@ const selfRestartSchema = z.object({
   command: z.tuple([z.string().min(1)]).rest(z.string()),
   /** Names of variables the CLI must not inherit from this process. */
   unsetEnv: z.array(z.string()),
+  /** Where the CLI finds its files, which this process may not have been told. */
+  setEnv: z.record(z.string(), z.string()),
 });
 
 /** Changes on every start, so a client can tell a restarted assistant apart. */
@@ -40,12 +42,13 @@ function readSelfRestart(): z.infer<typeof selfRestartSchema> {
  * one. Resolves once that process is up; the assistant stops shortly after.
  */
 export async function beginSelfRestart(): Promise<void> {
-  const { command, unsetEnv } = readSelfRestart();
+  const { command, unsetEnv, setEnv } = readSelfRestart();
   const [file, ...args] = command;
   const env = { ...process.env };
   for (const name of unsetEnv) {
     delete env[name];
   }
+  Object.assign(env, setEnv);
   try {
     await execFileAsync(file, args, {
       env,

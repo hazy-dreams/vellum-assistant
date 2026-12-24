@@ -77,6 +77,14 @@ describe("vellum restart", () => {
     expect(steps).toEqual(["sleep alice", "wake alice"]);
   });
 
+  test("takes a name with spaces, with or without quotes", async () => {
+    await run("Example", "Assistant");
+    expect(steps).toEqual([
+      "sleep Example Assistant",
+      "wake Example Assistant",
+    ]);
+  });
+
   test("still starts it when the stop fails, and reports the failure", async () => {
     sleepResult = { ok: false, status: 500, error: "stuck" };
     await expect(run("alice")).rejects.toThrow("exit 1");
@@ -109,6 +117,24 @@ describe("applySelfRestartEnv", () => {
       "ACTOR_TOKEN_SIGNING_KEY",
       "VELLUM_SELF_RESTART",
     ]);
+  });
+
+  test("keeps the CLI's custom locations when the assistant isn't given them", () => {
+    const original = process.env.VELLUM_LOCKFILE_DIR;
+    process.env.VELLUM_LOCKFILE_DIR = "/custom";
+    const env: Record<string, string | undefined> = {};
+    try {
+      applySelfRestartEnv(env, "alice");
+    } finally {
+      if (original === undefined) {
+        delete process.env.VELLUM_LOCKFILE_DIR;
+      } else {
+        process.env.VELLUM_LOCKFILE_DIR = original;
+      }
+    }
+    expect(JSON.parse(env.VELLUM_SELF_RESTART!).setEnv).toMatchObject({
+      VELLUM_LOCKFILE_DIR: "/custom",
+    });
   });
 
   test("never keeps another assistant's restart command", () => {
