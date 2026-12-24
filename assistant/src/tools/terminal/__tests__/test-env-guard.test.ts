@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { assertNotLiveDb } from "../../../__tests__/assert-not-live-db.js";
 import { AcpAgentProcess } from "../../../acp/agent-process.js";
 import { VellumAcpClientHandler } from "../../../acp/client-handler.js";
 import { buildSanitizedEnv } from "../safe-env.js";
@@ -50,9 +51,11 @@ test("records", async () => {
 writeFileSync(join(srcDir, "script.ts"), `console.log("script ran");\n`);
 
 afterAll(() => {
+  assertNotLiveDb(root);
   rmSync(root, { recursive: true, force: true });
 });
 beforeEach(() => {
+  assertNotLiveDb(record);
   rmSync(record, { force: true });
 });
 
@@ -138,6 +141,19 @@ describe("tests started from the assistant's shell", () => {
       workspace: join(root, "swapped"),
       childOptions: "",
     });
+  });
+
+  test("removes only itself for the helpers an isolated test starts", () => {
+    const other = `--preload=data:text/javascript;base64,${btoa("globalThis.other = 1;")}`;
+    const env = withTestEnvGuard({
+      PATH: process.env.PATH,
+      RECORD: record,
+      BUN_OPTIONS: other,
+    }) as Record<string, string>;
+
+    expect(
+      run(packageDir, `"$BUN" test src/toy.test.ts`, env).recorded.childOptions,
+    ).toBe(other);
   });
 
   test("leaves commands that are not tests alone", () => {

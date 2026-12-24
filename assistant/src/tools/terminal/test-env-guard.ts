@@ -30,6 +30,10 @@ export const LIVE_ENV_VARS = [
 
 const PRELOAD_PREFIX = "--preload=data:text/javascript;base64,";
 
+// Also how the guard recognizes its own preload among others.
+const REFUSAL =
+  "Refusing to run tests: this shell points at the live assistant, so a test could change or delete its real data.";
+
 // Plain JavaScript with no imports from this repo: it runs inside whatever
 // project the command is testing.
 const GUARD_SOURCE = String.raw`
@@ -63,10 +67,15 @@ if (isTest) {
   // A package's own preload runs before this one and may already have replaced
   // process.env. A child started without an explicit env still receives the
   // original values, so ask one what it sees.
-  let inherited = "";
+  const printEnv =
+    process.platform === "win32" ? ["cmd.exe", "/d", "/c", "set"] : ["/usr/bin/env"];
+  let inherited;
   try {
-    inherited = Bun.spawnSync(["/usr/bin/env"]).stdout.toString();
-  } catch {}
+    inherited = Bun.spawnSync(printEnv, { windowsHide: true }).stdout.toString();
+  } catch (error) {
+    console.error("Refusing to run tests: could not check for live settings with " + printEnv[0] + ".", error);
+    process.exit(1);
+  }
   const live = ${JSON.stringify(LIVE_ENV_VARS)}.filter(
     (name) =>
       isLive(process.env[name]) ||
@@ -78,7 +87,7 @@ if (isTest) {
     console.error(
       [
         "",
-        "Refusing to run tests: this shell points at the live assistant, so a test could change or delete its real data.",
+        ${JSON.stringify(REFUSAL)},
         "Live settings found: " + live.join(", "),
         "Run the same command again from the package's own folder, with this in front:",
         "",
@@ -91,7 +100,12 @@ if (isTest) {
 
   // The run is isolated. Helpers a test starts get addresses the test made up.
   process.env.BUN_OPTIONS = (process.env.BUN_OPTIONS ?? "")
-    .replace(/${PRELOAD_PREFIX.replaceAll("/", "\\/")}\S+/, "")
+    .split(" ")
+    .filter((option) => {
+      const encoded = option.split(${JSON.stringify(PRELOAD_PREFIX)})[1];
+      return !encoded || !Buffer.from(encoded, "base64").includes(${JSON.stringify(REFUSAL)});
+    })
+    .join(" ")
     .trim();
 }
 `;
