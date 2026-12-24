@@ -1,35 +1,14 @@
 /**
- * Tests for the `requireEdgeGuardianAuth` middleware — both modes:
- *
- *  1. Platform-managed (DISABLE_HTTP_AUTH=true + IS_PLATFORM=true): identity
- *     asserted via `X-Vellum-User-Id` header cross-referenced against the
- *     stored `vellum:platform_user_id` credential.
- *  2. Default (laptop / docker / bare-metal): edge JWT validated, then
- *     actor principal is matched against the bound vellum guardian.
+ * Tests for the `requireEdgeGuardianAuth` middleware: the edge JWT is
+ * validated, then its actor principal is matched against the bound vellum
+ * guardian.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import "./test-preload.js";
 
 // --- Mocks (set BEFORE importing the module under test) -------------------
-
-let mockReadCredential = mock(
-  async (_key: string): Promise<string | undefined> => undefined,
-);
-let mockPlatformUserIdUnreachable = false;
-mock.module("../credential-reader.js", () => ({
-  readCredential: (key: string) => mockReadCredential(key),
-}));
-mock.module("../platform-user-id.js", () => ({
-  readStoredPlatformUserId: async () => {
-    if (mockPlatformUserIdUnreachable) {
-      return { userId: undefined, unreachable: true };
-    }
-    const userId = await mockReadCredential("vellum:platform_user_id");
-    return { userId, unreachable: false };
-  },
-}));
 
 let mockFindVellumGuardian = mock(
   async (): Promise<{ principalId: string } | null> => null,
@@ -55,7 +34,6 @@ mock.module("../auth/token-exchange.js", () => ({
 const { AuthRateLimiter } = await import("../auth-rate-limiter.js");
 const { createAuthMiddleware } = await import("../http/middleware/auth.js");
 
-const PLATFORM_USER_ID = "user-abc-123";
 const GUARDIAN_PRINCIPAL = "actor-guardian-xyz";
 
 function makeMiddleware() {
@@ -71,111 +49,11 @@ function makeReq(headers: Record<string, string> = {}): Request {
 }
 
 beforeEach(() => {
-  mockReadCredential = mock(async () => undefined);
-  mockPlatformUserIdUnreachable = false;
   mockFindVellumGuardian = mock(async () => null);
   mockValidateEdgeToken = mock(() => ({ ok: false, reason: "noop" }));
 });
 
-afterEach(() => {
-  delete process.env.DISABLE_HTTP_AUTH;
-  delete process.env.IS_PLATFORM;
-});
-
-// =========================================================================
-// Platform-managed mode (DISABLE_HTTP_AUTH=true + IS_PLATFORM=true)
-// =========================================================================
-
-describe("requireEdgeGuardianAuth — platform header mode", () => {
-  beforeEach(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_PLATFORM = "true";
-  });
-
-  test("returns 401 when X-Vellum-User-Id header is missing", async () => {
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(makeReq());
-    expect(res?.status).toBe(401);
-  });
-
-  test("returns 503 when readCredential throws (transient cred-store outage)", async () => {
-    mockReadCredential = mock(async () => {
-      throw new Error("simulated lookup failure");
-    });
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("returns 503 when platform_user_id vault is unreachable", async () => {
-    mockPlatformUserIdUnreachable = true;
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("returns 403 when no platform_user_id is stored", async () => {
-    mockReadCredential = mock(async () => undefined);
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("returns 403 when header does not match stored platform_user_id", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": "different-user" }),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("returns null (auth ok) when header matches stored platform_user_id", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res).toBeNull();
-  });
-
-  test("uses platform header check when a platform bearer is also forwarded", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({
-        "x-vellum-user-id": PLATFORM_USER_ID,
-        authorization: "Bearer vak_platform_key",
-      }),
-    );
-    expect(res).toBeNull();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-    expect(mockFindVellumGuardian).not.toHaveBeenCalled();
-  });
-
-  test("falls through to JWT mode when IS_PLATFORM is false (rejects missing bearer token)", async () => {
-    // DISABLE_HTTP_AUTH=true but IS_PLATFORM=false → should use JWT path, not
-    // platform header path. No JWT provided, so expect 401.
-    process.env.IS_PLATFORM = "false";
-    const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(
-      makeReq({ "x-vellum-user-id": PLATFORM_USER_ID }),
-    );
-    expect(res?.status).toBe(401);
-  });
-});
-
-// =========================================================================
-// Default mode (JWT actor-principal == bound guardian)
-// =========================================================================
-
-describe("requireEdgeGuardianAuth — actor principal mode", () => {
+describe("requireEdgeGuardianAuth", () => {
   test("returns 401 when Authorization header is absent", async () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(makeReq());

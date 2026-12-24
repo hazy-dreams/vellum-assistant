@@ -1,5 +1,5 @@
 /**
- * Bound platform owner id for managed-mode edge auth.
+ * Bound platform owner id for velay-attested callers.
  *
  * Identity is resolved from platform validate and in-memory last-known
  * values. See {@link readStoredPlatformUserId} in `platform-identity.ts`.
