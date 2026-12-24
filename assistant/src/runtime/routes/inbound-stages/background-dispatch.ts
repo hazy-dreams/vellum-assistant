@@ -19,7 +19,7 @@ import {
 } from "../../../contacts/guardian-delivery-reader.js";
 import { isConversationBusyError } from "../../../daemon/conversation-messaging.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
-import { trackWaitingChannelMessage } from "../../../daemon/waiting-channel-messages.js";
+import { trackWaitingChannelTurn } from "../../../daemon/waiting-channel-turns.js";
 import { negotiateLocale } from "../../../i18n/index.js";
 import type { ProviderMessageMetadata } from "../../../messaging/provider-message-metadata.js";
 import {
@@ -211,9 +211,10 @@ export function processChannelMessageInBackground(
       })
     : undefined;
 
-  const stopWaiting = isSenderMessage
-    ? trackWaitingChannelMessage(conversationId, trustCtx)
-    : undefined;
+  const stopWaiting = trackWaitingChannelTurn(conversationId, {
+    trust: trustCtx,
+    isSenderMessage: isSenderMessage === true,
+  });
 
   // Defer the whole turn + delivery until the conversation's processing lock is
   // free, serialized per conversation so same-conversation replies stay ordered.
@@ -223,7 +224,7 @@ export function processChannelMessageInBackground(
   // `channel-turn-admission.ts` for why channel turns defer rather than route
   // through the SSE-oriented conversation queue.
   void withChannelTurnAdmission(conversationId, async () => {
-    stopWaiting?.();
+    stopWaiting();
     readReceipt?.start();
     const channelActivity = startChannelActivity({
       replyCallbackUrl,
@@ -472,7 +473,7 @@ export function processChannelMessageInBackground(
       stopTcApprovalNotifier?.();
     }
   }).catch((err) => {
-    stopWaiting?.();
+    stopWaiting();
     readReceipt?.abandon();
     log.error(
       { err, conversationId, eventId },

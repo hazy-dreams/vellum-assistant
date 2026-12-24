@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { TrustContext } from "./trust-context-types.js";
 import {
-  trackWaitingChannelMessage,
-  waitingChannelMessageMayTakeOver,
-} from "./waiting-channel-messages.js";
+  trackWaitingChannelTurn,
+  waitingChannelTurnMayTakeOver,
+} from "./waiting-channel-turns.js";
 
 const CONVERSATION = "conv-1";
 
@@ -20,10 +20,16 @@ const guardian = slackSender("guardian", "U-guardian");
 const alice = slackSender("trusted_contact", "U-alice");
 const bob = slackSender("trusted_contact", "U-bob");
 
-describe("waiting channel messages", () => {
+describe("waiting channel turns", () => {
   const cleanups: Array<() => void> = [];
-  const wait = (trust: TrustContext, conversationId = CONVERSATION) => {
-    const stop = trackWaitingChannelMessage(conversationId, trust);
+  const wait = (
+    trust: TrustContext,
+    { conversationId = CONVERSATION, isSenderMessage = true } = {},
+  ) => {
+    const stop = trackWaitingChannelTurn(conversationId, {
+      trust,
+      isSenderMessage,
+    });
     cleanups.push(stop);
     return stop;
   };
@@ -43,9 +49,7 @@ describe("waiting channel messages", () => {
     ["a contact, over a turn nobody is named for", alice, undefined, false],
   ] as const)("%s", (_name, waiting, running, expected) => {
     wait(waiting);
-    expect(waitingChannelMessageMayTakeOver(CONVERSATION, running)).toBe(
-      expected,
-    );
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, running)).toBe(expected);
   });
 
   test("counts each waiting message until it stops waiting", () => {
@@ -53,17 +57,28 @@ describe("waiting channel messages", () => {
     const stopSecond = wait(guardian);
     stopFirst();
     stopFirst();
-    expect(waitingChannelMessageMayTakeOver(CONVERSATION, guardian)).toBe(true);
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, guardian)).toBe(true);
     stopSecond();
-    expect(waitingChannelMessageMayTakeOver(CONVERSATION, guardian)).toBe(
-      false,
-    );
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, guardian)).toBe(false);
+  });
+
+  test("a message behind someone else's waits its turn", () => {
+    const stopBob = wait(bob);
+    wait(alice);
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, alice)).toBe(false);
+    stopBob();
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, alice)).toBe(true);
+  });
+
+  test("a reaction takes nothing over, but doesn't hide a message behind it", () => {
+    wait(guardian, { isSenderMessage: false });
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, guardian)).toBe(false);
+    wait(guardian);
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, guardian)).toBe(true);
   });
 
   test("does not reach another conversation", () => {
-    wait(guardian, "conv-2");
-    expect(waitingChannelMessageMayTakeOver(CONVERSATION, guardian)).toBe(
-      false,
-    );
+    wait(guardian, { conversationId: "conv-2" });
+    expect(waitingChannelTurnMayTakeOver(CONVERSATION, guardian)).toBe(false);
   });
 });

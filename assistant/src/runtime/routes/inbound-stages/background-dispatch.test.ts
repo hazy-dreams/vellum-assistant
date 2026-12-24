@@ -180,7 +180,7 @@ import {
   setConversation,
 } from "../../../daemon/conversation-registry.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
-import { waitingChannelMessageMayTakeOver } from "../../../daemon/waiting-channel-messages.js";
+import { waitingChannelTurnMayTakeOver } from "../../../daemon/waiting-channel-turns.js";
 import type { MessageProcessor } from "../../http-types.js";
 import { hasDeliverableAssistantText } from "../../no-response.js";
 import {
@@ -1224,7 +1224,7 @@ describe("processChannelMessageInBackground read receipts", () => {
 
   test("a running turn may hand over to a waiting text, not to a waiting reaction", async () => {
     const mayTakeOver = (): boolean =>
-      waitingChannelMessageMayTakeOver("conv-handover", undefined);
+      waitingChannelTurnMayTakeOver("conv-handover", undefined);
     const busy = registerBusyConversation("conv-handover");
     const seenAtStart: boolean[] = [];
     const processor: MessageProcessor = async () => {
@@ -1257,7 +1257,7 @@ describe("processChannelMessageInBackground read receipts", () => {
     );
     await flush();
     expect(
-      waitingChannelMessageMayTakeOver("conv-broken-handover", undefined),
+      waitingChannelTurnMayTakeOver("conv-broken-handover", undefined),
     ).toBe(false);
   });
 

@@ -313,7 +313,7 @@ import {
 } from "./trust-context.js";
 import type { TrustContext } from "./trust-context-types.js";
 import { turnActorPrincipalId } from "./turn-actor.js";
-import { waitingChannelMessageMayTakeOver } from "./waiting-channel-messages.js";
+import { waitingChannelTurnMayTakeOver } from "./waiting-channel-turns.js";
 
 export interface ConversationConstructorOptions {
   maxTokens?: number;
@@ -2698,7 +2698,7 @@ export class Conversation {
       return false;
     }
     if (
-      waitingChannelMessageMayTakeOver(
+      waitingChannelTurnMayTakeOver(
         this.conversationId,
         this.getTurnOrRestingTrust(),
       )

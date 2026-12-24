@@ -372,7 +372,7 @@ import type { QueueDrainReason, QueuePolicy } from "../daemon/conversation.js";
 import { Conversation } from "../daemon/conversation.js";
 import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import { trackWaitingChannelMessage } from "../daemon/waiting-channel-messages.js";
+import { trackWaitingChannelTurn } from "../daemon/waiting-channel-turns.js";
 
 type ConversationWithWorkspaceDeps = Conversation & {
   getWorkspaceGitService?: (_workspaceDir: string) => {
@@ -3189,7 +3189,10 @@ describe("Conversation checkpoint handoff", () => {
       });
     expect(await checkpoint()).toBe("continue");
 
-    const stopWaiting = trackWaitingChannelMessage("conv-1", guardian);
+    const stopWaiting = trackWaitingChannelTurn("conv-1", {
+      trust: guardian,
+      isSenderMessage: true,
+    });
     try {
       expect(await checkpoint()).toBe("handoff");
       await resolveRun(0);
