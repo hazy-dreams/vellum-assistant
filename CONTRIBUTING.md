@@ -18,6 +18,12 @@ cd vellum-assistant
 ./setup.sh    # installs Bun (if needed), installs deps, links packages, registers the global vellum CLI
 ```
 
+**Required for running tests on a Mac that also runs an assistant:** the [test box](scripts/testbox/README.md), a sealed Linux VM. This installs it, including the pinned version of [Lima](https://lima-vm.io) it runs on:
+
+```bash
+scripts/testbox/testbox setup
+```
+
 Verify your setup:
 
 ```bash
@@ -36,6 +42,14 @@ vellum sleep   # stop but do not remove an existing assistant
 ```
 
 ### Running Tests
+
+Tests refuse to run on a machine where an assistant lives, because a bad one could delete its files or stop it. Run them in the test box:
+
+```bash
+scripts/testbox/testbox test assistant   # any package, or add file paths
+```
+
+On a machine with no assistant, run them directly:
 
 ```bash
 # Assistant

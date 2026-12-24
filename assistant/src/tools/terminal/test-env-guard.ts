@@ -37,9 +37,10 @@ const REFUSAL =
 // Plain JavaScript with no imports from this repo: it runs inside whatever
 // project the command is testing.
 const GUARD_SOURCE = String.raw`
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const isTest =
   process.env.NODE_ENV === "test" ||
@@ -47,6 +48,17 @@ const isTest =
   /\.(test|spec)\.[cm]?[jt]sx?$/.test(Bun.main);
 
 if (isTest) {
+  // The assistant's own repo has a stricter guard. Its packages preload it, but
+  // only when the test starts in the package's folder.
+  for (let dir of [process.cwd(), dirname(Bun.main)]) {
+    for (; dir !== dirname(dir); dir = dirname(dir)) {
+      const repoGuard = join(dir, "scripts", "testbox", "guard.ts");
+      if (existsSync(repoGuard)) {
+        await import(pathToFileURL(repoGuard).href);
+      }
+    }
+  }
+
   const canonical = (path) => {
     try {
       return realpathSync(path);

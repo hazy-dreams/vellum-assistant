@@ -1,3 +1,5 @@
+import "./testbox/guard";
+
 import { availableParallelism } from "node:os";
 
 import { Glob } from "bun";

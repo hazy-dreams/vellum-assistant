@@ -2,4 +2,4 @@
 exact = true
 
 [test]
-preload = ["./test-preload.ts"]
+preload = ["./scripts/testbox/guard.ts", "./test-preload.ts"]
