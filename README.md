@@ -54,6 +54,7 @@ cd vellum-assistant
 ```bash
 vellum wake        # start services
 vellum sleep       # stop services, keep data
+vellum restart     # stop services, then start them again
 vellum client      # interact through the terminal
 vellum ps          # view running assistants
 ```

@@ -27,6 +27,7 @@ import { resolveHatchedAtReadOnly } from "../../workspace/hatched-date.js";
 import { WORKSPACE_MIGRATIONS } from "../../workspace/migrations/registry.js";
 import { getLastWorkspaceMigrationId } from "../../workspace/migrations/runner.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
+import { PROCESS_STARTED_AT } from "../self-restart.js";
 import { NotFoundError } from "./errors.js";
 import type { RouteDefinition } from "./types.js";
 
@@ -143,6 +144,7 @@ async function getDetailedHealth() {
   return {
     status: "healthy",
     timestamp: new Date().toISOString(),
+    startedAt: PROCESS_STARTED_AT,
     version: APP_VERSION,
     disk: await sampleDiskUsageInfo(),
     memory: getMemoryInfo(),
@@ -335,6 +337,7 @@ const dbMigrationReadinessSchema = z.object({
 const detailedHealthSchema = z.object({
   status: z.string(),
   timestamp: z.string(),
+  startedAt: z.string(),
   version: z.string(),
   // `getDiskUsageInfo()` returns null when usage can't be measured.
   disk: healthDiskSchema.nullable(),

@@ -5001,6 +5001,8 @@ paths:
                       type: string
                     messageId:
                       type: string
+                    sentAt:
+                      type: string
                     chatType:
                       type: string
                     conversationType:
@@ -14490,6 +14492,8 @@ paths:
                     type: string
                   timestamp:
                     type: string
+                  startedAt:
+                    type: string
                   version:
                     type: string
                   disk:
@@ -14706,6 +14710,7 @@ paths:
                 required:
                   - status
                   - timestamp
+                  - startedAt
                   - version
                   - disk
                   - memory
@@ -14733,6 +14738,8 @@ paths:
                     type: string
                   timestamp:
                     type: string
+                  startedAt:
+                    type: string
                   version:
                     type: string
                   disk:
@@ -14949,6 +14956,7 @@ paths:
                 required:
                   - status
                   - timestamp
+                  - startedAt
                   - version
                   - disk
                   - memory
@@ -20034,6 +20042,29 @@ paths:
                     description: Epoch ms when the quiesce lease expires.
                 required:
                   - quiescedUntil
+                additionalProperties: false
+  /v1/lifecycle/restart:
+    post:
+      operationId: lifecycle_restart_post
+      summary: Restart the assistant
+      description:
+        Restarts the assistant and gateway on the machine they run on, ending any active phone call. Returns once
+        the restart has begun. It is finished when the health check answers with a different `startedAt`.
+      tags:
+        - system
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  startedAt:
+                    type: string
+                    description: When the process being replaced started.
+                required:
+                  - startedAt
                 additionalProperties: false
   /v1/live-voice/preflight:
     post:

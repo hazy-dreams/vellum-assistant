@@ -1698,8 +1698,12 @@
     "confirmTitle": "Reiniciar asistente",
     "failStart": "No se pudo iniciar el asistente.",
     "failStop": "No se pudo detener el asistente.",
+    "toastBack": "El asistente está de vuelta.",
     "toastFailed": "No se pudo reiniciar el asistente.",
-    "toastRestarting": "El asistente se está reiniciando."
+    "toastNotBack": "El asistente aún no ha vuelto. Revisa el equipo donde se ejecuta.",
+    "toastRestarting": "El asistente se está reiniciando.",
+    "toastTooOld": "Este asistente es demasiado antiguo para reiniciarlo desde aquí. Actualízalo primero.",
+    "toastUnreachable": "No se pudo contactar con el asistente para reiniciarlo. Reinícialo en el equipo donde se ejecuta."
   },
   "retireAssistant": {
     "button": "Retirar asistente"

@@ -66,8 +66,8 @@ export const DB_MIGRATION_READINESS_EXEMPT_OPERATIONS: ReadonlySet<string> =
  * migrations are in the terminal FAILED state — and only then, never while
  * they are still running. Rolling back migrations and importing a backup are
  * exactly the remedies for a failed migration (the upgrade CLI's
- * rollback/restore path), so gating them in that state would make recovery
- * impossible. Contains both the HTTP endpoint form and the IPC operationId
+ * rollback/restore path), and a restart is what re-runs the migrations, so
+ * gating them in that state would make recovery impossible. Contains both the HTTP endpoint form and the IPC operationId
  * form of each route. Bypasses only the migration gate — route policies
  * (gateway-principal scopes, guardian auth) still apply.
  */
@@ -89,6 +89,8 @@ export const DB_MIGRATION_FAILED_STATE_EXEMPT_OPERATIONS: ReadonlySet<string> =
     "migrations/preflight-from-gcs",
     "migrations_preflightfromgcs_post",
     "migrations_jobs_by_job_id_get",
+    "lifecycle/restart",
+    "restartAssistant",
   ]);
 
 /**

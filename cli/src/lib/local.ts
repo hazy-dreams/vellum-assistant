@@ -499,6 +499,8 @@ export function generateLocalSigningKey(): string {
 }
 
 type DaemonStartOptions = {
+  /** Lets the assistant restart itself through this CLI. */
+  assistantId?: string;
   foreground?: boolean;
   defaultWorkspaceConfigPath?: string;
   requireReady?: boolean;
@@ -569,6 +571,35 @@ function applyDaemonEnvOverrides(
   env.CES_BOOTSTRAP_SOCKET_DIR = bootstrapDir;
   mkdirSync(bootstrapDir, { recursive: true });
   applyIpcSocketDirOverride(env);
+  applySelfRestartEnv(env, options?.assistantId);
+}
+
+/**
+ * Tell the assistant how to restart itself through this CLI. `unsetEnv` names
+ * what only the assistant was given, so a restart it launches does not hand
+ * its settings and signing key on to the other services.
+ */
+export function applySelfRestartEnv(
+  env: Record<string, string | undefined>,
+  assistantId: string | undefined,
+): void {
+  delete env.VELLUM_SELF_RESTART;
+  if (!assistantId) {
+    return;
+  }
+  env.VELLUM_SELF_RESTART = JSON.stringify({
+    command: [
+      process.execPath,
+      ...(isCompiledCli() ? [] : [process.argv[1]]),
+      "restart",
+      assistantId,
+      "--detach",
+    ],
+    unsetEnv: [
+      "VELLUM_SELF_RESTART",
+      ...Object.keys(env).filter((key) => process.env[key] === undefined),
+    ],
+  });
 }
 
 function logDaemonReadiness(

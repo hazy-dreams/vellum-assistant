@@ -30,6 +30,7 @@ import { message } from "./commands/message";
 import { pair } from "./commands/pair";
 import { ps } from "./commands/ps";
 import { recover } from "./commands/recover";
+import { restart } from "./commands/restart";
 import { restore } from "./commands/restore";
 import { roadmap } from "./commands/roadmap";
 import { retire } from "./commands/retire";
@@ -72,6 +73,7 @@ const commands = {
   pair,
   ps,
   recover,
+  restart,
   restore,
   retire,
   roadmap,
@@ -124,6 +126,7 @@ function printHelp(): void {
     "  ps       List assistants (or processes for a specific assistant)",
   );
   console.log("  recover  Restore a previously retired local assistant");
+  console.log("  restart  Stop the assistant and start it again");
   console.log(
     "  restore  Restore data (and optionally version) from a .vbundle backup",
   );
