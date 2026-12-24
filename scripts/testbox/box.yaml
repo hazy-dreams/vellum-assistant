@@ -5,6 +5,8 @@ images:
   - location: "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img"
     arch: aarch64
     digest: "sha256:50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e"
+cpus: 2
+memory: 4GiB
 disk: 40GiB
 user:
   name: box
@@ -55,6 +57,36 @@ provision:
       nft -f /etc/nftables.conf
       # Tells guard.ts that tests may run here, even next to a throwaway assistant.
       touch /etc/vellum-testbox
+  # Powers the box off after 30 minutes with no testbox command running, so a forgotten
+  # one gives its memory back.
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+      install -m 666 /dev/null /run/testbox-in-use
+      cat > /usr/local/sbin/testbox-idle <<'EOF'
+      #!/bin/bash
+      exec 9</run/testbox-in-use
+      if ! flock -n -x 9; then
+        touch /run/testbox-in-use
+      elif (($(date +%s) - $(stat -c %Y /run/testbox-in-use) >= 1800)); then
+        systemctl poweroff
+      fi
+      EOF
+      chmod +x /usr/local/sbin/testbox-idle
+      cat > /etc/systemd/system/testbox-idle.service <<'EOF'
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/testbox-idle
+      EOF
+      cat > /etc/systemd/system/testbox-idle.timer <<'EOF'
+      [Timer]
+      OnActiveSec=1min
+      OnUnitActiveSec=1min
+      AccuracySec=1s
+      EOF
+      systemctl daemon-reload
+      systemctl start testbox-idle.timer
   - mode: system
     script: |
       #!/bin/bash

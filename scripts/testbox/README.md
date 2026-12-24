@@ -14,12 +14,14 @@ So tests refuse to run on a machine where an assistant lives. `guard.ts` is the 
 scripts/testbox/testbox setup                                      # once: installs and starts it
 scripts/testbox/testbox test assistant src/util/some-file.test.ts  # copies this checkout in and tests it
 scripts/testbox/testbox run < some-script.sh                       # runs any script in the box
-scripts/testbox/testbox stop                                       # gives the memory back
+scripts/testbox/testbox stop                                       # turns it off now
 ```
 
 - `test` uses the Bun version in `.tool-versions` and installs dependencies first. With no files it runs the package's whole `test` script.
 - `run` sends the script in through stdin, so your Mac never runs a line of it. **Put the whole script in the box, cleanup included.** A sealed test with an unsealed cleanup script isn't sealed.
 - Each checkout gets its own copy, named after its folder. After `push` it's in `~/<folder name>` in the box.
+
+It takes 2 CPUs and 4 GB of memory while it's on (`cpus` and `memory` in `box.yaml`). It turns itself off after 30 minutes without a `testbox` command, which also ends anything left running in it, and the next command turns it back on.
 
 It needs a Mac with Apple silicon and no admin password. Everything lives in `~/.testbox` (set `TESTBOX_HOME` to move it), plus the downloaded Linux image in `~/Library/Caches/lima`. To remove it, run `testbox delete`, then delete those two folders.
 
