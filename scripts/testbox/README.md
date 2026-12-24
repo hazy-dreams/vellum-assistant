@@ -21,7 +21,7 @@ scripts/testbox/testbox stop                                       # turns it of
 - `run` sends the script in through stdin, so your Mac never runs a line of it. **Put the whole script in the box, cleanup included.** A sealed test with an unsealed cleanup script isn't sealed.
 - Each checkout gets its own copy, named after its folder. After `push` it's in `~/<folder name>` in the box.
 
-It takes 2 CPUs and 4 GB of memory while it's on (`cpus` and `memory` in `box.yaml`). It turns itself off after 30 minutes without a `testbox` command, which also ends anything left running in it, and the next command turns it back on.
+It can use up to 8 CPUs, and 4 GB of memory while it's on. It turns itself off after 30 minutes without a `testbox` command, which also ends anything left running in it, and the next command turns it back on.
 
 It needs a Mac with Apple silicon and no admin password. Everything lives in `~/.testbox` (set `TESTBOX_HOME` to move it), plus the downloaded Linux image in `~/Library/Caches/lima`. To remove it, run `testbox delete`, then delete those two folders.
 
