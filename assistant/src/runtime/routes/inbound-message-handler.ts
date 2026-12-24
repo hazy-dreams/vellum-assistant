@@ -1688,7 +1688,7 @@ async function routeChannelInbound(
         processMessage,
         conversationId: result.conversationId,
         eventId: result.eventId,
-        markReadOnStart: true,
+        isSenderMessage: true,
         content: contentForProcessing,
         displayContent: displayContentForProcessing,
         attachmentIds: hasAttachments ? attachmentIds : undefined,

@@ -313,6 +313,7 @@ import {
 } from "./trust-context.js";
 import type { TrustContext } from "./trust-context-types.js";
 import { turnActorPrincipalId } from "./turn-actor.js";
+import { waitingChannelTurnMayTakeOver } from "./waiting-channel-turns.js";
 
 export interface ConversationConstructorOptions {
   maxTokens?: number;
@@ -2680,20 +2681,31 @@ export class Conversation {
 
   /**
    * Whether the agent loop may yield at a turn-boundary checkpoint to let a
-   * queued message take over.
+   * waiting message take over.
    *
-   * Under `interrupt-on-send` a message sent while this conversation is busy
-   * never queues, so the handoff has nothing to hand off to. Answering `false`
-   * outright keeps the loop from taking the branch on a queue that only holds
-   * entries the interrupt path deliberately left there (another actor's send
-   * falling back to the queue, a daemon-internal enqueue): those run on the
-   * ordinary end-of-turn drain rather than by cutting a turn short.
+   * A channel message waits outside the queue whatever `interrupt-on-send`
+   * says, so it is checked first.
+   *
+   * Under `interrupt-on-send` an app message sent while this conversation is
+   * busy never queues, so the queue has nothing to hand off to. Ignoring it
+   * keeps the loop from taking the branch on a queue that only holds entries
+   * the interrupt path deliberately left there (another actor's send falling
+   * back to the queue, a daemon-internal enqueue): those run on the ordinary
+   * end-of-turn drain rather than by cutting a turn short.
    */
   canHandoffAtCheckpoint(): boolean {
-    if (isInterruptOnSendEnabled()) {
+    if (!this._processing) {
       return false;
     }
-    return this._processing && this.hasQueuedMessages();
+    if (
+      waitingChannelTurnMayTakeOver(
+        this.conversationId,
+        this.getTurnOrRestingTrust(),
+      )
+    ) {
+      return true;
+    }
+    return !isInterruptOnSendEnabled() && this.hasQueuedMessages();
   }
 
   hasPendingConfirmation(requestId: string): boolean {

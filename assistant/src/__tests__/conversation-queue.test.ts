@@ -371,6 +371,8 @@ mock.module("../agent/loop.js", () => ({
 import type { QueueDrainReason, QueuePolicy } from "../daemon/conversation.js";
 import { Conversation } from "../daemon/conversation.js";
 import { MessageQueue } from "../daemon/conversation-queue-manager.js";
+import type { TrustContext } from "../daemon/trust-context-types.js";
+import { trackWaitingChannelTurn } from "../daemon/waiting-channel-turns.js";
 import { wakeAgentForOpportunity } from "../runtime/agent-wake.js";
 
 type ConversationWithWorkspaceDeps = Conversation & {
@@ -3162,6 +3164,47 @@ describe("Conversation checkpoint handoff", () => {
     await waitForPendingRun(2);
     await resolveRun(1);
     await new Promise((r) => setTimeout(r, 10));
+  });
+
+  test("a turn hands over to a waiting channel message and frees the conversation", async () => {
+    const guardian: TrustContext = {
+      sourceChannel: "imessage",
+      trustClass: "guardian",
+    };
+    const conversation = makeConversation();
+    await conversation.loadFromDb();
+    const events: AssistantEvent[] = [];
+    const turn = conversation.processMessage({
+      content: "msg-1",
+      attachments: [],
+      onEvent: (e) => events.push(e),
+      requestId: "req-1",
+    });
+    await waitForPendingRun(1);
+    const checkpoint = () =>
+      pendingRuns[0].onCheckpoint!({
+        turnIndex: 0,
+        toolCount: 1,
+        hasToolUse: true,
+        history: [],
+      });
+    expect(await checkpoint()).toBe("continue");
+
+    const stopWaiting = trackWaitingChannelTurn("conv-1", {
+      trust: guardian,
+      isSenderMessage: true,
+    });
+    try {
+      expect(await checkpoint()).toBe("handoff");
+      await resolveRun(0);
+      await turn;
+    } finally {
+      stopWaiting();
+    }
+
+    expect(events.some((e) => e.type === "generation_handoff")).toBe(true);
+    expect(conversation.isProcessing()).toBe(false);
+    expect(pendingRuns).toHaveLength(1);
   });
 
   test("a message sent during a wake runs at the wake's next checkpoint", async () => {
