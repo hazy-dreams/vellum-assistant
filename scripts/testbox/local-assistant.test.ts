@@ -38,7 +38,7 @@ test("finds the real home folder when HOME points elsewhere", () => {
 });
 
 test("a machine with no lockfile has no assistant", () => {
-  expect(findLocalAssistant(home)).toBeNull();
+  expect(findLocalAssistant(home, {})).toBeNull();
 });
 
 test.each([
@@ -49,7 +49,18 @@ test.each([
 ])("finds a local assistant in %s", (path) => {
   const full = write(path, { assistants: [{ cloud: "local" }] });
 
-  expect(findLocalAssistant(home)).toBe(full);
+  expect(findLocalAssistant(home, {})).toBe(full);
+});
+
+test.each([
+  ["VELLUM_LOCKFILE_DIR", "custom", "custom/.vellum.lock.json"],
+  ["VELLUM_LOCKFILE_DIR", "custom", "custom/lockfile.json"],
+  ["XDG_CONFIG_HOME", "xdg", "xdg/vellum-dev/lockfile.json"],
+  ["APPDATA", "roaming", "roaming/vellum/lockfile.json"],
+])("finds a local assistant through %s", (name, dir, path) => {
+  const full = write(path, { assistants: [{ cloud: "local" }] });
+
+  expect(findLocalAssistant(home, { [name]: join(home, dir) })).toBe(full);
 });
 
 test("finds a local assistant listed after a remote one", () => {
@@ -57,7 +68,7 @@ test("finds a local assistant listed after a remote one", () => {
     assistants: [{ cloud: "vellum" }, { cloud: "docker" }],
   });
 
-  expect(findLocalAssistant(home)).toBe(path);
+  expect(findLocalAssistant(home, {})).toBe(path);
 });
 
 test("ignores assistants that live elsewhere, and an empty list", () => {
@@ -66,15 +77,16 @@ test("ignores assistants that live elsewhere, and an empty list", () => {
   });
   write(".config/vellum-dev/lockfile.json", { assistants: [] });
 
-  expect(findLocalAssistant(home)).toBeNull();
+  expect(findLocalAssistant(home, {})).toBeNull();
 });
 
 test.each([
   ["no kind recorded", { assistants: [{}] }],
   ["broken JSON", "{"],
   ["an unexpected shape", {}],
+  ["an empty entry", { assistants: [null] }],
 ])("assumes an assistant when the lockfile has %s", (_name, content) => {
   const path = write(".vellum.lock.json", content);
 
-  expect(findLocalAssistant(home)).toBe(path);
+  expect(findLocalAssistant(home, {})).toBe(path);
 });

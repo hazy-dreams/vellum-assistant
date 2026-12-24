@@ -3,8 +3,8 @@
  * bunfig.toml preloads this file first, and shells the assistant starts load it
  * from any folder of this repo.
  *
- * It looks at the machine, not at the environment: clearing variables or
- * changing HOME doesn't move the assistant out of reach. There is no override.
+ * Clearing variables or changing HOME doesn't move the assistant out of reach,
+ * so it always checks the user's real home folder. There is no override.
  */
 
 import { existsSync } from "node:fs";
@@ -15,7 +15,7 @@ import { findLocalAssistant, realHome } from "./local-assistant";
 const BOX_MARKER = "/etc/vellum-testbox";
 
 if (!existsSync(BOX_MARKER)) {
-  const lockfile = findLocalAssistant(realHome());
+  const lockfile = findLocalAssistant(realHome(), process.env);
   if (lockfile) {
     const repo = join(import.meta.dirname, "..", "..");
     const cwd = relative(repo, process.cwd());

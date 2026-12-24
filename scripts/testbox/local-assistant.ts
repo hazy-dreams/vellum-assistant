@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Kinds of lockfile entries whose files and processes are on another machine. */
-const REMOTE_CLOUDS = new Set(["vellum", "paired"]);
+const REMOTE_CLOUDS = new Set<unknown>(["vellum", "paired"]);
 
 /**
  * This user's home folder, even when HOME points elsewhere. In Bun,
@@ -19,42 +19,57 @@ export function realHome(): string {
   }).stdout.trim();
 }
 
-function lockfilePaths(home: string): string[] {
-  const paths = [
-    join(home, ".vellum.lock.json"),
-    join(home, ".vellum.lockfile.json"),
-  ];
-  // Every environment keeps its own lockfile in `vellum` or `vellum-<env>`.
+type Env = Record<string, string | undefined>;
+
+/**
+ * Everywhere `resolveLockfilePaths` in packages/local-mode may keep a lockfile,
+ * for every environment at once.
+ */
+function lockfilePaths(home: string, env: Env): string[] {
+  const dirs = [home];
+  if (env.VELLUM_LOCKFILE_DIR) {
+    dirs.push(env.VELLUM_LOCKFILE_DIR);
+  }
+  // Each environment has its own `vellum` or `vellum-<env>` folder in here.
   for (const configHome of [
     join(home, ".config"),
     join(home, "AppData", "Roaming"),
-    join(home, "AppData", "Local"),
+    env.XDG_CONFIG_HOME,
+    env.APPDATA,
   ]) {
-    if (existsSync(configHome)) {
+    if (configHome && existsSync(configHome)) {
       for (const name of readdirSync(configHome)) {
         if (/^vellum(-|$)/i.test(name)) {
-          paths.push(join(configHome, name, "lockfile.json"));
+          dirs.push(join(configHome, name));
         }
       }
     }
   }
-  return paths;
+  return dirs.flatMap((dir) =>
+    [".vellum.lock.json", ".vellum.lockfile.json", "lockfile.json"].map(
+      (name) => join(dir, name),
+    ),
+  );
 }
 
 /**
- * The lockfile that says an assistant lives in this home folder, or null.
- * A lockfile that can't be read counts, because an assistant may be behind it.
+ * The lockfile that says an assistant lives on this machine, or null. One that
+ * can't be read counts, because an assistant may be behind it.
+ *
+ * No Zod: this has to load in a checkout with nothing installed.
  */
-export function findLocalAssistant(home: string): string | null {
-  for (const path of lockfilePaths(home)) {
+export function findLocalAssistant(home: string, env: Env): string | null {
+  for (const path of lockfilePaths(home, env)) {
     if (!existsSync(path)) {
       continue;
     }
     try {
-      const { assistants } = JSON.parse(readFileSync(path, "utf8")) as {
-        assistants: { cloud?: string }[];
-      };
-      if (assistants.every(({ cloud }) => cloud && REMOTE_CLOUDS.has(cloud))) {
+      const lockfile = JSON.parse(readFileSync(path, "utf8"));
+      if (
+        lockfile.assistants.every((entry: { cloud?: unknown }) =>
+          REMOTE_CLOUDS.has(entry.cloud),
+        )
+      ) {
         continue;
       }
     } catch {
