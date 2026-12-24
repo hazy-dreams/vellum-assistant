@@ -24,6 +24,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import * as acp from "@agentclientprotocol/sdk";
 
+import { withTestEnvGuard } from "../tools/terminal/test-env-guard.js";
 import { getLogger } from "../util/logger.js";
 import { CHILD_OOM_SCORE_ADJ, withOomScoreAdj } from "../util/oom-priority.js";
 import { safeStringSlice } from "../util/unicode.js";
@@ -110,7 +111,10 @@ export class AcpAgentProcess {
       "Spawning ACP agent process",
     );
 
-    this.spawnedEnv = { ...process.env, ...this.config.env };
+    this.spawnedEnv = withTestEnvGuard({
+      ...process.env,
+      ...this.config.env,
+    });
     const [command, ...args] = withOomScoreAdj(
       [this.config.command, ...this.config.args],
       CHILD_OOM_SCORE_ADJ,
