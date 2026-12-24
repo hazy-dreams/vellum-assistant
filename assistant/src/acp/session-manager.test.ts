@@ -211,6 +211,11 @@ describe("AcpSessionManager parent notification", () => {
     expect(enqueueMessage).toHaveBeenCalledTimes(1);
     expect(persistUserMessage).toHaveBeenCalledTimes(1);
     expect(runAgentLoop).toHaveBeenCalledTimes(1);
+    // The answer also goes to the chat the conversation is bound to.
+    expect(runAgentLoop).toHaveBeenCalledWith(expect.any(String), "msg-1", {
+      isInteractive: false,
+      sendToBoundChat: true,
+    });
 
     const persistArg = (
       persistUserMessage.mock.calls as unknown as Array<

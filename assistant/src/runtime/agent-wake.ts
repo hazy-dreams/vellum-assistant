@@ -138,7 +138,7 @@ import {
   runWakeSingleFlight,
   trackAgentWake,
 } from "./agent-wake-queue.js";
-import { createWakeChannelDelivery } from "./wake-channel-delivery.js";
+import { createBoundChatDelivery } from "./bound-chat-delivery.js";
 
 export { hasPendingAgentWake } from "./agent-wake-queue.js";
 
@@ -1471,7 +1471,7 @@ export async function wakeAgentForOpportunity(
     // row lands. The persist guard mirrors the original post-run loop —
     // a single message persistence failure logs and continues so we
     // don't strand the rest of the tail.
-    const wakeDelivery = createWakeChannelDelivery(conversationId);
+    const wakeDelivery = createBoundChatDelivery(conversationId);
     const flushPendingTail = async (
       currentHistory: Message[],
     ): Promise<void> => {

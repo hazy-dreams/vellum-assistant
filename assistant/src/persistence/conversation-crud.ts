@@ -561,6 +561,7 @@ export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
 export {
   isBackgroundEventMetadata,
   isEchoSuppressedUserMessage,
+  isHelperReportMetadata,
   isHiddenMessageMetadata,
   isSuppressedQueuedMessage,
   isVoiceSessionUserMessage,

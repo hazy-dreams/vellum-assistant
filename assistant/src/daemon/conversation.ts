@@ -3782,6 +3782,8 @@ export class Conversation {
        * reset to the conversation's most recent actor.
        */
       turnTrustContext?: TrustContext;
+      /** See {@link runAgentLoopImpl}: also send this turn to the bound chat. */
+      sendToBoundChat?: boolean;
     },
   ): Promise<void> {
     const { onEvent, ...rest } = options ?? {};

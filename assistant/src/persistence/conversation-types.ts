@@ -201,9 +201,21 @@ export function isReactionMessageMetadata(
 }
 
 /**
+ * True when a role-`"user"` row reports on a helper the assistant started: a
+ * subagent (`subagentNotification`) or an ACP run (`acpNotification`).
+ */
+export function isHelperReportMetadata(
+  metadata: Record<string, unknown> | undefined,
+): boolean {
+  return (
+    metadata?.subagentNotification != null || metadata?.acpNotification != null
+  );
+}
+
+/**
  * True when a role-`"user"` row is internal scaffolding rather than a person's
- * prompt: a daemon-injected run lifecycle notification (subagent
- * `subagentNotification`, ACP run `acpNotification`, or any wake trigger, the
+ * prompt: a daemon-injected run lifecycle notification (a helper's report,
+ * {@link isHelperReportMetadata}, or any wake trigger, the
  * persisted `<background_event source="...">` row every wake reads), or a row
  * explicitly flagged `hidden` (e.g. a hidden `POST /messages` send that queued
  * behind an in-flight turn, like the channel-setup wizard-close marker).
@@ -221,8 +233,7 @@ export function isEchoSuppressedUserMessage(
 ): boolean {
   return (
     isHiddenMessageMetadata(metadata) ||
-    metadata?.subagentNotification != null ||
-    metadata?.acpNotification != null ||
+    isHelperReportMetadata(metadata) ||
     isBackgroundEventMetadata(metadata)
   );
 }

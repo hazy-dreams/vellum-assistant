@@ -80,6 +80,7 @@ import {
 } from "../providers/routing-identity.js";
 import type { ContentBlock, Message } from "../providers/types.js";
 import type { Provider } from "../providers/types.js";
+import { createBoundChatDelivery } from "../runtime/bound-chat-delivery.js";
 import { resolveCapabilities } from "../runtime/capabilities.js";
 import { resolveTurnReplyMessageId } from "../runtime/channel-reply-delivery.js";
 import { isNoResponseOnlyText } from "../runtime/no-response.js";
@@ -481,6 +482,12 @@ export async function runAgentLoopImpl(
      * most recently rather than the one this turn belongs to.
      */
     turnTrustContext?: TrustContext;
+    /**
+     * Also send what this turn writes to the chat the conversation is bound to
+     * (see `runtime/bound-chat-delivery.ts`). Set for a turn that answers a
+     * helper's report, which has no channel event to deliver its reply.
+     */
+    sendToBoundChat?: boolean;
   },
 ): Promise<void> {
   if (!ctx.abortController) {
@@ -550,6 +557,9 @@ export async function runAgentLoopImpl(
   ctx.syncLoopSystemPrompt();
 
   const abortController = ctx.abortController;
+  const boundChatDelivery = options?.sendToBoundChat
+    ? createBoundChatDelivery(ctx.conversationId)
+    : undefined;
   const reqId = ctx.currentRequestId ?? uuid();
   // First-token latency instrumentation for this turn. Stamped here at the
   // earliest point of turn processing, then through the prompt-submit hook
@@ -1474,6 +1484,7 @@ export async function runAgentLoopImpl(
       applyCompaction: applySuccessfulCompaction,
       latencyTracker,
       errorAttribution: turnErrorAttribution,
+      boundChatDelivery,
     };
     eventHandlerDeps = deps;
     const eventHandler = (event: AgentEvent): Promise<void> => {
@@ -2196,6 +2207,13 @@ export async function runAgentLoopImpl(
       });
     }
 
+    if (turnReplied && state.lastAssistantMessageId) {
+      boundChatDelivery?.send(state.lastAssistantMessageId);
+    }
+    // Sent before the release, so the next turn's reply cannot reach the chat
+    // first.
+    await boundChatDelivery?.settle();
+
     // Content is settled, so the conversation is free. Release before the
     // deferred tail rather than in the `finally`: the tail's memory indexing is
     // network-bound and unbounded, and holding the lock across it is what makes
@@ -2273,6 +2291,7 @@ export async function runAgentLoopImpl(
         "Failed to settle interrupted turn content before mode-session finalization",
       );
     }
+    await boundChatDelivery?.settle();
     settleModeSessionTurn(ctx, reqId, {
       status: "interrupted",
       endReason: isUserCancellation(err, errorCtx) ? "cancelled" : "error",
