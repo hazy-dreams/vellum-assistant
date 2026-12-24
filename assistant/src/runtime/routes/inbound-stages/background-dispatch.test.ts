@@ -180,6 +180,7 @@ import {
   setConversation,
 } from "../../../daemon/conversation-registry.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
+import { waitingChannelMessageMayTakeOver } from "../../../daemon/waiting-channel-messages.js";
 import type { MessageProcessor } from "../../http-types.js";
 import { hasDeliverableAssistantText } from "../../no-response.js";
 import {
@@ -1142,7 +1143,7 @@ describe("processChannelMessageInBackground read receipts", () => {
     conversationId: string,
     eventId: string,
     processMessage: MessageProcessor,
-    markReadOnStart?: boolean,
+    isSenderMessage?: boolean,
   ): void {
     processChannelMessageInBackground({
       processMessage,
@@ -1155,7 +1156,7 @@ describe("processChannelMessageInBackground read receipts", () => {
       trustCtx,
       metadataHints: [],
       replyCallbackUrl: callbackUrl,
-      ...(markReadOnStart ? { markReadOnStart } : {}),
+      ...(isSenderMessage ? { isSenderMessage } : {}),
     });
   }
 
@@ -1219,6 +1220,45 @@ describe("processChannelMessageInBackground read receipts", () => {
     dispatch("conv-broken", "evt-after", recordingProcessor([]), true);
     await flush();
     expect(sentReceipts).toHaveLength(1);
+  });
+
+  test("a running turn may hand over to a waiting text, not to a waiting reaction", async () => {
+    const mayTakeOver = (): boolean =>
+      waitingChannelMessageMayTakeOver("conv-handover", undefined);
+    const busy = registerBusyConversation("conv-handover");
+    const seenAtStart: boolean[] = [];
+    const processor: MessageProcessor = async () => {
+      seenAtStart.push(mayTakeOver());
+      return { messageId: "user-msg" };
+    };
+
+    dispatch("conv-handover", "evt-reaction", processor);
+    expect(mayTakeOver()).toBe(false);
+    dispatch("conv-handover", "evt-text-1", processor, true);
+    dispatch("conv-handover", "evt-text-2", processor, true);
+    expect(mayTakeOver()).toBe(true);
+
+    busy.release();
+    await flush();
+    expect(seenAtStart).toEqual([true, true, false]);
+  });
+
+  test("a turn that fails before it starts stops waiting", async () => {
+    setConversation("conv-broken-handover", {
+      isProcessing: () => {
+        throw new Error("registry is broken");
+      },
+    } as unknown as Conversation);
+    dispatch(
+      "conv-broken-handover",
+      "evt-broken-handover",
+      recordingProcessor([]),
+      true,
+    );
+    await flush();
+    expect(
+      waitingChannelMessageMayTakeOver("conv-broken-handover", undefined),
+    ).toBe(false);
   });
 
   test("sends nothing for a turn that does not ask for a receipt", async () => {

@@ -19,6 +19,7 @@ import {
 } from "../../../contacts/guardian-delivery-reader.js";
 import { isConversationBusyError } from "../../../daemon/conversation-messaging.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
+import { trackWaitingChannelMessage } from "../../../daemon/waiting-channel-messages.js";
 import { negotiateLocale } from "../../../i18n/index.js";
 import type { ProviderMessageMetadata } from "../../../messaging/provider-message-metadata.js";
 import {
@@ -130,11 +131,12 @@ export interface BackgroundProcessingParams {
   /** See `ProcessMessageOptions.slackReactionRowMeta`. TRANSITIONAL. */
   slackReactionRowMeta?: string;
   /**
-   * Send the sender a read receipt when this turn starts (unless a later turn
-   * is still waiting). Set for a message the sender wrote; left off for a turn
-   * the assistant wakes itself, such as one driven by a reaction.
+   * The turn answers a message the sender wrote, not one the assistant wakes
+   * itself for, such as a reaction. While it waits, the running turn may hand
+   * over to it, and its sender gets a read receipt when it starts (unless a
+   * later turn is still waiting).
    */
-  markReadOnStart?: boolean;
+  isSenderMessage?: boolean;
   /** Explicit idempotency key for this turn's persisted row. */
   clientMessageId?: string;
   /** Persist the triggering row without indexing it. */
@@ -182,7 +184,7 @@ export function processChannelMessageInBackground(
     slackInbound,
     channelInbound,
     slackReactionRowMeta,
-    markReadOnStart,
+    isSenderMessage,
     clientMessageId,
     skipUserMessageIndexing,
     onTurnLostToBusy,
@@ -202,11 +204,15 @@ export function processChannelMessageInBackground(
     storeInboundChannelMetadata(eventId, channelInbound);
   }
 
-  const readReceipt = markReadOnStart
+  const readReceipt = isSenderMessage
     ? awaitTurnReadReceipt(conversationId, {
         replyCallbackUrl,
         chatId: externalChatId,
       })
+    : undefined;
+
+  const stopWaiting = isSenderMessage
+    ? trackWaitingChannelMessage(conversationId, trustCtx)
     : undefined;
 
   // Defer the whole turn + delivery until the conversation's processing lock is
@@ -217,6 +223,7 @@ export function processChannelMessageInBackground(
   // `channel-turn-admission.ts` for why channel turns defer rather than route
   // through the SSE-oriented conversation queue.
   void withChannelTurnAdmission(conversationId, async () => {
+    stopWaiting?.();
     readReceipt?.start();
     const channelActivity = startChannelActivity({
       replyCallbackUrl,
@@ -465,6 +472,7 @@ export function processChannelMessageInBackground(
       stopTcApprovalNotifier?.();
     }
   }).catch((err) => {
+    stopWaiting?.();
     readReceipt?.abandon();
     log.error(
       { err, conversationId, eventId },
