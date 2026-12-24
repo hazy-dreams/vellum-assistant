@@ -38,6 +38,7 @@
     "mergeBlockedUnsaved": "請先儲存您的變更再合併"
   },
   "contactsPage": {
+    "contactSetupPrompt": "{prompt} 聯絡人是 {name}。",
     "title": "聯絡人",
     "mergeSucceeded": "聯絡人已合併",
     "mergeFailed": "合併聯絡人失敗",

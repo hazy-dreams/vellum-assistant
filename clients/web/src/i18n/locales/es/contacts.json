@@ -38,6 +38,7 @@
     "mergeBlockedUnsaved": "Guarda los cambios antes de combinar"
   },
   "contactsPage": {
+    "contactSetupPrompt": "{prompt} El contacto es {name}.",
     "title": "Contactos",
     "mergeSucceeded": "Contactos combinados",
     "mergeFailed": "No se pudieron combinar los contactos",

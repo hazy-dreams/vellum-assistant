@@ -1668,6 +1668,49 @@ describe("ContactsPage under the production route shape", () => {
   });
 });
 
+describe("ContactsPage channel setup chat", () => {
+  const phone: ChannelInfo = {
+    id: "phone",
+    source: "default",
+    label: "Phone Calling",
+    subtitle: "",
+    icon: "phone",
+    supportsVerification: true,
+    setupMessages: {
+      guardian: "Verify my number.",
+      contact: "Verify a contact's number.",
+    },
+  };
+
+  test("names the contact whose button was clicked", async () => {
+    availableChannelsOverride = [phone];
+    contactsFixture = [GUARDIAN, ALICE, BOB];
+    const onStartSetupConversation = mock((_prompt: string) => {});
+
+    renderContactsPage({
+      initialPath: `/assistant/contacts/${BOB.id}`,
+      onStartSetupConversation,
+    });
+    fireEvent.click(await waitFor(() => getButton("Invite")));
+
+    expect(onStartSetupConversation.mock.calls).toEqual([
+      ["Verify a contact's number. The contact is Bob."],
+    ]);
+  });
+
+  test("leaves the guardian's own message alone", async () => {
+    availableChannelsOverride = [phone];
+    const onStartSetupConversation = mock((_prompt: string) => {});
+
+    renderContactsPage({ onStartSetupConversation });
+    fireEvent.click(await waitFor(() => getButton("Verify me")));
+
+    expect(onStartSetupConversation.mock.calls).toEqual([
+      ["Verify my number."],
+    ]);
+  });
+});
+
 describe("ContactsPage plugin verify", () => {
   test("opens the manual verify modal instead of starting the iMessage setup chat", async () => {
     availableChannelsOverride = [
