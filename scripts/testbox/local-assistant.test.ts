@@ -63,6 +63,21 @@ test.each([
   expect(findLocalAssistant(home, { [name]: join(home, dir) })).toBe(full);
 });
 
+test("assumes an assistant when a config folder can't be listed", () => {
+  const file = write("not-a-folder", "");
+
+  expect(findLocalAssistant(home, { XDG_CONFIG_HOME: file })).toBe(file);
+});
+
+test("still finds the lockfile when a config folder can't be listed", () => {
+  const file = write("not-a-folder", "");
+  const lockfile = write(".vellum.lock.json", {
+    assistants: [{ cloud: "local" }],
+  });
+
+  expect(findLocalAssistant(home, { XDG_CONFIG_HOME: file })).toBe(lockfile);
+});
+
 test("finds a local assistant listed after a remote one", () => {
   const path = write(".vellum.lock.json", {
     assistants: [{ cloud: "vellum" }, { cloud: "docker" }],

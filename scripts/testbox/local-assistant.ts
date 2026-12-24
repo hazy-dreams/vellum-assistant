@@ -23,9 +23,10 @@ type Env = Record<string, string | undefined>;
 
 /**
  * Everywhere `resolveLockfilePaths` in packages/local-mode may keep a lockfile,
- * for every environment at once.
+ * for every environment at once, plus any config folder that can't be listed.
  */
 function lockfilePaths(home: string, env: Env): string[] {
+  const unlistable: string[] = [];
   const dirs = [home];
   if (env.VELLUM_LOCKFILE_DIR) {
     dirs.push(env.VELLUM_LOCKFILE_DIR);
@@ -37,19 +38,25 @@ function lockfilePaths(home: string, env: Env): string[] {
     env.XDG_CONFIG_HOME,
     env.APPDATA,
   ]) {
-    if (configHome && existsSync(configHome)) {
+    if (!configHome || !existsSync(configHome)) {
+      continue;
+    }
+    try {
       for (const name of readdirSync(configHome)) {
         if (/^vellum(-|$)/i.test(name)) {
           dirs.push(join(configHome, name));
         }
       }
+    } catch {
+      unlistable.push(configHome);
     }
   }
-  return dirs.flatMap((dir) =>
+  const lockfiles = dirs.flatMap((dir) =>
     [".vellum.lock.json", ".vellum.lockfile.json", "lockfile.json"].map(
       (name) => join(dir, name),
     ),
   );
+  return [...lockfiles, ...unlistable];
 }
 
 /**

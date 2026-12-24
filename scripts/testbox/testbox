@@ -46,6 +46,7 @@ setup() {
 }
 
 # Copies this checkout's tracked and new files into the box, replacing the last copy.
+# Committed there, because some tests read files from HEAD.
 # Ignored files stay behind on both sides, so the box keeps its own node_modules.
 push() {
   git -C "$repo" ls-files -co --exclude-standard -z |
@@ -57,7 +58,9 @@ push() {
       [ -d .git ] || git init -q
       git ls-files -z | xargs -0 -r rm -f --
       tar -xf -
-      git add -A' _ "$copy"
+      git add -A
+      git -c core.hooksPath=/dev/null -c user.name=testbox \
+        -c user.email=testbox@localhost commit -q --allow-empty -m copy' _ "$copy"
 }
 
 run_tests() {
