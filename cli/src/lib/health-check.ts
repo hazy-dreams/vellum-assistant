@@ -197,6 +197,12 @@ export async function checkHealth(
 
     clearTimeout(timeoutId);
 
+    if (response.status === 401) {
+      return {
+        status: "error (401)",
+        detail: "running, but the saved guardian token is missing or expired",
+      };
+    }
     if (!response.ok) {
       return { status: `error (${response.status})`, detail: null };
     }

@@ -5,8 +5,6 @@
  * once the guardian has recorded a decision here. These are deliberately
  * absent from the gateway's IPC surface, which the assistant can reach — a
  * plugin that could approve its own ingress would make the gate meaningless.
- * Guardian auth's loopback fallback still admits a tokenless same-host caller;
- * that is being closed in `edge-guardian` itself rather than worked around.
  *
  * The path segment names the ingress source. Plugins are the only source
  * today, so it resolves against plugin declarations.

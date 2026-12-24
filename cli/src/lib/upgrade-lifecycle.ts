@@ -20,7 +20,7 @@ import {
 } from "./docker.js";
 import { getStateDir } from "./environments/paths.js";
 import { getCurrentEnvironment } from "./environments/resolve.js";
-import { loadGuardianToken } from "./guardian-token.js";
+import { resolveGuardianAccessToken } from "./guardian-token.js";
 import { classifyReadyzResponse } from "./http-client.js";
 import { fetchReleases, resolveImageRefs } from "./platform-releases.js";
 import {
@@ -427,12 +427,12 @@ export async function broadcastUpgradeEvent(
   event: Record<string, unknown>,
 ): Promise<void> {
   try {
-    const token = loadGuardianToken(assistantId);
+    const token = await resolveGuardianAccessToken(gatewayUrl, assistantId);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (token?.accessToken) {
-      headers["Authorization"] = `Bearer ${token.accessToken}`;
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
     }
     await loopbackSafeFetch(`${gatewayUrl}/v1/admin/upgrade-broadcast`, {
       method: "POST",
@@ -456,12 +456,12 @@ export async function commitWorkspaceViaGateway(
   message: string,
 ): Promise<void> {
   try {
-    const token = loadGuardianToken(assistantId);
+    const token = await resolveGuardianAccessToken(gatewayUrl, assistantId);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (token?.accessToken) {
-      headers["Authorization"] = `Bearer ${token.accessToken}`;
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
     }
     await loopbackSafeFetch(`${gatewayUrl}/v1/admin/workspace-commit`, {
       method: "POST",
@@ -493,12 +493,12 @@ export async function rollbackMigrations(
     return false;
   }
   try {
-    const token = loadGuardianToken(assistantId);
+    const token = await resolveGuardianAccessToken(gatewayUrl, assistantId);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (token?.accessToken) {
-      headers["Authorization"] = `Bearer ${token.accessToken}`;
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
     }
     const body: Record<string, unknown> = {};
     if (targetDbVersion !== undefined) body.targetDbVersion = targetDbVersion;
