@@ -1101,8 +1101,8 @@ async function main() {
       auth: "none",
       handler: (req, _params, getClientIp) =>
         channelVerificationSessionProxy.handleResetBootstrap(
-          getClientIp(),
           req,
+          getClientIp(),
         ),
     },
     {

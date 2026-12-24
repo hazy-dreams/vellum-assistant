@@ -231,6 +231,7 @@ describe("guardian/init bootstrap secret", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(403);
@@ -250,6 +251,7 @@ describe("guardian/init bootstrap secret", () => {
         },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(403);
@@ -269,6 +271,7 @@ describe("guardian/init bootstrap secret", () => {
         },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(200);
@@ -291,6 +294,7 @@ describe("guardian/init bootstrap secret", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(200);
@@ -368,15 +372,14 @@ describe("guardian/init edge-proxy guard", () => {
           "x-forwarded-for": "127.0.0.1",
         },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
-      }),
-      // clientIp as it would be resolved from the spoofed header when
+      }), // clientIp as it would be resolved from the spoofed header when
       // GATEWAY_TRUST_PROXY is on.
       "127.0.0.1",
     );
 
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toBe("Bootstrap endpoint is local-only");
+    expect(body.error.code).toBe("FORBIDDEN");
   });
 });
 
@@ -389,6 +392,7 @@ describe("guardian/init one-time-use lockfile", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(200);
@@ -409,6 +413,7 @@ describe("guardian/init one-time-use lockfile", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
     expect(res1.status).toBe(200);
 
@@ -419,6 +424,7 @@ describe("guardian/init one-time-use lockfile", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
     expect(res2.status).toBe(403);
     const body = await res2.json();
@@ -436,8 +442,8 @@ describe("guardian/init one-time-use lockfile", () => {
       });
 
     // Fire two requests concurrently
-    const p1 = handler.handleGuardianInit(makeReq());
-    const p2 = handler.handleGuardianInit(makeReq());
+    const p1 = handler.handleGuardianInit(makeReq(), "127.0.0.1");
+    const p2 = handler.handleGuardianInit(makeReq(), "127.0.0.1");
 
     // Second request should be rejected immediately by in-memory guard
     const res2 = await p2;
@@ -459,6 +465,7 @@ describe("guardian/init one-time-use lockfile", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "cli", deviceId: "my-device" }),
       }),
+      "127.0.0.1",
     );
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -529,6 +536,7 @@ describe("guardian/init one-time-use lockfile", () => {
           clientReportedName: "Alices-MacBook-Pro.local",
         }),
       }),
+      "127.0.0.1",
     );
     expect(res.status).toBe(200);
 
@@ -570,7 +578,10 @@ describe("guardian/init multi-secret consumption tracking", () => {
   test("first secret is consumed but lock is deferred until all secrets used", async () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = `${SECRET_A},${SECRET_B}`;
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
-    const res = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const res = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
 
     expect(res.status).toBe(200);
     expect(consumedSecrets()).toEqual([0]);
@@ -581,11 +592,17 @@ describe("guardian/init multi-secret consumption tracking", () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = `${SECRET_A},${SECRET_B}`;
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const res1 = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const res1 = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
     expect(res1.status).toBe(200);
     expect(lockFileExists()).toBe(false);
 
-    const res2 = await handler.handleGuardianInit(makeInitRequest(SECRET_B));
+    const res2 = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_B),
+      "127.0.0.1",
+    );
     expect(res2.status).toBe(200);
     expect(lockFileExists()).toBe(true);
   });
@@ -594,10 +611,16 @@ describe("guardian/init multi-secret consumption tracking", () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = `${SECRET_A},${SECRET_B}`;
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const res1 = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const res1 = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
     expect(res1.status).toBe(200);
 
-    const res2 = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const res2 = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
     expect(res2.status).toBe(403);
     const body = await res2.json();
     expect(body.error).toBe("Bootstrap secret already used");
@@ -607,11 +630,14 @@ describe("guardian/init multi-secret consumption tracking", () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = `${SECRET_A},${SECRET_B}`;
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    await handler.handleGuardianInit(makeInitRequest(SECRET_A));
-    await handler.handleGuardianInit(makeInitRequest(SECRET_B));
+    await handler.handleGuardianInit(makeInitRequest(SECRET_A), "127.0.0.1");
+    await handler.handleGuardianInit(makeInitRequest(SECRET_B), "127.0.0.1");
     expect(lockFileExists()).toBe(true);
 
-    const res = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const res = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error).toContain("already");
@@ -621,8 +647,14 @@ describe("guardian/init multi-secret consumption tracking", () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = `${SECRET_A},${SECRET_B}`;
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const p1 = handler.handleGuardianInit(makeInitRequest(SECRET_A));
-    const res2 = await handler.handleGuardianInit(makeInitRequest(SECRET_A));
+    const p1 = handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
+    const res2 = await handler.handleGuardianInit(
+      makeInitRequest(SECRET_A),
+      "127.0.0.1",
+    );
 
     expect(res2.status).toBe(403);
     const body = await res2.json();
@@ -640,7 +672,12 @@ describe("guardian/reset-bootstrap", () => {
     expect(lockFileExists()).toBe(true);
 
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
-    const res = await handler.handleResetBootstrap("127.0.0.1");
+    const res = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
     expect(res.status).toBe(200);
     expect(lockFileExists()).toBe(false);
   });
@@ -649,24 +686,39 @@ describe("guardian/reset-bootstrap", () => {
     expect(lockFileExists()).toBe(false);
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const res = await handler.handleResetBootstrap("127.0.0.1");
+    const res = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
     expect(res.status).toBe(200);
   });
 
   test("rejects non-loopback clients", async () => {
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const res = await handler.handleResetBootstrap("192.168.1.100");
+    const res = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "192.168.1.100",
+    );
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toBe("Loopback-only endpoint");
+    expect(body.error.code).toBe("FORBIDDEN");
   });
 
   test("rejects without valid bootstrap secret when secrets are configured", async () => {
     process.env.GUARDIAN_BOOTSTRAP_SECRET = "some-secret";
     const handler = createChannelVerificationSessionProxyHandler(makeConfig());
 
-    const res = await handler.handleResetBootstrap("127.0.0.1");
+    const res = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error).toBe("Invalid bootstrap secret");
@@ -685,7 +737,7 @@ describe("guardian/reset-bootstrap", () => {
         headers: { "x-bootstrap-secret": "some-secret" },
       },
     );
-    const res = await handler.handleResetBootstrap("127.0.0.1", req);
+    const res = await handler.handleResetBootstrap(req, "127.0.0.1");
     expect(res.status).toBe(200);
     expect(lockFileExists()).toBe(false);
     expect(consumedSecrets()).toEqual([]);
@@ -718,7 +770,12 @@ describe("guardian/reset-bootstrap", () => {
     expect(blocked.status).toBe(403);
 
     // Reset clears the lock
-    const resetRes = await handler.handleResetBootstrap("127.0.0.1");
+    const resetRes = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
     expect(resetRes.status).toBe(200);
     expect(lockFileExists()).toBe(false);
 
@@ -751,7 +808,7 @@ describe("guardian/init bare-metal loopback gating", () => {
 
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toBe("Bootstrap endpoint is local-only");
+    expect(body.error.code).toBe("FORBIDDEN");
   });
 
   test("allows loopback clients in bare-metal mode", async () => {
@@ -831,6 +888,7 @@ describe("guardian/init request validation", () => {
           deviceId: "windows-device",
         }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(200);
@@ -846,6 +904,7 @@ describe("guardian/init request validation", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(400);
@@ -861,6 +920,7 @@ describe("guardian/init request validation", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ platform: "ios", deviceId: "test-device" }),
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(400);
@@ -876,10 +936,58 @@ describe("guardian/init request validation", () => {
         headers: { "Content-Type": "application/json" },
         body: "not json",
       }),
+      "127.0.0.1",
     );
 
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error).toBe("Invalid JSON body");
   });
+});
+
+describe("bootstrap endpoints in bare-metal mode refuse callers that only look local", () => {
+  const CALLERS: Array<[string, string, Record<string, string>]> = [
+    [
+      "a page rebound to loopback by DNS",
+      "http://site.example:7830",
+      { host: "site.example:7830" },
+    ],
+    [
+      "a cross-origin page",
+      "http://127.0.0.1:7830",
+      { host: "127.0.0.1:7830", origin: "https://site.example" },
+    ],
+    [
+      "a same-host tunnel",
+      "http://site.example",
+      { host: "site.example", "x-forwarded-for": "203.0.113.9" },
+    ],
+  ];
+
+  for (const [caller, base, headers] of CALLERS) {
+    test(caller, async () => {
+      const handler =
+        createChannelVerificationSessionProxyHandler(makeConfig());
+      const post = (path: string) =>
+        new Request(`${base}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ platform: "cli", deviceId: "device" }),
+        });
+
+      const init = await handler.handleGuardianInit(
+        post("/v1/guardian/init"),
+        "127.0.0.1",
+      );
+      expect(init.status).toBe(403);
+
+      writeFileSync(lockPath(), new Date().toISOString(), { mode: 0o600 });
+      const reset = await handler.handleResetBootstrap(
+        post("/v1/guardian/reset-bootstrap"),
+        "127.0.0.1",
+      );
+      expect(reset.status).toBe(403);
+      expect(lockFileExists()).toBe(true);
+    });
+  }
 });
