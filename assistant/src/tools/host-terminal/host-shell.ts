@@ -50,6 +50,7 @@ import {
   toToolInputSchema,
 } from "../shared/zod-tool-schema.js";
 import { buildSanitizedEnv } from "../terminal/safe-env.js";
+import { withTestEnvGuard } from "../terminal/test-env-guard.js";
 import type {
   ToolContext,
   ToolDefinition,
@@ -96,7 +97,7 @@ function buildHostBashProxyEnv(conversationId: string): Record<string, string> {
   // Secret binding for reveal-derived chat authority. See reveal-nonce.ts.
   env.__REVEAL_NONCE = conversationRevealNonce(conversationId);
   applyActivePluginName(env, conversationId);
-  return env;
+  return withTestEnvGuard(env);
 }
 
 /**

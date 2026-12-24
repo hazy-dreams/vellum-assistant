@@ -16,6 +16,7 @@ import {
 
 import { getGatewayInternalBaseUrl } from "../../config/env.js";
 import { getDataDir, getWorkspaceDir } from "../../util/platform.js";
+import { withTestEnvGuard } from "./test-env-guard.js";
 
 export const SAFE_ENV_VARS = [
   "PATH",
@@ -251,6 +252,7 @@ function stripBunNodeShimDirs(
  * independent of what is present in process.env.
  */
 export const ALWAYS_INJECTED_ENV_VARS = [
+  "BUN_OPTIONS",
   "INTERNAL_GATEWAY_BASE_URL",
   "SPECIES",
   "VELLUM_DATA_DIR",
@@ -374,7 +376,7 @@ export function buildSanitizedEnv(
     hostPlatform,
     options?.execPath ?? process.execPath,
   );
-  return env;
+  return withTestEnvGuard(env);
 }
 
 function prependWindowsAssistantDir(

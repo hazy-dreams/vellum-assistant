@@ -18,6 +18,7 @@ import type {
   McpTransport,
   ResolvedMcpServerConfig,
 } from "../config/schemas/mcp.js";
+import { withTestEnvGuard } from "../tools/terminal/test-env-guard.js";
 import { getLogger } from "../util/logger.js";
 import {
   resolveMcpOAuthCredentialTarget,
@@ -390,7 +391,10 @@ export class McpClient {
           command: config.command,
           args: config.args,
           env: config.env
-            ? ({ ...process.env, ...config.env } as Record<string, string>)
+            ? withTestEnvGuard({
+                ...process.env,
+                ...config.env,
+              } as Record<string, string>)
             : undefined,
         });
       case "sse":

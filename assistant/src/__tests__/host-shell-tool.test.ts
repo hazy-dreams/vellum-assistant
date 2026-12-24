@@ -55,6 +55,7 @@ mock.module("../daemon/host-bash-proxy.js", () => ({
 
 import { buildShellInvocation } from "@vellumai/environments/shell";
 
+import { withTestEnvGuard } from "../tools/terminal/test-env-guard.js";
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 import { assertNotLiveDb } from "./assert-not-live-db.js";
 
@@ -873,7 +874,7 @@ describe("host_bash — proxy delegation", () => {
     expect(spawnCalls.length).toBe(1);
   });
 
-  test("propagates only __CONVERSATION_ID to proxy when no routing env is set", async () => {
+  test("propagates no routing env to proxy when none is set", async () => {
     const envSnapshot = captureEnv(ROUTING_ENV_KEYS);
     for (const key of ROUTING_ENV_KEYS) {
       delete process.env[key];
@@ -894,6 +895,7 @@ describe("host_bash — proxy delegation", () => {
       expect(result).toBe(proxyResult);
       expect(calls.length).toBe(1);
       expect(calls[0].input.env).toEqual({
+        BUN_OPTIONS: withTestEnvGuard({}).BUN_OPTIONS,
         __CONVERSATION_ID: "test-conversation",
         __REVEAL_NONCE: expect.any(String),
       });
@@ -928,6 +930,7 @@ describe("host_bash — proxy delegation", () => {
         VELLUM_DATA_DIR: join(FAKE_INSTANCE_WS, "data"),
         VELLUM_ENVIRONMENT: "local",
         INTERNAL_GATEWAY_BASE_URL: "http://127.0.0.1:7830",
+        BUN_OPTIONS: withTestEnvGuard({}).BUN_OPTIONS,
         __CONVERSATION_ID: "test-conversation",
         __REVEAL_NONCE: expect.any(String),
       });
