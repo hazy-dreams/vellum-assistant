@@ -1,7 +1,11 @@
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 
-import { restartAssistant } from "@/assistant/api";
+import { lifecycleService } from "@/assistant/lifecycle-service";
+import {
+  type RemoteRestartOutcome,
+  restartRemoteAssistant,
+} from "@/domains/settings/restart-remote-assistant";
 import { useTranslation } from "@/i18n";
 import { isCliWakeableAssistant } from "@/lib/local-mode";
 import {
@@ -12,6 +16,13 @@ import {
 import { Button } from "@vellumai/design-library/components/button";
 import { ConfirmDialog } from "@vellumai/design-library/components/confirm-dialog";
 import { toast } from "@vellumai/design-library/components/toast";
+
+const REMOTE_FAILURE_KEYS = {
+  "not-back": "restartAssistant.toastNotBack",
+  refused: "restartAssistant.toastFailed",
+  "too-old": "restartAssistant.toastTooOld",
+  unreachable: "restartAssistant.toastUnreachable",
+} as const satisfies Record<Exclude<RemoteRestartOutcome, "back">, string>;
 
 async function restartLocalAssistant(
   assistantId: string,
@@ -50,38 +61,41 @@ export function RestartAssistant({
     setConfirmOpen(false);
     setRestarting(true);
     try {
-      // A platform-hosted assistant (`is_local === false`) is always restarted
-      // through the platform API — running the local CLI sleep/wake against it
-      // would target a non-existent on-machine assistant. The CLI path is only
-      // taken for a local-kind assistant when a host is present to run it and
-      // wake operates on it. Mirrors the web-UI restart behavior.
+      // The CLI on this machine works even when the gateway is down. From
+      // anywhere else, only the assistant itself can start the restart.
       const isCli =
         isLocal &&
         isLocalModeHostAvailable() &&
         isCliWakeableAssistant(assistantId);
 
+      const announceRestarting = () =>
+        toast.info(t("restartAssistant.toastRestarting"));
+      let failure: string | undefined;
       if (isCli) {
+        announceRestarting();
         const result = await restartLocalAssistant(
           assistantId,
           t("restartAssistant.failStop"),
           t("restartAssistant.failStart"),
         );
-        if (result.ok) {
-          toast.success(t("restartAssistant.toastRestarting"));
-        } else {
-          toast.error(result.error ?? t("restartAssistant.toastFailed"));
+        if (!result.ok) {
+          failure = result.error ?? t("restartAssistant.toastFailed");
         }
       } else {
-        const result = await restartAssistant(assistantId);
-        if (result.ok) {
-          toast.success(t("restartAssistant.toastRestarting"));
-        } else {
-          const detail =
-            typeof result.error?.detail === "string"
-              ? result.error.detail
-              : t("restartAssistant.toastFailed");
-          toast.error(detail);
+        const outcome = await restartRemoteAssistant(
+          assistantId,
+          announceRestarting,
+        );
+        if (outcome !== "back") {
+          failure = t(REMOTE_FAILURE_KEYS[outcome]);
         }
+      }
+
+      if (failure === undefined) {
+        lifecycleService.triggerReachabilityProbe();
+        toast.success(t("restartAssistant.toastBack"));
+      } else {
+        toast.error(failure);
       }
     } catch {
       toast.error(t("restartAssistant.toastFailed"));

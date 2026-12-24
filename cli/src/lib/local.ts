@@ -499,6 +499,8 @@ export function generateLocalSigningKey(): string {
 }
 
 type DaemonStartOptions = {
+  /** Lets the assistant restart itself through this CLI. */
+  assistantId?: string;
   foreground?: boolean;
   defaultWorkspaceConfigPath?: string;
   requireReady?: boolean;
@@ -569,6 +571,63 @@ function applyDaemonEnvOverrides(
   env.CES_BOOTSTRAP_SOCKET_DIR = bootstrapDir;
   mkdirSync(bootstrapDir, { recursive: true });
   applyIpcSocketDirOverride(env);
+  applySelfRestartEnv(env, options?.assistantId);
+}
+
+/**
+ * Settings a restart needs that a packaged assistant is not given: the ones the
+ * CLI reads to stop and start everything, and the ones the gateway inherits.
+ */
+const RESTART_ENV = [
+  "VELLUM_LOCKFILE_DIR",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "NGINX_BIN",
+  "VELLUM_BUN",
+  "VELLUM_DEVICE_ID",
+  "VELLUM_NGINX_INGRESS_PORT",
+  "GATEWAY_HOST",
+  "GATEWAY_TRUST_PROXY",
+  "ROUTING_ENTRIES",
+  "RUNTIME_TIMEOUT_MS",
+  "VELAY_BASE_URL",
+  "VELLUM_BACKUP_DIR",
+];
+
+/**
+ * Tell the assistant how to restart itself through this CLI. `unsetEnv` names
+ * what only the assistant was given, so a restart it launches does not hand
+ * its settings and signing key on to the other services. `setEnv` holds
+ * the {@link RESTART_ENV} this CLI was started with.
+ */
+export function applySelfRestartEnv(
+  env: Record<string, string | undefined>,
+  assistantId: string | undefined,
+): void {
+  delete env.VELLUM_SELF_RESTART;
+  if (!assistantId) {
+    return;
+  }
+  env.VELLUM_SELF_RESTART = JSON.stringify({
+    command: [
+      process.execPath,
+      ...(isCompiledCli() ? [] : [process.argv[1]]),
+      "restart",
+      assistantId,
+      "--detach",
+    ],
+    unsetEnv: [
+      "VELLUM_SELF_RESTART",
+      ...Object.keys(env).filter((key) => process.env[key] === undefined),
+    ],
+    setEnv: Object.fromEntries(
+      RESTART_ENV.flatMap((key) => {
+        const value = process.env[key];
+        return value === undefined ? [] : [[key, value]];
+      }),
+    ),
+  });
 }
 
 function logDaemonReadiness(

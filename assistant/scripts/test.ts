@@ -28,6 +28,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import "../../scripts/testbox/guard";
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------

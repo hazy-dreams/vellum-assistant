@@ -75,6 +75,7 @@ import type {
   AgentLoopExitReason,
   CheckpointDecision,
   CheckpointInfo,
+  ExitReason,
 } from "../agent/loop.js";
 import { recordUsageEstimate } from "../agent/usage-calibration.js";
 import type { InterfaceId } from "../channels/types.js";
@@ -617,11 +618,12 @@ interface WakeDrainTarget {
  */
 async function kickWakeDrainQueue(
   conversation: WakeDrainTarget,
+  reason: QueueDrainReason,
   origin: string,
   logContext: { conversationId: string; source: string },
 ): Promise<void> {
   try {
-    await conversation.kickDrainQueue?.("loop_complete", origin);
+    await conversation.kickDrainQueue?.(reason, origin);
   } catch (err) {
     log.warn(
       { ...logContext, err },
@@ -963,6 +965,7 @@ export async function wakeAgentForOpportunity(
     conversation.abortController = wakeAbortController;
     conversation.currentTurnCronRunId = opts.cronRunId;
     let restoreTurnScope = (): void => {};
+    let drainReason: QueueDrainReason = "loop_complete";
     releaseWake = async () => {
       // Restore scope before publishing idle. Waiters can acquire immediately.
       if (!ownsWake()) {
@@ -983,10 +986,12 @@ export async function wakeAgentForOpportunity(
           conversation.releaseProcessing(processingOwner);
         }
       }
-      await kickWakeDrainQueue(conversation, "agent_wake_cleanup", {
-        conversationId,
-        source,
-      });
+      await kickWakeDrainQueue(
+        conversation,
+        drainReason,
+        "agent_wake_cleanup",
+        { conversationId, source },
+      );
     };
     if (opts.personaOverride) {
       conversation.wakePersonaOverride = opts.personaOverride;
@@ -1613,7 +1618,14 @@ export async function wakeAgentForOpportunity(
       }
       goLive(checkpoint.history);
       await flushPendingTail(checkpoint.history);
-      return wakeAbortController.signal.aborted ? "handoff" : "continue";
+      if (wakeAbortController.signal.aborted) {
+        return "handoff";
+      }
+      // A hint that isn't in the history is lost when this run ends, so a wake
+      // that has one finishes its work before a waiting message runs.
+      return wakeHintMessageCount === 0 && conversation.canHandoffAtCheckpoint()
+        ? "handoff"
+        : "continue";
     };
 
     let runError: Error | null = null;
@@ -1771,40 +1783,42 @@ export async function wakeAgentForOpportunity(
       syncWakeLoopSystemPrompt();
 
       let updatedHistory: Message[];
+      let pauseReason: ExitReason | null;
       try {
-        ({ history: updatedHistory } = await conversation.agentLoop.run({
-          messages: runInput,
-          signal: wakeAbortController.signal,
-          onEvent,
-          requestId: `wake:${source}`,
-          onCheckpoint,
-          // Route through the caller-supplied call site (defaults to
-          // `mainAgent` so a normal user-turn wake shares the user's chat
-          // selection). Without an explicit callSite, the resolver in
-          // `RetryProvider` and the routing in `CallSiteRoutingProvider`
-          // short-circuit and silently drop both per-callsite config and the
-          // pinned `overrideProfile` below.
-          callSite,
-          supportsDynamicUi: conversationSupportsDynamicUi(conversation),
-          trust: wakeTrust,
-          overrideProfile,
-          forceOverrideProfile,
-          // The wake's compaction lives in the pre-run gate above
-          // (`conversation.maybeCompact()`), never in the loop: the in-loop
-          // budget gate and overflow-recovery ladder stay disabled because
-          // the wake's tail accounting holds external indexes into the
-          // returned history (`baselineLength` + hint count), which an
-          // in-loop compaction rebase would invalidate. `maxInputTokens` is
-          // still supplied for tool-result truncation.
-          resolveContextWindow: () => ({
-            maxInputTokens: effectiveContextWindow.maxInputTokens,
-            overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
-          }),
-          modelProfileKey,
-          ...(conversation.modelOverride
-            ? { model: conversation.modelOverride }
-            : {}),
-        }));
+        ({ history: updatedHistory, exitReason: pauseReason } =
+          await conversation.agentLoop.run({
+            messages: runInput,
+            signal: wakeAbortController.signal,
+            onEvent,
+            requestId: `wake:${source}`,
+            onCheckpoint,
+            // Route through the caller-supplied call site (defaults to
+            // `mainAgent` so a normal user-turn wake shares the user's chat
+            // selection). Without an explicit callSite, the resolver in
+            // `RetryProvider` and the routing in `CallSiteRoutingProvider`
+            // short-circuit and silently drop both per-callsite config and the
+            // pinned `overrideProfile` below.
+            callSite,
+            supportsDynamicUi: conversationSupportsDynamicUi(conversation),
+            trust: wakeTrust,
+            overrideProfile,
+            forceOverrideProfile,
+            // The wake's compaction lives in the pre-run gate above
+            // (`conversation.maybeCompact()`), never in the loop: the in-loop
+            // budget gate and overflow-recovery ladder stay disabled because
+            // the wake's tail accounting holds external indexes into the
+            // returned history (`baselineLength` + hint count), which an
+            // in-loop compaction rebase would invalidate. `maxInputTokens` is
+            // still supplied for tool-result truncation.
+            resolveContextWindow: () => ({
+              maxInputTokens: effectiveContextWindow.maxInputTokens,
+              overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
+            }),
+            modelProfileKey,
+            ...(conversation.modelOverride
+              ? { model: conversation.modelOverride }
+              : {}),
+          }));
       } catch (err) {
         // An over-window throw on a compaction-suppressed wake is the
         // suppression contract's failure mode, not a generic loop error —
@@ -1880,6 +1894,12 @@ export async function wakeAgentForOpportunity(
           CLEAN_NO_OUTPUT_EXIT_REASONS.has(terminalExitReason))
       ) {
         recordTerminalExit("aborted_during_tools");
+      }
+
+      // The loop emits no exit event for a handoff, so record it here.
+      if (pauseReason === "handoff" && !wakeAbortController.signal.aborted) {
+        drainReason = "checkpoint_handoff";
+        persistExitReason(drainReason);
       }
 
       // The loop swallows provider rejections into a graceful no-output

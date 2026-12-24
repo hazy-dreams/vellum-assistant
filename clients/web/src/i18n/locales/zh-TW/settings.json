@@ -1677,8 +1677,12 @@
     "confirmTitle": "重新啟動助理",
     "failStart": "啟動助理失敗。",
     "failStop": "停止助理失敗。",
+    "toastBack": "助理已恢復運作。",
     "toastFailed": "重新啟動助理失敗。",
-    "toastRestarting": "助理正在重新啟動。"
+    "toastNotBack": "助理尚未恢復。請檢查執行助理的電腦。",
+    "toastRestarting": "助理正在重新啟動。",
+    "toastTooOld": "此助理版本過舊，無法從這裡重新啟動。請先更新。",
+    "toastUnreachable": "無法連線到助理以重新啟動。請在執行助理的電腦上重新啟動。"
   },
   "retireAssistant": {
     "button": "停用助理"

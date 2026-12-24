@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+bun ../scripts/testbox/guard.ts || exit 1
+
 # ---------------------------------------------------------------------------
 # Test runner with full process isolation for Bun mock.module conflicts
 #

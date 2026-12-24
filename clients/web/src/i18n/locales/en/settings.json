@@ -1782,8 +1782,12 @@
     "confirmTitle": "Restart Assistant",
     "failStart": "Failed to start assistant.",
     "failStop": "Failed to stop assistant.",
+    "toastBack": "Assistant is back.",
     "toastFailed": "Failed to restart assistant.",
-    "toastRestarting": "Assistant is restarting."
+    "toastNotBack": "The assistant hasn't come back yet. Check the computer it runs on.",
+    "toastRestarting": "Assistant is restarting.",
+    "toastTooOld": "This assistant is too old to restart from here. Update it first.",
+    "toastUnreachable": "Couldn't reach the assistant to restart it. Restart it on the computer it runs on."
   },
   "retireAssistant": {
     "button": "Retire Assistant"

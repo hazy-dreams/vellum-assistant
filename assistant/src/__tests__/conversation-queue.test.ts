@@ -373,6 +373,7 @@ import { Conversation } from "../daemon/conversation.js";
 import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { trackWaitingChannelTurn } from "../daemon/waiting-channel-turns.js";
+import { wakeAgentForOpportunity } from "../runtime/agent-wake.js";
 
 type ConversationWithWorkspaceDeps = Conversation & {
   getWorkspaceGitService?: (_workspaceDir: string) => {
@@ -3204,6 +3205,55 @@ describe("Conversation checkpoint handoff", () => {
     expect(events.some((e) => e.type === "generation_handoff")).toBe(true);
     expect(conversation.isProcessing()).toBe(false);
     expect(pendingRuns).toHaveLength(1);
+  });
+
+  test("a message sent during a wake runs at the wake's next checkpoint", async () => {
+    const conversation = makeConversation();
+    await conversation.loadFromDb();
+
+    const wake = wakeAgentForOpportunity(
+      {
+        conversationId: "conv-1",
+        hint: "Background command completed",
+        source: "background-tool",
+        persistTriggerAsEvent: true,
+      },
+      { resolveTarget: async () => conversation },
+    );
+    await waitForPendingRun(1);
+
+    conversation.enqueueMessage({ content: "msg-1", requestId: "req-1" });
+    const run = pendingRuns[0];
+    const history: Message[] = [
+      ...run.messages,
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tu-1", name: "bash", input: {} }],
+      },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "tu-1", content: "ok" }],
+      },
+    ];
+    expect(
+      await run.onCheckpoint!({
+        turnIndex: 0,
+        toolCount: 1,
+        hasToolUse: true,
+        history,
+      }),
+    ).toBe("handoff");
+    run.resolve(history);
+
+    await waitForPendingRun(2);
+    expect(JSON.stringify(pendingRuns[1].messages)).toContain("msg-1");
+    expect(JSON.stringify(pendingRuns[1].messages)).toContain("tu-1");
+    expect(JSON.stringify(pendingRuns[1].messages)).toContain(
+      "Background command completed",
+    );
+    await resolveRun(1);
+    await wake;
+    await waitForCondition(() => !conversation.isProcessing());
   });
 
   test("onCheckpoint returns continue when queue is empty", async () => {

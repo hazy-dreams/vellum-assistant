@@ -20,7 +20,7 @@ Upstream Vellum merges and every change since are in Git history and the pull re
 
 ## Checking the source
 
-Use a separate checkout, never a running runtime tree. Tool versions are pinned in `.tool-versions`, `.nvmrc`, the package manifests and `bun.lock`; put the pinned `bun` and `bunx` on PATH.
+Use a separate checkout, never a running runtime tree. On the machine that runs the assistant, run every test in the [test box](scripts/testbox/README.md); the test commands below are for inside it or for another machine. Tool versions are pinned in `.tool-versions`, `.nvmrc`, the package manifests and `bun.lock`; put the pinned `bun` and `bunx` on PATH.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -59,7 +59,7 @@ Never run a build inside the live runtime, replace an installed app by hand, or 
 ## Maintenance rules
 
 1. Branch from current `main` in a separate worktree. Leave unrelated work alone.
-2. Add the smallest regression test, fix the bug, and run the relevant checks. Routine adapter tests don't make live subscription calls.
+2. Add the smallest regression test, fix the bug, and run the relevant checks in the test box. Routine adapter tests don't make live subscription calls.
 3. Review the whole diff, new files included, for personal paths, secrets, private state and build artifacts. The pre-commit hook checks for real-looking emails and phone numbers.
 4. Merge to `main` only with explicit approval, without force-pushing. A merge doesn't ship: `clients/macos/scripts/release.ts --publish` releases `main` and needs its own approval. Inherited upstream workflows can publish artifacts or send notifications, so don't dispatch them or create `release/v*` branches without separate approval.
 5. A deployment is its own approved step. Don't call something installed until the running processes and the intended source and artifact hashes are checked.

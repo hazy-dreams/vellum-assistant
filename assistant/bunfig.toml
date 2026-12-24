@@ -6,6 +6,7 @@ root = "./src"
 # Order matters: the verifier reads state set by the main preload, so it
 # MUST be listed second. See test-preload-verifier.ts for context.
 preload = [
+  "../scripts/testbox/guard.ts",
   "./src/__tests__/test-preload.ts",
   "./src/__tests__/test-preload-verifier.ts",
 ]

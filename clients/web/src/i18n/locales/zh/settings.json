@@ -1677,8 +1677,12 @@
     "confirmTitle": "重启助手",
     "failStart": "启动助手失败。",
     "failStop": "停止助手失败。",
+    "toastBack": "助手已恢复运行。",
     "toastFailed": "重启助手失败。",
-    "toastRestarting": "助手正在重启。"
+    "toastNotBack": "助手尚未恢复。请检查运行助手的电脑。",
+    "toastRestarting": "助手正在重启。",
+    "toastTooOld": "此助手版本过旧，无法从这里重启。请先更新。",
+    "toastUnreachable": "无法连接到助手以重启。请在运行助手的电脑上重启。"
   },
   "retireAssistant": {
     "button": "停用助手"

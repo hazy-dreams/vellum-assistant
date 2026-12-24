@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -141,6 +142,30 @@ describe("tests started from the assistant's shell", () => {
       workspace: join(root, "swapped"),
       childOptions: "",
     });
+  });
+
+  test.each([
+    ["a folder deep in the repo", "src", "./toy.test.ts"],
+    ["a folder outside the repo", "..", "./repo/src/toy.test.ts"],
+  ])("runs the repo's own guard from %s", (_name, folder, target) => {
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "scripts", "testbox"), { recursive: true });
+    mkdirSync(join(repo, "src"), { recursive: true });
+    writeFileSync(
+      join(repo, "scripts", "testbox", "guard.ts"),
+      `console.error("repo guard"); process.exit(1);\n`,
+    );
+    copyFileSync(join(srcDir, "toy.test.ts"), join(repo, "src", "toy.test.ts"));
+    // Isolated, so only the repo's guard can refuse.
+    const env = withTestEnvGuard({
+      PATH: process.env.PATH,
+      RECORD: record,
+    }) as Record<string, string>;
+    const result = run(join(repo, folder), `"$BUN" test ${target}`, env);
+
+    expect(result.recorded).toBeUndefined();
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("repo guard");
   });
 
   test("removes only itself for the helpers an isolated test starts", () => {

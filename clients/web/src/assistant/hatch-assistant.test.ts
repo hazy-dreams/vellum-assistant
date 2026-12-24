@@ -32,7 +32,6 @@ mock.module("@/generated/api/sdk.gen", () => ({
   assistantsBackupsRetrieve: noop,
   assistantsHatchCreate: hatchCreateMock,
   assistantsList: noop,
-  assistantsRestartDetailCreate: noop,
   assistantsRetireDetailDestroy: noop,
   assistantsRetrieve: noop,
 }));

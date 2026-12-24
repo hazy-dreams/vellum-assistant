@@ -6,4 +6,4 @@
 # `import { app, BrowserWindow, ipcMain, … } from "electron"` at top level.
 # The shim provides just enough surface that imports succeed; individual
 # tests still mock specific call sites they exercise.
-preload = ["./test-setup.ts"]
+preload = ["../../scripts/testbox/guard.ts", "./test-setup.ts"]

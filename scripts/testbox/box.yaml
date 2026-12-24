@@ -1,0 +1,95 @@
+# The test box: a Linux VM for tests, throwaway assistants and cleanup scripts.
+# Nothing in it may reach the assistant that runs on this Mac. See README.md.
+vmType: vz
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+    digest: "sha256:50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e"
+disk: 40GiB
+user:
+  name: box
+  home: /home/box
+
+# No folder from the Mac is visible inside.
+mounts: []
+# The box can't open services on the Mac's 127.0.0.1 (gateway, daemon, Qdrant).
+networkOpts:
+  hostLoopback: false
+# Lima copies every port opened in the box onto the Mac unless told not to, where it
+# could take a live port.
+portForwards:
+  - guestIP: 0.0.0.0
+    guestIPMustBeZero: false
+    proto: any
+    ignore: true
+propagateProxyEnv: false
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+containerd:
+  system: false
+  user: false
+
+provision:
+  # A live assistant can also be served on the Mac's LAN or Tailscale address. Block all
+  # private addresses except Lima's own link.
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+      cat > /etc/nftables.conf <<'EOF'
+      #!/usr/sbin/nft -f
+      table inet sealed
+      delete table inet sealed
+      table inet sealed {
+        chain output {
+          type filter hook output priority 0; policy accept;
+          oifname "lo" accept
+          ip daddr 192.168.5.0/24 accept
+          ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } reject
+          ip6 daddr fc00::/7 reject
+        }
+      }
+      EOF
+      systemctl enable nftables
+      nft -f /etc/nftables.conf
+      # Tells guard.ts that tests may run here, even next to a throwaway assistant.
+      touch /etc/vellum-testbox
+  # Powers the box off after 30 minutes with no testbox command running, so a forgotten
+  # one gives its memory back.
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+      install -m 666 /dev/null /run/testbox-in-use
+      cat > /usr/local/sbin/testbox-idle <<'EOF'
+      #!/bin/bash
+      exec 9</run/testbox-in-use
+      if ! flock -n -x 9; then
+        touch /run/testbox-in-use
+      elif (($(date +%s) - $(stat -c %Y /run/testbox-in-use) >= 1800)); then
+        systemctl poweroff
+      fi
+      EOF
+      chmod +x /usr/local/sbin/testbox-idle
+      cat > /etc/systemd/system/testbox-idle.service <<'EOF'
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/testbox-idle
+      EOF
+      cat > /etc/systemd/system/testbox-idle.timer <<'EOF'
+      [Timer]
+      OnActiveSec=1min
+      OnUnitActiveSec=1min
+      AccuracySec=1s
+      EOF
+      systemctl daemon-reload
+      systemctl start testbox-idle.timer
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+      command -v unzip >/dev/null && command -v zip >/dev/null && command -v rg >/dev/null && command -v g++ >/dev/null && exit 0
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq
+      apt-get install -y -qq build-essential git python3 ripgrep unzip zip
