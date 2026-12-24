@@ -191,18 +191,28 @@ describe("channel-verification-session-proxy guardian init", () => {
     const config = makeConfig();
     const handler = createChannelVerificationSessionProxyHandler(config);
 
-    const response = await handler.handleResetBootstrap("192.168.1.100");
+    const response = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "192.168.1.100",
+    );
 
     expect(response.status).toBe(403);
     const body = await response.json();
-    expect(body.error).toBe("Loopback-only endpoint");
+    expect(body.error.code).toBe("FORBIDDEN");
   });
 
   it("allows handleResetBootstrap from loopback IP", async () => {
     const config = makeConfig();
     const handler = createChannelVerificationSessionProxyHandler(config);
 
-    const response = await handler.handleResetBootstrap("127.0.0.1");
+    const response = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -213,7 +223,12 @@ describe("channel-verification-session-proxy guardian init", () => {
     const config = makeConfig();
     const handler = createChannelVerificationSessionProxyHandler(config);
 
-    const response = await handler.handleResetBootstrap("::1");
+    const response = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "::1",
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -225,7 +240,12 @@ describe("channel-verification-session-proxy guardian init", () => {
     const config = makeConfig();
     const handler = createChannelVerificationSessionProxyHandler(config);
 
-    const response = await handler.handleResetBootstrap("127.0.0.1");
+    const response = await handler.handleResetBootstrap(
+      new Request("http://localhost:7830/v1/guardian/reset-bootstrap", {
+        method: "POST",
+      }),
+      "127.0.0.1",
+    );
 
     expect(response.status).toBe(403);
     const body = await response.json();

@@ -19,8 +19,25 @@ import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
 import { VELAY_FORWARDED_HEADER } from "../../velay/bridge-utils.js";
 import { requestArrivedViaEdgeProxy } from "../edge-forwarded-header.js";
+import { enforceLoopbackOnly, rejectBrowserOrigin } from "../loopback-guard.js";
 
 const log = getLogger("channel-verification-session-proxy");
+
+/**
+ * Only a local process may use the bootstrap endpoints. The Host and Origin
+ * checks matter as much as the peer address: a page in the user's browser also
+ * connects over loopback, and DNS rebinding lets it read the response.
+ */
+function rejectNonLocalCaller(
+  req: Request,
+  clientIp: string,
+  auditTag: string,
+): Response | null {
+  return (
+    enforceLoopbackOnly(req, clientIp, auditTag) ??
+    rejectBrowserOrigin(req, clientIp, auditTag)
+  );
+}
 
 /**
  * Parse the ordered list of valid bootstrap secrets from GUARDIAN_BOOTSTRAP_SECRET.
@@ -151,7 +168,7 @@ export function createChannelVerificationSessionProxyHandler(
 
     async handleGuardianInit(
       req: Request,
-      clientIp?: string,
+      clientIp: string,
     ): Promise<Response> {
       // Defense-in-depth: reject requests that arrived via the Velay HTTP
       // bridge. The bridge injects this header unconditionally; the path
@@ -221,34 +238,12 @@ export function createChannelVerificationSessionProxyHandler(
 
       // Bare-metal mode: restrict to loopback callers only. Without a
       // bootstrap secret the lockfile is the sole guard, so a remote
-      // client that can reach the gateway (e.g. via ngrok) must not be
-      // able to race the legitimate local user.
+      // client that can reach the gateway (e.g. via ngrok) or a page in the
+      // user's browser must not be able to race the legitimate local user.
       if (!isManaged && expectedSecrets.length === 0) {
-        // A genuine local bootstrap caller connects directly over loopback and
-        // never sets X-Forwarded-For. Its presence means the request was
-        // relayed by a proxy — and when GATEWAY_TRUST_PROXY is enabled the
-        // `clientIp` below is derived from that (client-spoofable) header, so a
-        // remote caller could forge `X-Forwarded-For: 127.0.0.1` and pass the
-        // loopback check. Reject on the header's presence instead of trusting
-        // it. Mirrors the same guard on /v1/pair.
-        if (req.headers.get("x-forwarded-for")) {
-          log.warn(
-            "Guardian init rejected — X-Forwarded-For present in bare-metal mode",
-          );
-          return Response.json(
-            { error: "Bootstrap endpoint is local-only" },
-            { status: 403 },
-          );
-        }
-        if (clientIp && !isLoopbackAddress(clientIp)) {
-          log.warn(
-            { clientIp },
-            "Guardian init rejected — non-loopback client in bare-metal mode",
-          );
-          return Response.json(
-            { error: "Bootstrap endpoint is local-only" },
-            { status: 403 },
-          );
+        const guardError = rejectNonLocalCaller(req, clientIp, "guardian-init");
+        if (guardError) {
+          return guardError;
         }
       }
       // Resolve the index of the provided secret within the ordered list.
@@ -438,21 +433,16 @@ export function createChannelVerificationSessionProxyHandler(
     },
 
     async handleResetBootstrap(
-      clientIp?: string,
-      req?: Request,
+      req: Request,
+      clientIp: string,
     ): Promise<Response> {
-      if (req?.headers.get(VELAY_FORWARDED_HEADER)) {
-        log.warn("Guardian reset-bootstrap rejected — Velay-bridged request");
-        return Response.json(
-          { error: "Reset endpoint is not accessible via tunnel" },
-          { status: 403 },
-        );
-      }
-      if (clientIp && !isLoopbackAddress(clientIp)) {
-        return Response.json(
-          { error: "Loopback-only endpoint" },
-          { status: 403 },
-        );
+      const guardError = rejectNonLocalCaller(
+        req,
+        clientIp,
+        "guardian-reset-bootstrap",
+      );
+      if (guardError) {
+        return guardError;
       }
 
       // When bootstrap secrets are configured, require a valid one to
@@ -461,7 +451,7 @@ export function createChannelVerificationSessionProxyHandler(
       // resets on Docker deployments where secrets are ephemeral.
       const expectedSecrets = parseBootstrapSecrets();
       if (expectedSecrets.length > 0) {
-        const provided = req?.headers.get("x-bootstrap-secret");
+        const provided = req.headers.get("x-bootstrap-secret");
         if (!provided || !expectedSecrets.includes(provided)) {
           return Response.json(
             { error: "Invalid bootstrap secret" },
