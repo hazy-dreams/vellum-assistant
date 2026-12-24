@@ -45,9 +45,8 @@ setup() {
     rm -r "$dl"
   fi
   if [[ ! -d $home/vm/box ]]; then
-    local cpus
-    cpus=$(sysctl -n hw.ncpu)
-    lima create --name=box --cpus=$((cpus < 8 ? cpus : 8)) "$here/box.yaml"
+    lima create --name=box --cpus=$(($(sysctl -n hw.ncpu) / 2)) \
+      --memory=$(($(sysctl -n hw.memsize) / 2 ** 31)) "$here/box.yaml"
   fi
   lima start box
 }
