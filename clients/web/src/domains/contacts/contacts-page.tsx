@@ -592,7 +592,7 @@ export function ContactsPage({
 
   const handleContactSetupChannel = useCallback(
     (type: string) => {
-      if (!onStartSetupConversation) {
+      if (!onStartSetupConversation || !selectedContact) {
         return;
       }
       const info = availableChannels.find((ch) => ch.id === type);
@@ -603,9 +603,11 @@ export function ContactsPage({
       if (!prompt) {
         return;
       }
-      onStartSetupConversation(prompt);
+      onStartSetupConversation(
+        `${prompt} The contact is ${selectedContact.displayName}.`,
+      );
     },
-    [availableChannels, onStartSetupConversation],
+    [availableChannels, onStartSetupConversation, selectedContact],
   );
 
   const handleGuardianEnableChannel = useCallback(
