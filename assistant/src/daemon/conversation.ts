@@ -1438,9 +1438,8 @@ export class Conversation {
     }
 
     // The injection-time personal-memory gate, so rehydration of the persisted
-    // blocks admits exactly the actors injection would. The shared helper folds
-    // in the HTTP-auth-disabled dev bypass, so a turn with no bound actor
-    // resolves the same way on both paths.
+    // blocks admits exactly the actors injection would, including a turn with
+    // no bound actor.
     const personalMemoryAllowed = isPersonalMemoryAllowed(this.trustContext);
     // Pruned v3 sections, read lazily on the first row that carries a v3
     // block (most conversations carry none, so most loads never query). The

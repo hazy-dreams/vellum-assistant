@@ -19,12 +19,7 @@ import {
   handleStatusCallback,
   handleVoiceWebhook,
 } from "../calls/twilio-routes.js";
-import {
-  getRuntimeHttpHost,
-  getRuntimeHttpPort,
-  isHttpAuthDisabled,
-} from "../config/env.js";
-import { getIsPlatform } from "../config/env-registry.js";
+import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
 import {
   getDbMigrationReadiness,
@@ -648,18 +643,6 @@ export class RuntimeHttpServer {
       );
     }
 
-    if (isHttpAuthDisabled()) {
-      if (getIsPlatform()) {
-        log.info(
-          "DISABLE_HTTP_AUTH is set — HTTP auth disabled (expected: platform handles auth)",
-        );
-      } else {
-        log.warn(
-          "DISABLE_HTTP_AUTH is set — HTTP API authentication is DISABLED. All API endpoints are accessible without a bearer token.",
-        );
-      }
-    }
-
     log.info(
       {
         port: this.actualPort,
@@ -919,7 +902,6 @@ export class RuntimeHttpServer {
     }
 
     // JWT bearer authentication — replaces the old shared-secret comparison.
-    // authenticateRequest handles dev bypass (DISABLE_HTTP_AUTH) internally.
     const authResult = authenticateRequest(req);
     if (!authResult.ok) {
       return authResult.response;
@@ -938,9 +920,8 @@ export class RuntimeHttpServer {
     // abuse surface. We key on IP rather than bearer token because the gateway
     // uses a single shared token for all proxied requests, which would collapse
     // all users into one bucket.
-    // Shareable app pages are outside the limiter, as is local Docker dev with
-    // HTTP auth disabled.
-    if (path.startsWith("/v1/") && !isHttpAuthDisabled()) {
+    // Shareable app pages are outside the limiter.
+    if (path.startsWith("/v1/")) {
       const clientIp = extractClientIp(req, server);
       const token = extractBearerToken(req);
       // Authenticated loopback clients (desktop app, CLI — anything on the
@@ -996,10 +977,6 @@ export class RuntimeHttpServer {
   }
 
   private verifyGatewayServiceToken(req: Request): Response | null {
-    if (isHttpAuthDisabled()) {
-      return null;
-    }
-
     const wsUrl = new URL(req.url);
     const token = wsUrl.searchParams.get("token");
     if (!token) {

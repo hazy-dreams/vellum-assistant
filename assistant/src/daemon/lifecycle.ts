@@ -660,10 +660,9 @@ export async function runDaemon(): Promise<void> {
   // against the shared database as an unmanageable duplicate.
   await startCliIpcServer();
 
-  // Warm the gateway guardian-delivery cache so the SSE eager-subscribe path
-  // (sync, IO-free) resolves the local actor principal on the FIRST client
-  // registration. Without this, a cold cache regresses host-proxy same-user
-  // targeting until a later reconnect. Non-blocking: failures aren't cached
+  // Warm the gateway guardian-delivery cache so the CLI IPC server's sync,
+  // IO-free lookup resolves the local actor principal on the first call.
+  // Non-blocking: failures aren't cached
   // and the async hot paths re-warm on their next read.
   void warmLocalGuardianPrincipalCache().catch((err) =>
     log.warn({ err }, "Guardian principal cache warm failed — continuing"),

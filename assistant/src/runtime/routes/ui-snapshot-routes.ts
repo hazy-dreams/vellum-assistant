@@ -28,7 +28,6 @@ import {
   enforceSameActorOrThrow,
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -198,15 +197,12 @@ async function handleHostUiSnapshotResult({ body, headers }: RouteHandlerArgs) {
       );
     }
     const submittingActorPrincipalId =
-      await resolveActorPrincipalIdForLocalGuardian(
-        headerMap["x-vellum-actor-principal-id"]?.trim() || undefined,
-      );
+      headerMap["x-vellum-actor-principal-id"]?.trim() || undefined;
     enforceSameActorOrThrow({
       sourceActorPrincipalId: submittingActorPrincipalId,
       targetActorPrincipalId: peeked.targetActorPrincipalId,
       targetClientId: peeked.targetClientId,
       op: "host_ui_snapshot",
-      hubForMissingTarget: assistantEventHub,
     });
   }
 

@@ -5,7 +5,6 @@ import { RuntimeHttpServer } from "../http-server.js";
 import {
   mintActorToken,
   mintGatewayToken,
-  requireHttpAuth,
   upgradeHeaders,
   waitForClose,
 } from "./runtime-ws-test-utils.js";
@@ -13,12 +12,10 @@ import {
 describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
   let server: RuntimeHttpServer;
   let baseUrl: string;
-  let restoreAuthEnv: () => void;
   const originalContainerized = process.env.IS_CONTAINERIZED;
   const originalPlatform = process.env.IS_PLATFORM;
 
   beforeEach(async () => {
-    restoreAuthEnv = requireHttpAuth();
     const port = 21400 + Math.floor(Math.random() * 300);
     server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
     await server.start();
@@ -28,7 +25,6 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 
   afterEach(async () => {
     await server.stop();
-    restoreAuthEnv();
     if (originalContainerized === undefined) {
       delete process.env.IS_CONTAINERIZED;
     } else {
@@ -102,7 +98,6 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream with the feature flag enabled", async () => {
   const originalPlatform = process.env.IS_PLATFORM;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const restoreAuth = requireHttpAuth();
   const server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
   try {
     await server.start();
@@ -116,7 +111,6 @@ test("self-hosted containers cannot stream with the feature flag enabled", async
     expect((await waitForClose(ws)).code).toBe(4008);
   } finally {
     await server.stop();
-    restoreAuth();
     if (originalPlatform === undefined) {
       delete process.env.IS_PLATFORM;
     } else {

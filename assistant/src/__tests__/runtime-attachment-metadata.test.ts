@@ -8,8 +8,6 @@ import {
   test,
 } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 // The inbound handler imports processMessage directly — stub it so it doesn't
 // attempt to spin up an LLM turn. The background dispatch is fire-and-forget;
 // tests only assert on the synchronous HTTP response.
@@ -36,6 +34,10 @@ import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryChannels from "../persistence/delivery-channels.js";
 import { resetTestTables } from "../persistence/raw-query.js";
+import {
+  mintActorToken,
+  mintGatewayToken,
+} from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { resetDbForTesting } from "./db-test-helpers.js";
@@ -55,10 +57,8 @@ afterAll(() => {
   resetDbForTesting();
 });
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
+const GATEWAY_HEADERS = { Authorization: `Bearer ${mintGatewayToken()}` };
 
 describe("Runtime attachment metadata", () => {
   let server: RuntimeHttpServer;
@@ -324,7 +324,7 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: { ...GATEWAY_HEADERS, "Content-Type": "application/json" },
         body: JSON.stringify(
           makeInboundBody({ attachmentIds: [img.id, doc.id] }),
         ),
@@ -345,7 +345,7 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: { ...GATEWAY_HEADERS, "Content-Type": "application/json" },
         body: JSON.stringify(
           makeInboundBody({
             attachmentIds: [valid.id, "nonexistent-whatsapp-att"],
@@ -371,7 +371,7 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: { ...GATEWAY_HEADERS, "Content-Type": "application/json" },
         body: JSON.stringify(
           makeInboundBody({ content: "", attachmentIds: [img.id] }),
         ),

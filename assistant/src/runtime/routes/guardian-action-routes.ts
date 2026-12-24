@@ -18,13 +18,11 @@ import {
   type GuardianRequestWire,
   listPendingRequestsByScope,
 } from "../../channels/gateway-guardian-requests.js";
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { buildAccessRequestInviteDirective } from "../../notifications/access-request-copy.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { processGuardianDecision } from "../guardian-action-service.js";
 import type { GuardianDecisionPrompt } from "../guardian-decision-types.js";
 import { buildOneTimeDecisionActions } from "../guardian-decision-types.js";
-import { findLocalGuardianPrincipalId } from "../local-actor-identity.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -64,17 +62,7 @@ async function handleGuardianActionDecision({
 
   // Resolve the actor's guardian principal ID. The HTTP adapter injects it
   // from the AuthContext via the x-vellum-actor-principal-id header.
-  // For dev bypass (HTTP auth disabled) the synthetic "dev-bypass" principal
-  // won't match the real guardian binding, so resolve the local guardian
-  // principal to avoid identity_mismatch.
-  let guardianPrincipalId: string | undefined =
-    headers["x-vellum-actor-principal-id"] ?? undefined;
-  if (
-    isHttpAuthDisabled() &&
-    headers["x-vellum-actor-principal-id"] === "dev-bypass"
-  ) {
-    guardianPrincipalId = (await findLocalGuardianPrincipalId()) ?? undefined;
-  }
+  const guardianPrincipalId = headers["x-vellum-actor-principal-id"];
 
   const result = await processGuardianDecision({
     requestId,

@@ -12,8 +12,6 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 const addMessageMock = mock(async (_conversationId: string, role: string) => ({
   id: role === "user" ? "persisted-user-id" : "persisted-assistant-id",
   deduplicated: false,

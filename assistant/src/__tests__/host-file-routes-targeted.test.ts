@@ -13,12 +13,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Module mocks ────────────────────────────────────────────────────────────
-
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 import type { PendingInteraction } from "../runtime/pending-interactions.js";
 
 const pendingStore = new Map<string, PendingInteraction>();

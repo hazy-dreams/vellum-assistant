@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 const routeGuardianReplyMock = mock(async () => ({
   consumed: false,
   decisionApplied: false,

@@ -1,7 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 const _conversationMocks = new Map<string, unknown>();
 mock.module("../daemon/conversation-store.js", () => ({
   findConversation: (id: string) => _conversationMocks.get(id),

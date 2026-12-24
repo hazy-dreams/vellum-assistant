@@ -8,8 +8,6 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 import type { AssistantEvent } from "../api/index.js";
 import type { Conversation } from "../daemon/conversation.js";
 import {
@@ -59,8 +57,8 @@ mock.module("../daemon/approval-generators.js", () => ({
   createApprovalConversationGenerator: () => _approvalGenerator,
 }));
 
-// Dev-bypass resolves the real guardian principal, then runs the real
-// local-principal trust mapper against the gateway delivery read.
+// The bearer token names the guardian principal; the real local-principal
+// trust mapper runs against the gateway delivery read.
 mock.module("../runtime/local-actor-identity.js", () => ({
   findLocalGuardianPrincipalId: async () => "test-principal-id",
 }));
@@ -69,7 +67,7 @@ mock.module("../runtime/local-actor-identity.js", () => ({
 // resolver unit test (which mocks guardian-delivery-reader, not ipcCall) isn't
 // shadowed when both files run in one Bun process. resolve_guardian_delivery
 // returns a single active vellum guardian whose principal matches the
-// dev-bypass-resolved id; any other method throws so unexpected IPC surfaces.
+// token's; any other method throws so unexpected IPC surfaces.
 mock.module("../ipc/gateway-client.js", () => ({
   ipcCall: async (method: string) => {
     if (method === "resolve_guardian_delivery") {
@@ -107,6 +105,7 @@ import type { AssistantEventEnvelope } from "../api/index.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import type { ApprovalConversationGenerator } from "../runtime/http-types.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
@@ -302,10 +301,9 @@ function makePendingApprovalConversation(
 // Tests
 // ---------------------------------------------------------------------------
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS = {
+  Authorization: `Bearer ${mintActorToken("test-principal-id")}`,
+};
 
 describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   let server: RuntimeHttpServer;
@@ -323,7 +321,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
 
     createGuardianBinding({
       channel: "vellum",
-      guardianExternalUserId: "dev-bypass",
+      guardianExternalUserId: "test-principal-id",
       guardianDeliveryChatId: "vellum",
       guardianPrincipalId: "test-principal-id",
       verifiedVia: "test",

@@ -150,7 +150,6 @@ mock.module("../runtime/channel-approvals.js", () => ({
 }));
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
   getGatewayInternalBaseUrl: () => "http://localhost:3000",
 }));
 

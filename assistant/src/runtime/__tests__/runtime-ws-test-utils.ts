@@ -1,4 +1,4 @@
-/** Shared pieces for suites that open WebSockets against `RuntimeHttpServer`. */
+/** Shared pieces for suites that send requests to a real `RuntimeHttpServer`. */
 
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { mintToken } from "../auth/token-service.js";
@@ -13,10 +13,10 @@ export function mintGatewayToken(): string {
   });
 }
 
-export function mintActorToken(): string {
+export function mintActorToken(principalId = "user-123"): string {
   return mintToken({
     aud: "vellum-daemon",
-    sub: "actor:self:user-123",
+    sub: `actor:self:${principalId}`,
     scope_profile: "actor_client_v1",
     policy_epoch: CURRENT_POLICY_EPOCH,
     ttlSeconds: 3600,
@@ -56,17 +56,4 @@ export function waitForClose(
     ws.addEventListener("close", onClose);
     ws.addEventListener("error", onError);
   });
-}
-
-/** Turn real HTTP auth on for a test; the returned function restores the env. */
-export function requireHttpAuth(): () => void {
-  const saved = process.env.DISABLE_HTTP_AUTH;
-  delete process.env.DISABLE_HTTP_AUTH;
-  return () => {
-    if (saved === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = saved;
-    }
-  };
 }

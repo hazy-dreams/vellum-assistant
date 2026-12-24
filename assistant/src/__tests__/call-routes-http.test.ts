@@ -7,8 +7,6 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 // Mock Twilio provider to avoid real API calls
 class MockTwilioVoiceProvider {
   static getAuthToken() {
@@ -63,6 +61,7 @@ import {
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { conversations } from "../persistence/schema/index.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -82,10 +81,7 @@ await initializeDb();
 // Helpers
 // ---------------------------------------------------------------------------
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 let ensuredConvIds = new Set<string>();
 

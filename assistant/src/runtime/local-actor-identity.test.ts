@@ -27,15 +27,9 @@ mock.module("../ipc/gateway-client.js", () => ({
   resetPersistentClient: () => {},
 }));
 
-let httpAuthDisabled = false;
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => httpAuthDisabled,
-}));
-
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
 import {
   findLocalGuardianPrincipalIdFromStore,
-  resolveActorPrincipalIdForLocalGuardianSync,
   resolveDecidableGuardianPrincipalId,
   warmLocalGuardianPrincipalCache,
 } from "./local-actor-identity.js";
@@ -54,7 +48,6 @@ describe("warmLocalGuardianPrincipalCache", () => {
   beforeEach(() => {
     __resetGuardianDeliveryCacheForTest();
     ipcHandlers.clear();
-    httpAuthDisabled = false;
   });
 
   afterEach(() => {
@@ -74,23 +67,6 @@ describe("warmLocalGuardianPrincipalCache", () => {
     await warmLocalGuardianPrincipalCache();
 
     expect(findLocalGuardianPrincipalIdFromStore()).toBe("principal-abc");
-  });
-
-  test("cold-start SSE registration resolves the principal after warm", async () => {
-    httpAuthDisabled = true;
-    ipcHandlers.set(METHOD, () => ({ guardians: [vellumGuardian] }));
-
-    // Cold cache: dev-bypass header resolves to no principal.
-    expect(
-      resolveActorPrincipalIdForLocalGuardianSync("dev-bypass"),
-    ).toBeUndefined();
-
-    await warmLocalGuardianPrincipalCache();
-
-    // Warmed: the SSE sync path now resolves the gateway-owned principal.
-    expect(resolveActorPrincipalIdForLocalGuardianSync("dev-bypass")).toBe(
-      "principal-abc",
-    );
   });
 
   test("warm tolerates an unreachable gateway without caching a failure", async () => {

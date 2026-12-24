@@ -7,9 +7,8 @@
  * not inject the synthetic actor-principal header that the HTTP adapter
  * populates from the verified `AuthContext`.
  *
- * Asserts that in non-dev-bypass mode (`isHttpAuthDisabled() === false`),
- * the CLI sees same-user clients via the IPC path because the IPC server
- * fills in the header from the local guardian principal.
+ * Asserts that the CLI sees same-user clients via the IPC path because the
+ * IPC server fills in the header from the local guardian principal.
  */
 
 import {
@@ -27,13 +26,7 @@ import { AssistantIpcServer } from "../assistant-server.js";
 
 // ── Module mocks (must be set up before importing the route) ──────────────
 
-let fakeHttpAuthDisabled = false;
 let fakeLocalPrincipalId: string | undefined = "guardian-local";
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => fakeHttpAuthDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
 
 mock.module("../../runtime/local-actor-identity.js", () => ({
   findLocalGuardianPrincipalIdFromStore: () => fakeLocalPrincipalId,
@@ -76,7 +69,6 @@ async function startServer(): Promise<void> {
 }
 
 beforeEach(() => {
-  fakeHttpAuthDisabled = false;
   fakeLocalPrincipalId = "guardian-local";
   clearHub();
 });
@@ -93,7 +85,7 @@ afterAll(() => {
 // ── Tests ────────────────────────────────────────────────────────────────
 
 describe("assistant clients list over IPC — same-user filter", () => {
-  test("returns same-user clients in non-dev-bypass mode", async () => {
+  test("returns same-user clients", async () => {
     registerClient({
       clientId: "client-self-1",
       actorPrincipalId: "guardian-local",
@@ -140,31 +132,6 @@ describe("assistant clients list over IPC — same-user filter", () => {
       clients: Array<{ clientId: string }>;
     };
     expect(parsed.clients).toEqual([]);
-  });
-
-  test("dev-bypass mode returns all clients regardless of principal", async () => {
-    fakeHttpAuthDisabled = true;
-    registerClient({
-      clientId: "client-self",
-      actorPrincipalId: "guardian-local",
-    });
-    registerClient({
-      clientId: "client-other",
-      actorPrincipalId: "other-user",
-    });
-
-    await startServer();
-
-    const { stdout } = await runAssistantCommandFull(
-      "clients",
-      "list",
-      "--json",
-    );
-    const parsed = JSON.parse(stdout.trim()) as {
-      clients: Array<{ clientId: string }>;
-    };
-    const ids = parsed.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-other", "client-self"]);
   });
 
   test("--json output carries the degraded flag (false for fresh clients)", async () => {

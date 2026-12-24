@@ -8,7 +8,6 @@
  * `resolveLocalPrincipalTrustContext` maps trust from.
  */
 
-import { isHttpAuthDisabled } from "../config/env.js";
 import {
   getGuardianDelivery,
   getGuardianDeliveryFresh,
@@ -57,7 +56,7 @@ export function buildLocalAuthContext(conversationId: string): AuthContext {
  * `forceRefresh` bypasses the reader's TTL cache. A successful read that finds
  * no binding is itself cached, and gateway-side binding writes do not
  * invalidate the daemon's cache, so a caller that polls for a binding it
- * expects to appear (the SSE actor-principal heal) must force the read or it
+ * expects to appear (a watch session's actor lookup) must force the read or it
  * re-reads the same empty answer until the TTL lapses.
  */
 export async function findLocalGuardianPrincipalId(options?: {
@@ -89,15 +88,14 @@ export async function resolveDecidableGuardianPrincipalId(
 /**
  * Eagerly warm the gateway guardian-delivery cache for the vellum channel.
  *
- * The SSE eager-subscribe path resolves the actor principal synchronously via
- * {@link findLocalGuardianPrincipalIdFromStore}, which reads only the IO-free
- * cache snapshot. On a cold cache (auth-disabled / local startup, before any
- * async `getGuardianDelivery` has run) it returns undefined, so the FIRST SSE
- * registration would carry no `actorPrincipalId` until the route's async
- * self-heal fills the hub record.
+ * The CLI IPC server resolves a direct caller's actor principal synchronously
+ * via {@link findLocalGuardianPrincipalIdFromStore}, which reads only the
+ * IO-free cache snapshot. On a cold cache (before any async
+ * `getGuardianDelivery` has run) it returns undefined, so the first CLI calls
+ * would carry no actor principal.
  *
  * Called during daemon startup (after the gateway IPC is reachable) so the
- * cache is populated before clients register. Best-effort: a cold gateway
+ * cache is populated before callers arrive. Best-effort: a cold gateway
  * leaves the cache empty (failures aren't cached), and the async hot paths
  * warm it on their next read.
  */
@@ -107,15 +105,12 @@ export async function warmLocalGuardianPrincipalCache(): Promise<void> {
 
 /**
  * Synchronous read of the vellum guardian's principalId for paths that cannot
- * await {@link findLocalGuardianPrincipalId} — namely the SSE eager-subscribe
- * path (`events-routes`), which registers before the stream is created.
+ * await {@link findLocalGuardianPrincipalId} — namely the CLI IPC server's
+ * header injection.
  *
  * Reads the same gateway-owned binding as the async path via a sync, IO-free
- * snapshot of the guardian-delivery cache, so SSE registers the SAME
- * principal the send/result routes resolve. Returns `undefined` on a cold or
- * expired cache (there is no fallback fetch); the SSE route compensates by
- * resolving async after subscribe and filling the hub record
- * (`fillClientActorPrincipalId`).
+ * snapshot of the guardian-delivery cache. Returns `undefined` on a cold or
+ * expired cache (there is no fallback fetch).
  */
 export function findLocalGuardianPrincipalIdFromStore(): string | undefined {
   const cached = peekCachedGuardianDelivery({ channelTypes: ["vellum"] });
@@ -123,76 +118,6 @@ export function findLocalGuardianPrincipalIdFromStore(): string | undefined {
     return undefined;
   }
   return guardianForChannel(cached, "vellum")?.principalId ?? undefined;
-}
-
-/**
- * Translate the synthetic dev-bypass actor principal to the real local
- * guardian's principalId when running in `DISABLE_HTTP_AUTH=true` mode.
- *
- * The dev-bypass `AuthContext` (`runtime/auth/middleware.ts`) injects
- * `"dev-bypass"` as the actor principal id for every request, but trust
- * resolution (`resolveLocalPrincipalTrustContext`) and SSE registration both
- * carry the real local guardian principalId. Without this translation, every
- * targeted host_bash/host_file/host_cu/host_transfer result POST mismatches
- * the same-user check and is rejected with 403, and conversation/surface/
- * guardian-action routes resolve trust against the wrong principal.
- *
- * Returns the input unchanged when:
- *   - HTTP auth is enabled (production / non-dev-bypass deployments), OR
- *   - the input is not literally `"dev-bypass"` (e.g. service tokens).
- *
- * Returns the local guardian principalId when both gates are true. Returns
- * `undefined` when dev-bypass is set but no guardian binding has been created
- * yet (e.g. fresh install before bootstrap); callers must treat this the
- * same as a missing principal.
- *
- * `forceRefresh` bypasses the guardian-delivery cache, for callers that poll
- * for a binding they expect to appear. See {@link findLocalGuardianPrincipalId}.
- */
-export async function resolveActorPrincipalIdForLocalGuardian(
-  rawHeader: string | undefined,
-  options?: { forceRefresh?: boolean },
-): Promise<string | undefined> {
-  if (rawHeader !== "dev-bypass" || !isHttpAuthDisabled()) {
-    return rawHeader;
-  }
-
-  const guardianPrincipalId = await findLocalGuardianPrincipalId(options);
-  if (guardianPrincipalId) {
-    return guardianPrincipalId;
-  }
-
-  log.warn(
-    "dev-bypass actor principal received but no vellum guardian binding found; returning undefined",
-  );
-  return undefined;
-}
-
-/**
- * Synchronous variant of {@link resolveActorPrincipalIdForLocalGuardian} for
- * the SSE eager-subscribe path, which registers before the response stream is
- * created and cannot await. Resolves the guardian from the IO-free gateway
- * cache snapshot only (same source the async path reads), so SSE registers
- * the SAME principal the send/result routes resolve. On a cold cache this
- * returns `undefined`; the SSE route then self-heals the registration via the
- * async resolver once it completes.
- */
-export function resolveActorPrincipalIdForLocalGuardianSync(
-  rawHeader: string | undefined,
-): string | undefined {
-  if (rawHeader !== "dev-bypass" || !isHttpAuthDisabled()) {
-    return rawHeader;
-  }
-
-  const guardianPrincipalId = findLocalGuardianPrincipalIdFromStore();
-  if (guardianPrincipalId) {
-    return guardianPrincipalId;
-  }
-
-  log.warn(
-    "dev-bypass actor principal received but no vellum guardian binding found; returning undefined",
-  );
-  return undefined;
 }
 
 /**

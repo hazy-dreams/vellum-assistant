@@ -36,9 +36,6 @@ mock.module("../../../config/loader.js", () => ({
 mock.module("../../../util/platform.js", () => ({
   getSandboxWorkingDir: () => "/test/workspace",
 }));
-mock.module("../../../config/env.js", () => ({
-  isHttpAuthDisabled: () => false,
-}));
 
 type TestConnection = { provider: string; auth: Record<string, unknown> };
 let chatgptConnection: TestConnection | null = null;

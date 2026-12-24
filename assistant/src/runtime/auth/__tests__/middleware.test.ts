@@ -6,7 +6,7 @@
  * - Invalid/expired JWT returns 401
  * - Stale policy epoch returns 401 with refresh_required code
  * - Valid JWT returns AuthContext
- * - Dev bypass returns synthetic AuthContext
+ * - DISABLE_HTTP_AUTH no longer admits an unauthenticated request
  */
 
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -18,11 +18,7 @@ const testDir = realpathSync(
   mkdtempSync(join(tmpdir(), "auth-middleware-test-")),
 );
 
-// Track auth bypass state for tests
-let authDisabled = false;
 mock.module("../../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://localhost:7822",
 }));
 
@@ -60,7 +56,6 @@ function mintValidToken(overrides?: {
 
 beforeEach(() => {
   initAuthSigningKey(TEST_KEY);
-  authDisabled = false;
 });
 
 afterAll(() => {
@@ -164,39 +159,25 @@ describe("authenticateRequest", () => {
     }
   });
 
-  test("dev bypass returns synthetic AuthContext without Authorization header", () => {
-    authDisabled = true;
+  test("DISABLE_HTTP_AUTH does not admit a request without a token", () => {
+    const prior = process.env.DISABLE_HTTP_AUTH;
+    process.env.DISABLE_HTTP_AUTH = "true";
+    try {
+      const req = new Request("http://localhost/v1/messages", {
+        method: "POST",
+      });
 
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.principalType).toBe("actor");
-      expect(result.context.actorPrincipalId).toBe("dev-bypass");
-      expect(result.context.scopeProfile).toBe("actor_client_v1");
-      expect(result.context.scopes.has("chat.read")).toBe(true);
-    }
-  });
-
-  test("dev bypass context sets actorPrincipalId to 'dev-bypass' for explicit detection", () => {
-    // Regression: the "dev-bypass" actorPrincipalId used to cause trust
-    // resolution to classify the user as "unknown" because no guardian
-    // binding matches "dev-bypass". The route-level fix detects
-    // isHttpAuthDisabled() + actorPrincipalId === "dev-bypass" and resolves
-    // from the local guardian binding instead.
-    authDisabled = true;
-
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.actorPrincipalId).toBe("dev-bypass");
+      const result = authenticateRequest(req);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.response.status).toBe(401);
+      }
+    } finally {
+      if (prior === undefined) {
+        delete process.env.DISABLE_HTTP_AUTH;
+      } else {
+        process.env.DISABLE_HTTP_AUTH = prior;
+      }
     }
   });
 
@@ -305,38 +286,10 @@ describe("authenticateRequest for /v1/host-browser-result", () => {
       expect(result.response.status).toBe(401);
     }
   });
-
-  test("dev bypass returns synthetic AuthContext without Authorization header", async () => {
-    authDisabled = true;
-
-    const req = new Request("http://localhost/v1/host-browser-result", {
-      method: "POST",
-    });
-
-    const result = await authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      // Same synthetic context shape as authenticateRequest's dev
-      // bypass — the tests share the same invariant because a single
-      // helper builds both.
-      expect(result.context.principalType).toBe("actor");
-      expect(result.context.actorPrincipalId).toBe("dev-bypass");
-    }
-  });
 });
 
-// ---------------------------------------------------------------------------
-// Dev bypass covers only a request that supplied no Authorization header. A
-// bearer sent to a platform pod (the gateway's exchange token, or a trusted
-// contact's) is verified on its own terms.
-// ---------------------------------------------------------------------------
-
-describe("authenticateRequest with auth disabled and a bearer present", () => {
-  beforeEach(() => {
-    authDisabled = true;
-  });
-
-  test("uses the token's claims rather than the dev-bypass context", () => {
+describe("authenticateRequest Authorization header forms", () => {
+  test("uses the token's claims", () => {
     const token = mintValidToken({ sub: "actor:self:contact-principal" });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -400,7 +353,7 @@ describe("authenticateRequest with auth disabled and a bearer present", () => {
       () => mintValidToken({ aud: "vellum-other" as TokenAudience }),
     ],
     ["unparseable-sub", () => mintValidToken({ sub: "garbage" })],
-  ])("refuses a %s token rather than falling back", (_label, build) => {
+  ])("refuses a %s token", (_label, build) => {
     const req = new Request("http://localhost/v1/messages", {
       method: "POST",
       headers: { Authorization: `Bearer ${build()}` },
@@ -413,19 +366,7 @@ describe("authenticateRequest with auth disabled and a bearer present", () => {
     }
   });
 
-  test("still returns the dev-bypass context when no bearer is sent", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.actorPrincipalId).toBe("dev-bypass");
-    }
-  });
-
-  test("verifies a lowercase bearer scheme rather than bypassing it", () => {
+  test("verifies a lowercase bearer scheme", () => {
     const token = mintValidToken({ sub: "actor:self:contact-principal" });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -446,21 +387,18 @@ describe("authenticateRequest with auth disabled and a bearer present", () => {
     ["non-bearer scheme", "Basic dXNlcjpwYXNz"],
     ["an empty header value", ""],
     ["a whitespace-only header value", "   "],
-  ])(
-    "refuses %s instead of granting the dev-bypass context",
-    (_label, header) => {
-      const req = new Request("http://localhost/v1/messages", {
-        method: "POST",
-        headers: { Authorization: header },
-      });
+  ])("refuses %s", (_label, header) => {
+    const req = new Request("http://localhost/v1/messages", {
+      method: "POST",
+      headers: { Authorization: header },
+    });
 
-      const result = authenticateRequest(req);
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.response.status).toBe(401);
-      }
-    },
-  );
+    const result = authenticateRequest(req);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(401);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

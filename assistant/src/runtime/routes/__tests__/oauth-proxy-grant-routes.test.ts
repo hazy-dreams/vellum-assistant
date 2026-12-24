@@ -58,7 +58,6 @@ const env = await import("../../../config/env.js");
 mock.module("../../../config/env.js", () => ({
   ...env,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
-  isHttpAuthDisabled: () => false,
 }));
 
 const logCalls: unknown[][] = [];

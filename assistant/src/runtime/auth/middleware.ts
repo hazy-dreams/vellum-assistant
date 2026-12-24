@@ -16,19 +16,11 @@
  *
  * Replaces both the legacy bearer shared-secret check and the
  * actor-token HMAC middleware with a single JWT verification path.
- *
- * When DISABLE_HTTP_AUTH is set (platform-managed deployments), a request
- * carrying no bearer gets a synthetic AuthContext so downstream code always
- * has a typed context to consume. A request that carries one is verified
- * normally, and a bad token is refused rather than falling back.
  */
 
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { getLogger } from "../../util/logger.js";
-import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { extractBearerToken } from "../middleware/auth.js";
 import { buildAuthContext } from "./context.js";
-import { resolveScopeProfile } from "./scopes.js";
 import { verifyToken } from "./token-service.js";
 import type { AuthContext } from "./types.js";
 
@@ -43,27 +35,6 @@ export type AuthenticateResult =
   | { ok: false; response: Response };
 
 // ---------------------------------------------------------------------------
-// Dev bypass synthetic context
-// ---------------------------------------------------------------------------
-
-/**
- * Construct a synthetic AuthContext for dev mode when auth is bypassed.
- * Grants the broadest profile so all routes are accessible during
- * local development.
- */
-function buildDevBypassContext(): AuthContext {
-  return {
-    subject: `actor:${DAEMON_INTERNAL_ASSISTANT_ID}:dev-bypass`,
-    principalType: "actor",
-    assistantId: DAEMON_INTERNAL_ASSISTANT_ID,
-    actorPrincipalId: "dev-bypass",
-    scopeProfile: "actor_client_v1",
-    scopes: resolveScopeProfile("actor_client_v1"),
-    policyEpoch: Number.MAX_SAFE_INTEGER,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Main entry point
 // ---------------------------------------------------------------------------
 
@@ -76,14 +47,6 @@ function buildDevBypassContext(): AuthContext {
 export function authenticateRequest(req: Request): AuthenticateResult {
   const rawToken = extractBearerToken(req);
   if (!rawToken) {
-    // Dev bypass covers only a request that supplied no Authorization header
-    // at all. A header that is present but unusable (empty or whitespace-only
-    // value, a non-bearer scheme, a malformed credential) is refused rather
-    // than handed the guardian context. `has` rather than `get`: an empty
-    // value reads back as "" and would otherwise pass as absent.
-    if (isHttpAuthDisabled() && !req.headers.has("authorization")) {
-      return { ok: true, context: buildDevBypassContext() };
-    }
     log.warn(
       { reason: "missing_token", path: new URL(req.url).pathname },
       "Auth denied: missing Authorization header",

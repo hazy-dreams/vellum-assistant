@@ -8,18 +8,15 @@ import {
   test,
 } from "bun:test";
 
-import { computeToolApprovalDigest } from "../../security/tool-approval-digest.js";
-import { registerTool } from "../../tools/registry.js";
-import { shellTool } from "../../tools/terminal/shell.js";
-
-mock.module("../../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 // Guardian requests/deliveries are created through the gateway client; serve
 // that surface from the in-memory sim so dispatch never opens IPC.
 import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,
 } from "../../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { computeToolApprovalDigest } from "../../security/tool-approval-digest.js";
+import { registerTool } from "../../tools/registry.js";
+import { shellTool } from "../../tools/terminal/shell.js";
 
 mock.module(
   "../../channels/gateway-guardian-requests.js",

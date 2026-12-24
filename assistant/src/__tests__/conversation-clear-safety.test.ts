@@ -11,13 +11,6 @@
 
 import { describe, expect, mock, test } from "bun:test";
 
-// Auth is NOT disabled — we need enforcePolicy to actually check scopes.
-let authDisabled = false;
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
 mock.module("../daemon/handlers/conversations.js", () => ({
   cancelGeneration: () => true,
   clearAllConversations: async () => {
@@ -80,14 +73,12 @@ function buildAuthContext(overrides?: {
 
 describe("DELETE /v1/conversations — route policy", () => {
   test("DELETE /conversations requires settings.write scope", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     expect(policy).not.toBeNull();
     expect(policy!.requiredScopes).toContain("settings.write");
   });
 
   test("chat.write-only token is rejected with 403 for clear-all", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     const ctx = buildAuthContext({
       scopes: ["chat.read", "chat.write"],
@@ -98,7 +89,6 @@ describe("DELETE /v1/conversations — route policy", () => {
   });
 
   test("settings.write token is allowed through clear-all policy", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     const ctx = buildAuthContext({
       scopes: ["settings.write"],
@@ -108,7 +98,6 @@ describe("DELETE /v1/conversations — route policy", () => {
   });
 
   test("single-conversation DELETE only requires chat.write", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations/:id", "DELETE");
     expect(policy).not.toBeNull();
     expect(policy!.requiredScopes).toContain("chat.write");

@@ -9,8 +9,6 @@
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-mock.module("../config/env.js", () => ({ isHttpAuthDisabled: () => true }));
-
 mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-hidden-queue" }),
   getConversationByKey: () => null,

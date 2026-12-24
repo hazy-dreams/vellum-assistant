@@ -1,8 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  hasUngatedHttpAuthDisabled: () => false,
   getGatewayInternalBaseUrl: () => "http://127.0.0.1:7830",
   getGatewayPort: () => 7830,
   getRuntimeHttpPort: () => 7821,
@@ -20,6 +18,7 @@ import {
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { rawRun } from "../persistence/raw-query.js";
+import { mintActorToken } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { resetDbForTesting } from "./db-test-helpers.js";
 
@@ -36,6 +35,8 @@ type ConversationSummary = {
     title: string;
   };
 };
+
+const AUTH_HEADERS = { Authorization: `Bearer ${mintActorToken()}` };
 
 describe("conversation lineage in HTTP reads", () => {
   let server: RuntimeHttpServer | null = null;
@@ -55,7 +56,9 @@ describe("conversation lineage in HTTP reads", () => {
     const { child, parent } = seedForkedConversation();
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -80,7 +83,9 @@ describe("conversation lineage in HTTP reads", () => {
     const { child, parent } = seedForkedConversation();
     await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`));
+    const response = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -103,7 +108,9 @@ describe("conversation lineage in HTTP reads", () => {
     batchSetConversationPlacement([{ id: conversation.id, isPinned: true }]);
     await startServer();
 
-    const response = await fetch(url(`/conversations/${conversation.id}`));
+    const response = await fetch(url(`/conversations/${conversation.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -124,7 +131,9 @@ describe("conversation lineage in HTTP reads", () => {
     updateConversationTitle(parent.id, "Renamed parent title", 0);
     await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`));
+    const response = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -147,7 +156,9 @@ describe("conversation lineage in HTTP reads", () => {
     );
     await startServer();
 
-    const listResponse = await fetch(url("/conversations"));
+    const listResponse = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(listResponse.status).toBe(200);
     const listBody = (await listResponse.json()) as {
       conversations: ConversationSummary[];
@@ -158,7 +169,9 @@ describe("conversation lineage in HTTP reads", () => {
     expect(listedChild).toBeDefined();
     expect(listedChild?.forkParent).toBeUndefined();
 
-    const detailResponse = await fetch(url(`/conversations/${child.id}`));
+    const detailResponse = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(detailResponse.status).toBe(200);
     const detailBody = (await detailResponse.json()) as {
       conversation: ConversationSummary;
