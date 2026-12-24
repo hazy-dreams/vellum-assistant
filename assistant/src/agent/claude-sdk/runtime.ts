@@ -49,6 +49,7 @@ import {
   claudeSessionExists,
   resolveClaudeExecutable,
 } from "./launch.js";
+import { progressUpdateAsText } from "./progress-update.js";
 import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
 import {
   rememberSessionPrefix,
@@ -978,12 +979,6 @@ export async function runClaudeSdkAgent(
           ) {
             block.thinking += delta.thinking;
             run.latencyTracker?.markFirstToken("thinking");
-            if (
-              !run.suppressAssistantText &&
-              options.thinking?.streamThinking !== false
-            ) {
-              await emit({ type: "thinking_delta", thinking: delta.thinking });
-            }
           } else if (
             delta.type === "signature_delta" &&
             block?.type === "thinking"
@@ -1002,6 +997,22 @@ export async function runClaudeSdkAgent(
               toolName: bridge.toVellumName(block.name) ?? block.name,
               accumulatedJson: json,
             });
+          }
+        } else if (frame.type === "content_block_stop") {
+          // The signature that tells a note from reasoning comes last, so
+          // neither is shown before its block is complete.
+          const block = pendingContent[frame.index];
+          if (block?.type === "thinking" && !run.suppressAssistantText) {
+            const shown = progressUpdateAsText(block);
+            pendingContent[frame.index] = shown;
+            if (shown.type === "text") {
+              await emitText(shown.text);
+            } else if (
+              block.thinking &&
+              options.thinking?.streamThinking !== false
+            ) {
+              await emit({ type: "thinking_delta", thinking: block.thinking });
+            }
           }
         } else if (frame.type === "message_delta") {
           pendingStopReason = frame.delta.stop_reason;
@@ -1072,12 +1083,15 @@ export async function runClaudeSdkAgent(
                 return [{ type: "text", text: block.text }];
               }
               if (block.type === "thinking") {
+                const thinking = {
+                  type: "thinking" as const,
+                  thinking: block.thinking,
+                  signature: block.signature,
+                };
                 return [
-                  {
-                    type: "thinking",
-                    thinking: block.thinking,
-                    signature: block.signature,
-                  },
+                  run.suppressAssistantText
+                    ? thinking
+                    : progressUpdateAsText(thinking),
                 ];
               }
               if (block.type === "tool_use") {
