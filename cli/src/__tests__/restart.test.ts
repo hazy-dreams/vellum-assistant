@@ -119,23 +119,26 @@ describe("applySelfRestartEnv", () => {
     ]);
   });
 
-  test("keeps the CLI's custom locations when the assistant isn't given them", () => {
-    const original = process.env.VELLUM_LOCKFILE_DIR;
-    process.env.VELLUM_LOCKFILE_DIR = "/custom";
-    const env: Record<string, string | undefined> = {};
-    try {
-      applySelfRestartEnv(env, "alice");
-    } finally {
-      if (original === undefined) {
-        delete process.env.VELLUM_LOCKFILE_DIR;
-      } else {
-        process.env.VELLUM_LOCKFILE_DIR = original;
+  test.each(["VELLUM_LOCKFILE_DIR", "NGINX_BIN", "GATEWAY_HOST"])(
+    "keeps %s when the assistant isn't given it",
+    (name) => {
+      const original = process.env[name];
+      process.env[name] = "custom";
+      const env: Record<string, string | undefined> = {};
+      try {
+        applySelfRestartEnv(env, "alice");
+      } finally {
+        if (original === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = original;
+        }
       }
-    }
-    expect(JSON.parse(env.VELLUM_SELF_RESTART!).setEnv).toMatchObject({
-      VELLUM_LOCKFILE_DIR: "/custom",
-    });
-  });
+      expect(JSON.parse(env.VELLUM_SELF_RESTART!).setEnv).toMatchObject({
+        [name]: "custom",
+      });
+    },
+  );
 
   test("never keeps another assistant's restart command", () => {
     const env = { VELLUM_SELF_RESTART: "someone else's" };

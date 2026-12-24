@@ -574,19 +574,32 @@ function applyDaemonEnvOverrides(
   applySelfRestartEnv(env, options?.assistantId);
 }
 
-/** Where the CLI looks for its lockfile, tokens, data and logs. */
-const CLI_LOCATION_ENV = [
+/**
+ * Settings a restart needs that a packaged assistant is not given: the ones the
+ * CLI reads to stop and start everything, and the ones the gateway inherits.
+ */
+const RESTART_ENV = [
   "VELLUM_LOCKFILE_DIR",
   "XDG_CONFIG_HOME",
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
+  "NGINX_BIN",
+  "VELLUM_BUN",
+  "VELLUM_DEVICE_ID",
+  "VELLUM_NGINX_INGRESS_PORT",
+  "GATEWAY_HOST",
+  "GATEWAY_TRUST_PROXY",
+  "ROUTING_ENTRIES",
+  "RUNTIME_TIMEOUT_MS",
+  "VELAY_BASE_URL",
+  "VELLUM_BACKUP_DIR",
 ];
 
 /**
  * Tell the assistant how to restart itself through this CLI. `unsetEnv` names
  * what only the assistant was given, so a restart it launches does not hand
- * its settings and signing key on to the other services. `setEnv` holds the
- * CLI's own locations, which a packaged assistant is not given.
+ * its settings and signing key on to the other services. `setEnv` holds
+ * the {@link RESTART_ENV} this CLI was started with.
  */
 export function applySelfRestartEnv(
   env: Record<string, string | undefined>,
@@ -609,7 +622,7 @@ export function applySelfRestartEnv(
       ...Object.keys(env).filter((key) => process.env[key] === undefined),
     ],
     setEnv: Object.fromEntries(
-      CLI_LOCATION_ENV.flatMap((key) => {
+      RESTART_ENV.flatMap((key) => {
         const value = process.env[key];
         return value === undefined ? [] : [[key, value]];
       }),

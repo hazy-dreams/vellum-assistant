@@ -18,7 +18,7 @@ const selfRestartSchema = z.object({
   command: z.tuple([z.string().min(1)]).rest(z.string()),
   /** Names of variables the CLI must not inherit from this process. */
   unsetEnv: z.array(z.string()),
-  /** Where the CLI finds its files, which this process may not have been told. */
+  /** Settings the CLI was started with, which this process may lack. */
   setEnv: z.record(z.string(), z.string()),
 });
 
