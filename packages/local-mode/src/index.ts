@@ -17,6 +17,7 @@ export {
   resolveDevCliInvocation,
 } from "./util";
 export type { CliInvocation } from "./util";
+export { isPidAlive } from "./process-liveness";
 export {
   DAEMON_STOP_TIMEOUT_MS,
   HOST_WRAPPER_HEADROOM_MS,

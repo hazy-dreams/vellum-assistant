@@ -2,12 +2,15 @@ import { execFileSync } from "child_process";
 import { existsSync, readFileSync, unlinkSync } from "fs";
 import { platform } from "os";
 
+import { isPidAlive } from "@vellumai/local-mode";
+
 import {
   httpHealthCheck,
   type HttpProbeEndpoint,
   probeDaemonReadinessWithRetry,
   waitForDaemonReady,
 } from "./http-client.js";
+import { assertOutsideShellGuard } from "./shell-guard.js";
 
 const VELLUM_COMMAND_PATTERN =
   /vellum-daemon|vellum-cli|vellum-gateway|credential-executor|@vellumai|[\\/]\.?vellum[\\/]|[\\/]daemon[\\/]main|[\\/]\.vellum[\\/].*qdrant[\\/]bin[\\/]qdrant/;
@@ -165,8 +168,7 @@ export function isProcessAlive(pidFile: string): ProcessAliveResult {
       return { alive: false, pid: null };
     }
 
-    process.kill(pid, 0);
-    return { alive: true, pid };
+    return isPidAlive(pid) ? { alive: true, pid } : { alive: false, pid: null };
   } catch {
     return { alive: false, pid: null };
   }
@@ -325,6 +327,7 @@ export async function stopProcess(
   },
   readIdentity: (pid: number) => string | null = readPosixCommandLine,
 ): Promise<boolean> {
+  assertOutsideShellGuard();
   try {
     process.kill(pid, 0);
   } catch {

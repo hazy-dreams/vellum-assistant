@@ -93,7 +93,7 @@ bun run src/index.ts assistant start
 
 Sandbox tools are workspace-scoped in software: `file_read`, `file_write`, and `file_edit` validate that every resolved path (including symlinks) stays inside `$VELLUM_WORKSPACE_DIR`, and `bash` runs in the workspace directory with a sanitized environment (env allowlist, secret values stripped).
 
-There is no OS-level sandbox for shell commands on a local install. OS-level isolation comes from containerized deployments (`vellum hatch --remote docker` or a remote host), where the whole assistant runs inside a container boundary.
+On macOS, `bash` also runs under a small `sandbox-exec` guard: a command can only stop processes it started, and can read but not change the assistant's database. `host_bash` has no guard, so restarts, upgrades and database repairs go through it. Beyond that there is no OS-level sandbox for shell commands on a local install. OS-level isolation comes from containerized deployments (`vellum hatch --remote docker` or a remote host), where the whole assistant runs inside a container boundary.
 
 **Approval policy:**
 

@@ -105,6 +105,19 @@ BOX
   with_copy "$script" "$@"
 }
 
+# From inside the box, because the assistant's shell can't signal a VM that an earlier
+# command started.
+stop_box() {
+  [[ $(lima list --format '{{.Status}}' box) == Running ]] || return 0
+  in_box sudo systemctl poweroff || true
+  for _ in {1..60}; do
+    [[ $(lima list --format '{{.Status}}' box) == Running ]] || return 0
+    sleep 1
+  done
+  echo "The box is still running." >&2
+  return 1
+}
+
 usage() {
   cat >&2 <<'USAGE'
 usage: testbox setup                       install and start the box
@@ -123,8 +136,9 @@ case "$command" in
   test) [[ $# -gt 0 ]] || usage; run_tests "$@" ;;
   push) with_copy ""; echo "Copied to ~/$copy in the box." ;;
   run) run_script "$@" ;;
-  start | stop) lima "$command" box ;;
+  start) lima start box ;;
+  stop) stop_box ;;
   status) lima list ;;
-  delete) lima delete --force box ;;
+  delete) stop_box; lima delete --force box ;;
   *) usage ;;
 esac

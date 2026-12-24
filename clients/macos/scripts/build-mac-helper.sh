@@ -84,6 +84,11 @@ BUILD_ARGS+=(
   -Xlinker "$RENDERED_PLIST"
 )
 
+# macOS allows no sandbox inside another, so SwiftPM's own fails in the assistant's shell.
+if [[ -n ${VELLUM_SHELL_GUARD:-} ]]; then
+  BUILD_ARGS+=(--disable-sandbox)
+fi
+
 # Clear any bare binary / `vellum-mac-helper.app` outputs so a rebuild never
 # leaves an orphan bundle on disk next to the per-env one; the corresponding
 # TCC row in Settings persists until manually toggled off (or

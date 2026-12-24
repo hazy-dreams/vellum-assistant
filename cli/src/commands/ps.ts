@@ -1,5 +1,7 @@
 import { join } from "path";
 
+import { isPidAlive } from "@vellumai/local-mode";
+
 import {
   extractHostFromUrl,
   findAssistantByName,
@@ -27,7 +29,6 @@ import { existsSync } from "fs";
 import {
   classifyProcess,
   detectOrphanedProcesses,
-  isPidAlive,
   parseRemotePs,
   readPidFile,
 } from "../lib/orphan-detection";
@@ -239,7 +240,7 @@ async function detectProcess(spec: ProcessSpec): Promise<DetectedProcess> {
 
   // Tier 3: PID file fallback
   const filePid = readPidFile(spec.pidFile);
-  if (filePid && isPidAlive(filePid)) {
+  if (filePid && isPidAlive(Number(filePid))) {
     const watch = await isWatchMode(filePid);
     return {
       name: spec.name,
@@ -328,15 +329,6 @@ async function getDockerContainerState(
   }
 }
 
-function isLocalProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function getDockerProcesses(entry: AssistantEntry): Promise<TableRow[]> {
   const res = dockerResourceNames(entry.assistantId);
 
@@ -368,7 +360,7 @@ async function getDockerProcesses(entry: AssistantEntry): Promise<TableRow[]> {
   const watcherPid =
     typeof entry.watcherPid === "number" ? entry.watcherPid : null;
   if (watcherPid !== null) {
-    const alive = isLocalProcessAlive(watcherPid);
+    const alive = isPidAlive(watcherPid);
     results.push({
       name: "file-watcher",
       status: withStatusEmoji(alive ? "running" : "not running"),
@@ -519,7 +511,7 @@ async function getAssistantListHealth(
     // TODO(ATL-306): Remove readPidFile/getDaemonPidPath in favor of
     // fetching daemon PIDs via the health API (Gateway Security Migration).
     const pid = readPidFile(getDaemonPidPath(resources));
-    const alive = pid !== null && isPidAlive(pid);
+    const alive = pid !== null && isPidAlive(Number(pid));
     if (!alive) {
       return { status: "sleeping", detail: null };
     }
