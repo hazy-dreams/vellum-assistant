@@ -1,0 +1,116 @@
+#!/bin/bash
+# Runs tests and throwaway code in a sealed Linux VM, never on this Mac. See README.md.
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+lima_version=2.3.1
+lima_sha256=79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+home=${TESTBOX_HOME:-$HOME/.testbox}
+copy=$(basename "$repo" | tr -c 'A-Za-z0-9\n' -)
+
+# A clean environment, so no live setting leaks into Lima or the box.
+lima() {
+  env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=en_US.UTF-8 TMPDIR=/tmp \
+    LIMA_HOME="$home/vm" "$home/tool/bin/limactl" --tty=false "$@"
+}
+
+# Runs the script on stdin inside the box. This Mac never interprets it.
+in_box() {
+  lima shell --workdir /home/box box bash -s -- "$@"
+}
+
+setup() {
+  [[ $(uname -sm) == "Darwin arm64" ]] || {
+    echo "The test box needs a Mac with Apple silicon. See README.md for other machines." >&2
+    exit 1
+  }
+  if [[ ! -x $home/tool/bin/limactl ]]; then
+    local dl
+    dl=$(mktemp -d)
+    curl -fsSL -o "$dl/lima.tgz" \
+      "https://github.com/lima-vm/lima/releases/download/v$lima_version/lima-$lima_version-Darwin-arm64.tar.gz"
+    echo "$lima_sha256  $dl/lima.tgz" | shasum -a 256 -c -
+    mkdir -p "$home/tool"
+    tar -xzf "$dl/lima.tgz" -C "$home/tool"
+    rm -r "$dl"
+  fi
+  if [[ ! -d $home/vm/box ]]; then
+    # Half of this Mac, so whatever else runs here keeps the other half.
+    lima create --name=box --cpus=$(($(sysctl -n hw.ncpu) / 2)) \
+      --memory=$(($(sysctl -n hw.memsize) / 1073741824 / 2)) "$here/box.yaml"
+  fi
+  lima start box
+}
+
+# Copies this checkout's tracked and new files into the box, replacing the last copy.
+# Ignored files stay behind on both sides, so the box keeps its own node_modules.
+push() {
+  git -C "$repo" ls-files -co --exclude-standard -z |
+    (cd "$repo" && perl -0ne 'chomp; print "$_\0" if -e $_ || -l $_') |
+    COPYFILE_DISABLE=1 tar --no-xattrs --null -C "$repo" -cf - -T - |
+    lima shell --workdir /home/box box bash -c '
+      set -euo pipefail
+      mkdir -p "$1" && cd "$1"
+      [ -d .git ] || git init -q
+      git ls-files -z | xargs -0 -r rm -f --
+      tar -xf -
+      git add -A' _ "$copy"
+}
+
+run_tests() {
+  push
+  in_box "$copy" "$@" <<'BOX'
+set -euo pipefail
+cd "$1"; package=$2; shift 2
+version=$(awk '$1 == "bun" { print $2 }' .tool-versions)
+bin=$HOME/bun/$version
+if [ ! -x "$bin/bun" ]; then
+  dl=$(mktemp -d)
+  release=https://github.com/oven-sh/bun/releases/download/bun-v$version
+  curl -fsSL -o "$dl/bun-linux-aarch64.zip" "$release/bun-linux-aarch64.zip"
+  curl -fsSL -o "$dl/sums" "$release/SHASUMS256.txt"
+  (cd "$dl" && grep ' bun-linux-aarch64.zip$' sums | sha256sum -c - && unzip -q bun-linux-aarch64.zip)
+  mkdir -p "$bin"
+  mv "$dl/bun-linux-aarch64/bun" "$bin/bun"
+  ln -s bun "$bin/bunx"
+  rm -r "$dl"
+fi
+export PATH=$bin:$PATH
+bun install --frozen-lockfile
+bun meta/sync-bundled-copies.ts
+bun assistant/scripts/generate-bundled-plugin-packages.ts
+[ "$package" != clients/web ] || (cd clients/web && bun run openapi-ts)
+cd "$package"
+[ $# -gt 0 ] || exec bun run test
+failed=0
+for file in "$@"; do bun test "./$file" </dev/null || failed=1; done
+exit $failed
+BOX
+}
+
+usage() {
+  cat >&2 <<'USAGE'
+usage: testbox setup                       install and start the box
+       testbox test <package> [file...]    test this checkout, for example: test assistant src/util/x.test.ts
+       testbox push                        copy this checkout into the box
+       testbox run [arg...] < script.sh    run a script in the box
+       testbox start | stop | status | delete
+USAGE
+  exit 2
+}
+
+command=${1:-}
+shift || true
+case "$command" in
+  setup) setup ;;
+  test) [[ $# -gt 0 ]] || usage; run_tests "$@" ;;
+  push) push; echo "Copied to ~/$copy in the box." ;;
+  run) in_box "$@" ;;
+  start | stop) lima "$command" box ;;
+  status) lima list ;;
+  delete) lima delete --force box ;;
+  *) usage ;;
+esac

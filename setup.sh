@@ -246,3 +246,4 @@ if [ -e "${HOME}/.zshrc" ]; then
 fi
 
 info "Setup complete! Run 'vellum --version' to verify."
+info "To run tests on a machine with an assistant, install the test box first: scripts/testbox/testbox setup"

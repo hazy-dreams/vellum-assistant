@@ -56,6 +56,7 @@ Pin everything that has a version, with the immutable form when one exists:
 - **Swift SPM** (`Package.swift`) — `.package(url: ..., exact: "X.Y.Z")`. Never `from:` (silently bumps minor/patch).
 - **Dockerfile `FROM`** — exact tag plus `@sha256:` digest.
 - **Bun toolchain** — `.tool-versions`, `setup.sh`, all workflow `bun-version:` inputs, and every production Dockerfile bun install must share the same exact version.
+- **Lima** (the test box): the version and checksum in `scripts/testbox/testbox`, the Ubuntu image and digest in `scripts/testbox/box.yaml`.
 - **Node toolchain** — `.nvmrc` and every workflow `node-version:` input must share the same exact version. Intentionally separate from Bun.
 
 We do **not** pin: `apt-get` packages (Debian rotates), `brew install` formulae (local-only), Xcode point releases, or GitHub-hosted runner system libs.
@@ -81,6 +82,15 @@ This fork's releases are built and signed on the owner's Mac by `clients/macos/s
 **Never cut or promote a release automatically. Always get explicit manual confirmation from the user first.** This applies to both release steps: dispatching `create-release-branch.yml` (branch cut + staging bake) and dispatching `release.yml` on a `release/v<X.Y.Z>` branch (production deploy). An explicit user request for the release in the current conversation counts as confirmation; otherwise ask and wait. Never dispatch either workflow as a side effect of other work (merging PRs, completing a plan, scheduled or autonomous agent runs), and standing authorizations (e.g. auto-merge) do not extend to releases. The hourly dev-release cron and the Tue/Thu branch-cut cron are disabled. Branch cuts and production promotion both require an explicit workflow_dispatch. Process details: `/release` (`.claude/skills/release/SKILL.md`).
 
 ## Testing
+
+**If an assistant lives on this machine, tests refuse to run here. Use the [test box](scripts/testbox/README.md)**, a sealed Linux VM (Lima) that can't see the assistant's files, processes or ports. `scripts/testbox/testbox setup` installs it once, then:
+
+`scripts/testbox/testbox test assistant src/path/to/file.test.ts`
+
+- This covers throwaway assistants and the scripts around them too. Send the whole script to `testbox run`, cleanup included.
+- Never pick a process to stop by its name or command line. A live assistant matches the same patterns as a test copy, so stop only a process ID your own script started.
+- The refusal is `scripts/testbox/guard.ts`, the first test preload in every package's `bunfig.toml`. A new package with tests needs that line too.
+- If a check can't run in the box (it needs macOS), ask the owner before running it next to a live assistant.
 
 The full test suite is large and will hang or timeout if run unscoped. **Never run `bun test` without specifying file paths.**
 
