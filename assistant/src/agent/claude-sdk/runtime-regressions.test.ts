@@ -725,6 +725,138 @@ describe("Claude SDK root runtime regressions", () => {
     expect(JSON.stringify(f.events)).not.toContain("Private reasoning");
   });
 
+  describe("notes between tool calls", () => {
+    const note = "Found the cause, fixing it now.";
+    /** The start of a real signature: ids, then the kind of block. */
+    const signed = (kind: string) =>
+      Buffer.from(
+        `\x12\x40\x0a\x0c\x08\x0f\x18\x022\x04test\x42${String.fromCharCode(kind.length)}${kind}`,
+        "latin1",
+      ).toString("base64") + "A".repeat(80);
+
+    function* thinkingBlock(
+      index: number,
+      thinking: string,
+      signature: string,
+    ): Generator<SDKMessage> {
+      yield partial({
+        type: "content_block_start",
+        index,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      });
+      for (const part of [thinking.slice(0, 5), thinking.slice(5)]) {
+        yield partial({
+          type: "content_block_delta",
+          index,
+          delta: { type: "thinking_delta", thinking: part },
+        });
+      }
+      yield partial({
+        type: "content_block_delta",
+        index,
+        delta: { type: "signature_delta", signature },
+      });
+      yield partial({ type: "content_block_stop", index });
+    }
+
+    /** Reasoning, a note, then a tool call: the shape Claude sends. */
+    const noteThenTool = (reasoning: string, kind = "narration") =>
+      transport(async function* ({ options }) {
+        yield messageStart("note");
+        yield* thinkingBlock(0, reasoning, signed("thinking"));
+        yield* thinkingBlock(1, note, signed(kind));
+        yield partial({
+          type: "content_block_start",
+          index: 2,
+          content_block: {
+            type: "tool_use",
+            id: "call-note",
+            name: "mcp__vellum__first_tool",
+            input: {},
+          },
+        });
+        yield partial({
+          type: "content_block_delta",
+          index: 2,
+          delta: {
+            type: "input_json_delta",
+            partial_json: JSON.stringify({ value: "original" }),
+          },
+        });
+        yield partial({ type: "content_block_stop", index: 2 });
+        yield toolUseStop();
+        yield partial({ type: "message_stop" });
+        const client = await connect(options.mcpServers?.vellum);
+        await authorize(options, "call-note");
+        await invoke(client, "call-note");
+        yield* textBlocks("answer", ["Done."]);
+        yield result();
+      });
+
+    test("a note is shown and saved as text, before its tool call", async () => {
+      const f = noteThenTool("");
+      const output = await runClaudeSdkAgent(f.options);
+      expect(output.error).toBeUndefined();
+      expect(f.execute).toHaveBeenCalledTimes(1);
+      expect(visibleText(f.events)).toBe(`${note}Done.`);
+      expect(output.newMessages[0]?.content).toMatchObject([
+        { type: "thinking", thinking: "" },
+        { type: "text", text: note },
+        { type: "tool_use", id: "call-note" },
+      ]);
+      const types = f.events.map((event) => event.type);
+      expect(types.indexOf("text_delta")).toBeLessThan(
+        types.indexOf("tool_use_preview_start"),
+      );
+      expect(types).not.toContain("thinking_delta");
+    });
+
+    test("reasoning that carries text stays reasoning", async () => {
+      const f = noteThenTool("Private reasoning");
+      const output = await runClaudeSdkAgent(f.options);
+      expect(visibleText(f.events)).toBe(`${note}Done.`);
+      expect(
+        f.events.filter((event) => event.type === "thinking_delta"),
+      ).toEqual([{ type: "thinking_delta", thinking: "Private reasoning" }]);
+      expect(output.newMessages[0]?.content[0]).toMatchObject({
+        type: "thinking",
+        thinking: "Private reasoning",
+      });
+    });
+
+    test("a block of an unknown kind is not shown as a message", async () => {
+      const f = noteThenTool("", "something");
+      const output = await runClaudeSdkAgent(f.options);
+      expect(visibleText(f.events)).toBe("Done.");
+      expect(output.newMessages[0]?.content[1]?.type).toBe("thinking");
+    });
+
+    test("a turn that only speaks through its message tool keeps notes private", async () => {
+      const f = noteThenTool("");
+      f.options.run.suppressAssistantText = true;
+      const output = await runClaudeSdkAgent(f.options);
+      expect(output.error).toBeUndefined();
+      expect(JSON.stringify([f.events, output.newMessages])).not.toContain(
+        note,
+      );
+    });
+
+    test("a note is text when the reply arrives whole", async () => {
+      const f = transport(async function* () {
+        yield assistantFrame("whole", [
+          { type: "thinking", thinking: note, signature: signed("narration") },
+          { type: "text", text: "Done.", citations: [] },
+        ]);
+        yield result();
+      });
+      const output = await runClaudeSdkAgent(f.options);
+      expect(output.newMessages[0]?.content).toEqual([
+        { type: "text", text: note },
+        { type: "text", text: "Done." },
+      ]);
+    });
+  });
+
   test("a response Claude Code retries as a malformed tool call is neither kept nor completed", async () => {
     const f = transport(async function* ({ options }) {
       yield* textToolCall("malformed", "Draft reply");
