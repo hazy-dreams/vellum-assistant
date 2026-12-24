@@ -64,13 +64,9 @@ const {
   subscribeNativeKeyboardHeight,
 } = await import("@/runtime/native-keyboard");
 
-// The dynamic plugin import and its `.then` chain each queue a microtask, so
-// listener registration lags synchronous test code.
-async function flushMicrotasks(rounds = 4): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await Promise.resolve();
-  }
-}
+// Listeners are registered after a dynamic import, so let that finish before
+// driving the captured handlers.
+const listenerAttached = () => Bun.sleep(0);
 
 beforeEach(() => {
   mockIsNativeIOS = false;
@@ -146,7 +142,7 @@ describe("subscribeNativeKeyboardHeight", () => {
   test("reports the height the plugin announces on keyboardWillShow", async () => {
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     showHandler!({ keyboardHeight: 336 });
 
@@ -158,7 +154,7 @@ describe("subscribeNativeKeyboardHeight", () => {
   test("reports 0 on keyboardWillHide", async () => {
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     hideHandler!();
 
@@ -170,7 +166,7 @@ describe("subscribeNativeKeyboardHeight", () => {
   test("falls back to 0 for a malformed payload", async () => {
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     showHandler!({ keyboardHeight: undefined });
     showHandler!({ keyboardHeight: "tall" });
@@ -191,7 +187,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     mockIsNativeAndroid = true;
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     showHandler!({ keyboardHeight: 336 });
 
@@ -203,7 +199,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     mockIsNativeIOS = false;
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(addListener).not.toHaveBeenCalled();
     expect(onHeightChange).not.toHaveBeenCalled();
@@ -218,7 +214,7 @@ describe("subscribeNativeKeyboardHeight", () => {
 
     // Registration is a lazy plugin import, so nothing is settled yet
     expect(onSourceReady).not.toHaveBeenCalled();
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(onSourceReady).toHaveBeenCalledTimes(1);
     unsubscribe();
@@ -232,7 +228,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     const unsubscribe = subscribeNativeKeyboardHeight(() => {}, onSourceReady);
 
     unsubscribe();
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(onSourceReady).not.toHaveBeenCalled();
   });
@@ -243,7 +239,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     // as the window getting shorter.
     const onHeightChange = mock((_height: number, _visible: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     showHandler!({ keyboardHeight: 336 });
     showHandler!({ keyboardHeight: "tall" });
@@ -268,7 +264,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     );
     const onSourceReady = mock(() => {});
     const unsubscribe = subscribeNativeKeyboardHeight(() => {}, onSourceReady);
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(onSourceReady).not.toHaveBeenCalled();
     unsubscribe();
@@ -287,7 +283,7 @@ describe("subscribeNativeKeyboardHeight", () => {
   test("unsubscribe removes both plugin listeners", async () => {
     const onHeightChange = mock((_height: number, _visible?: boolean) => {});
     const unsubscribe = subscribeNativeKeyboardHeight(onHeightChange);
-    await flushMicrotasks();
+    await listenerAttached();
 
     unsubscribe();
 
@@ -301,7 +297,7 @@ describe("subscribeNativeKeyboardHeight", () => {
     addListener.mockImplementationOnce(() => Promise.reject(err));
 
     const unsubscribe = subscribeNativeKeyboardHeight(() => {});
-    await flushMicrotasks();
+    await listenerAttached();
 
     expect(captureErrorMock).toHaveBeenCalledTimes(1);
     expect(captureErrorMock).toHaveBeenCalledWith(err, {

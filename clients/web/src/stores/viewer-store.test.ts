@@ -1539,7 +1539,8 @@ describe("loadDocument", () => {
         }),
       );
       const opening = getState().loadDocument("asst-1", "surf-1");
-      await Promise.resolve();
+      // Long enough for the load to reach the save it has to wait for.
+      await Bun.sleep(0);
       expect(read).not.toHaveBeenCalled();
       if (outcome === "cancelled") {
         getState().closeDocument();

@@ -129,12 +129,6 @@ export class GatewayIpcServer {
   private schemas = new Map<string, z.ZodType>();
   private socketPath: string;
   private watchdog: SocketWatchdog;
-  /**
-   * Servers whose listener path has been replaced by a re-bind. Kept around
-   * so that already-connected sockets continue to work; closed gracefully
-   * once their accept loops drain.
-   */
-  private legacyServers = new Set<Server>();
 
   constructor(routes?: IpcRoute[], options?: GatewayIpcServerOptions) {
     const resolution = resolveIpcSocketPath("gateway");
@@ -157,17 +151,8 @@ export class GatewayIpcServer {
       intervalMs: options?.watchdogIntervalMs,
       getServer: () => this.server,
       createServer: () => this.createListeningServer(),
-      onRebind: (newServer, oldServer) => {
+      onRebind: (newServer) => {
         this.server = newServer;
-        // Move the previous listener into the legacy set so already-
-        // connected clients keep their accept loop alive. close() stops
-        // accepting new connections (which the kernel already won't route
-        // here anyway after the path moved) but lets in-flight sockets
-        // drain.
-        this.legacyServers.add(oldServer);
-        oldServer.close(() => {
-          this.legacyServers.delete(oldServer);
-        });
       },
       log,
     });
@@ -200,11 +185,6 @@ export class GatewayIpcServer {
       }
     }
     this.clients.clear();
-
-    for (const legacy of this.legacyServers) {
-      legacy.close();
-    }
-    this.legacyServers.clear();
 
     if (this.server) {
       this.server.close();

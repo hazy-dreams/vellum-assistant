@@ -185,12 +185,6 @@ export class AssistantIpcServer {
   private methods = new Map<string, RouteDefinition["handler"]>();
   private socketPath: string;
   private watchdog: SocketWatchdog;
-  /**
-   * Servers whose listener path has been replaced by a re-bind. Kept around
-   * so already-connected sockets continue to work; closed gracefully once
-   * their accept loops drain.
-   */
-  private legacyServers = new Set<Server>();
   private abortControllers = new Map<string, AbortController>();
 
   constructor(options?: AssistantIpcServerOptions) {
@@ -244,12 +238,8 @@ export class AssistantIpcServer {
       intervalMs: options?.watchdogIntervalMs,
       getServer: () => this.server,
       createServer: () => this.createListeningServer(),
-      onRebind: (newServer, oldServer) => {
+      onRebind: (newServer) => {
         this.server = newServer;
-        this.legacyServers.add(oldServer);
-        oldServer.close(() => {
-          this.legacyServers.delete(oldServer);
-        });
       },
       log,
     });
@@ -298,11 +288,6 @@ export class AssistantIpcServer {
       }
     }
     this.clients.clear();
-
-    for (const legacy of this.legacyServers) {
-      legacy.close();
-    }
-    this.legacyServers.clear();
 
     if (this.server) {
       this.server.close();

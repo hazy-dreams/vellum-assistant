@@ -356,6 +356,9 @@ describe("document editor history remount", () => {
           name: mode === "conversation" ? "Back" : "Open document",
         }),
       );
+      // The reopened document has to be waiting on the save when it fails. One
+      // that arrives later retries the save itself, which is one more write.
+      await act(() => Bun.sleep(0));
       await act(async () => failWrite(new Error("offline")));
       const retry = await screen.findByRole("button", {
         name: mode === "conversation" ? "Retry" : "Try again",

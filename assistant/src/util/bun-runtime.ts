@@ -27,7 +27,7 @@ import { getBinDir, isWindows } from "./platform.js";
 const log = getLogger("bun-runtime");
 
 /** Pinned bun version to download when no system bun is available. */
-const BUN_VERSION = "1.2.0";
+const BUN_VERSION = "1.4.5";
 
 /** Module-level cache so we only resolve/download once per process. */
 let cachedBunPath: string | undefined;

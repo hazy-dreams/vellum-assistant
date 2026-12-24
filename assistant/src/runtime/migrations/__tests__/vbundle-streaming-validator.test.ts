@@ -246,12 +246,12 @@ describe("readAndValidateManifest — negative paths", () => {
 
     expect(err).toBeInstanceOf(StreamingValidationError);
     expect(err?.code).toBe("manifest_too_large");
-    // Fail-fast assertions: destroy() was called, and we didn't drain past
-    // the cap + one chunk. If the validator had drained to EOF we'd see all
-    // 20 chunks here.
+    // Fail-fast assertions: destroy() was called on the third chunk, the one
+    // that crosses the cap. The stream reads one chunk ahead, so a fourth may
+    // be out by then. Draining to EOF would show all 20 chunks here.
     expect(body.destroyed).toBe(true);
-    expect(chunksEmitted).toBeLessThanOrEqual(3);
-    expect(bytesEmitted).toBeLessThan(2 * MANIFEST_MAX_BYTES);
+    expect(chunksEmitted).toBeLessThanOrEqual(4);
+    expect(bytesEmitted).toBeLessThanOrEqual(2 * MANIFEST_MAX_BYTES);
   });
 
   test("throws bundle_too_many_entries when manifest.contents exceeds maxEntries", async () => {

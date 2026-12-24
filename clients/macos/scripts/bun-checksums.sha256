@@ -1,6 +1,6 @@
-# SHA-256 checksums for bun release zips (bun v1.3.11).
+# SHA-256 checksums for bun release zips (bun v1.4.5).
 # When bumping the bun version in .tool-versions, update these checksums
 # from the SHASUMS256.txt in the corresponding GitHub release:
 # https://github.com/oven-sh/bun/releases/tag/bun-v<VERSION>
-6f5a3467ed9caec4795bf78cd476507d9f870c7d57b86c945fcb338126772ffc  bun-darwin-aarch64.zip
-c4fe2b9247218b0295f24e895aaec8fee62e74452679a9026b67eacbd611a286  bun-darwin-x64.zip
+b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10  bun-darwin-aarch64.zip
+a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd  bun-darwin-x64.zip

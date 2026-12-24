@@ -467,7 +467,7 @@ export function ensureBunInstalled(): void {
       }
     }
     // Pinned. Keep in sync with .tool-versions.
-    execSync('curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"', {
+    execSync('curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"', {
       stdio: "pipe",
       timeout: 60_000,
       env: installEnv,

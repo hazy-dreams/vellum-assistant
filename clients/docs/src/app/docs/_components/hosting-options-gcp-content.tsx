@@ -152,7 +152,7 @@ sudo apt-get update
 sudo apt-get install -y curl unzip git
 
 # Vellum ships as a Bun package, so Bun needs to be installed
-curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"
+curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
 source ~/.bashrc
 
 # Install Vellum itself

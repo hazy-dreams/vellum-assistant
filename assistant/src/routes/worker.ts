@@ -131,9 +131,9 @@ async function handleInvoke(
   // A plugin's own routes execute as that plugin, matching the daemon's
   // in-thread path, so plugin-scoped host APIs a handler reaches
   // (`resolveCredential`, `indexDocument`) scope to the owning plugin rather
-  // than falling through to their unscoped branch. The context covers the
-  // import as well as the call: a route module can reach a scoped API at
-  // evaluation time, and it is imported once per mtime.
+  // than falling through to their unscoped branch. The import is wrapped too,
+  // but Bun drops the context while a module evaluates, as the in-thread path
+  // explains.
   const serve = async (): Promise<
     { ok: true; response: Response } | { ok: false; allowed: string[] }
   > => {

@@ -18,14 +18,14 @@ interface BunReleasePin {
 export const BUN_RELEASE_PINS: Readonly<
   Record<string, Readonly<Record<BunWindowsArch, BunReleasePin>>>
 > = {
-  "1.3.11": {
+  "1.4.5": {
     x64: {
-      zip: "066f8694f8b7d8df592452746d18f01710d4053e93030922dbc6e8c34a8c4b9f",
-      exe: "a8e83a6ff04ddc8e66b9262e6d49052cfae3a8a29276627c3d530af4af238c45",
+      zip: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30",
+      exe: "e06ad0864463c68892ae71a2a64af7eae1585cac5dd9b80bc042f45605587cb1",
     },
     arm64: {
-      zip: "c7f661d7529ec3f2fdfc1eac39a760c65f526955bce06b74859c532cb4bf00d7",
-      exe: "097ebf344a2f2a3bf9725e1deee4891f2e712309384daee73abe4b04cbd22e35",
+      zip: "41f57d49c3c6811888d9633c569e40b4eb1f7e92b5e5336e3abd3af03187d77a",
+      exe: "8bd7f9210f9d58cc21f398d1478e53b2ff919a0c8fc935b5086f3f64667cec6d",
     },
   },
 };

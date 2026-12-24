@@ -134,7 +134,7 @@ ensure_bun() {
 
     info "Installing bun..."
     # Pinned. Keep in sync with .tool-versions.
-    curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"
+    curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
     export BUN_INSTALL="$HOME/.bun"
     export PATH="$BUN_INSTALL/bin:$PATH"
 
