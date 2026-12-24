@@ -14,7 +14,7 @@ import {
 } from "../lib/assistant-config";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 import { resolveEnvironmentSource } from "../lib/environments/resolve";
-import { loadGuardianToken } from "../lib/guardian-token";
+import { resolveGuardianAccessToken } from "../lib/guardian-token";
 import {
   checkHealth,
   checkManagedHealth,
@@ -431,8 +431,7 @@ async function showAssistantProcesses(entry: AssistantEntry): Promise<void> {
       },
     ];
     if (entry.runtimeUrl) {
-      const token = loadGuardianToken(entry.assistantId)?.accessToken;
-      const health = await checkHealth(entry.runtimeUrl, token);
+      const health = await checkGuardianHealth(entry, entry.runtimeUrl);
       rows.push({
         name: "gateway",
         status: withStatusEmoji(health.status),
@@ -446,8 +445,7 @@ async function showAssistantProcesses(entry: AssistantEntry): Promise<void> {
   if (cloud === "paired") {
     // A remote assistant paired from another machine: no local process to
     // list — probe the remote gateway's health over the bearer token instead.
-    const token = loadGuardianToken(entry.assistantId)?.accessToken;
-    const health = await checkHealth(entry.runtimeUrl, token);
+    const health = await checkGuardianHealth(entry, entry.runtimeUrl);
     const rows: TableRow[] = [
       {
         name: "gateway",
@@ -503,6 +501,16 @@ type AssistantHealth = {
   version?: string;
 };
 
+async function checkGuardianHealth(
+  entry: AssistantEntry,
+  url: string,
+): Promise<AssistantHealth> {
+  return checkHealth(
+    url,
+    (await resolveGuardianAccessToken(url, entry.assistantId)) ?? undefined,
+  );
+}
+
 async function getAssistantListHealth(
   entry: AssistantEntry,
 ): Promise<AssistantHealth> {
@@ -515,8 +523,7 @@ async function getAssistantListHealth(
     if (!alive) {
       return { status: "sleeping", detail: null };
     }
-    const token = loadGuardianToken(entry.assistantId)?.accessToken;
-    return checkHealth(entry.localUrl ?? entry.runtimeUrl, token);
+    return checkGuardianHealth(entry, entry.localUrl ?? entry.runtimeUrl);
   }
 
   if (entry.cloud === "docker") {
@@ -525,16 +532,14 @@ async function getAssistantListHealth(
     if (!state || state !== "running") {
       return { status: "sleeping", detail: null };
     }
-    const token = loadGuardianToken(entry.assistantId)?.accessToken;
-    return checkHealth(entry.localUrl ?? entry.runtimeUrl, token);
+    return checkGuardianHealth(entry, entry.localUrl ?? entry.runtimeUrl);
   }
 
   if (entry.cloud === "apple-container") {
     // Apple containers are managed by the macOS app. Probe the gateway
     // (runtimeUrl is always written to the lockfile during hatch).
-    const token = loadGuardianToken(entry.assistantId)?.accessToken;
     return entry.runtimeUrl
-      ? checkHealth(entry.runtimeUrl, token)
+      ? checkGuardianHealth(entry, entry.runtimeUrl)
       : { status: "unknown", detail: "no runtime URL" };
   }
 
@@ -542,8 +547,7 @@ async function getAssistantListHealth(
     return checkManagedHealth(entry.runtimeUrl, entry.assistantId);
   }
 
-  const token = loadGuardianToken(entry.assistantId)?.accessToken;
-  return checkHealth(entry.localUrl ?? entry.runtimeUrl, token);
+  return checkGuardianHealth(entry, entry.localUrl ?? entry.runtimeUrl);
 }
 
 function formatAssistantListRow(

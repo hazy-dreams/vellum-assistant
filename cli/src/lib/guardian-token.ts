@@ -509,6 +509,27 @@ export async function refreshGuardianToken(
 }
 
 /**
+ * Obtain a valid guardian access token.
+ *
+ * Resolution order:
+ *  1. Cached token that is not yet expired — use as-is.
+ *  2. Cached token with a valid refresh token — call /v1/guardian/refresh.
+ *  3. No usable token — return null so callers can degrade gracefully
+ *     rather than hitting /v1/guardian/init (which 403s on bootstrapped instances).
+ */
+export async function resolveGuardianAccessToken(
+  runtimeUrl: string,
+  assistantId: string,
+): Promise<string | null> {
+  const tokenData = loadGuardianToken(assistantId);
+  if (tokenData && new Date(tokenData.accessTokenExpiresAt) > new Date()) {
+    return tokenData.accessToken;
+  }
+  const refreshed = await refreshGuardianToken(runtimeUrl, assistantId);
+  return refreshed?.accessToken ?? null;
+}
+
+/**
  * The gateway may run in a separate container or VM from the machine
  * issuing this request (Docker, AWS, GCP), so its own hostname does not
  * identify the paired device. Read the CLI process's hostname here, where

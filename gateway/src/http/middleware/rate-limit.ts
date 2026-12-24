@@ -13,9 +13,8 @@ const log = getLogger("rate-limit");
  * exempt: a misbehaving local client that can't attach a bearer token must
  * not be able to rate-limit the whole gateway for everything else coming
  * from the same machine (the CLI's `vellum ps`, skill HTTP calls via
- * `$INTERNAL_GATEWAY_BASE_URL`, etc.). The auth middleware already bypasses
- * loopback for token validation; this keeps the rate limiter consistent
- * with that policy.
+ * `$INTERNAL_GATEWAY_BASE_URL`, etc.). Those callers still need a valid token;
+ * the exemption covers only the lockout.
  *
  * The limiter still accumulates failure timestamps for loopback IPs via
  * `wrapWithAuthFailureTracking` and other upstream callers of

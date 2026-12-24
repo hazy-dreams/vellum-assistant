@@ -1,5 +1,3 @@
-import type { Server } from "bun";
-
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
 import { findVellumGuardian } from "../../auth/guardian-bootstrap.js";
 import {
@@ -9,27 +7,11 @@ import {
 import { parseSub } from "../../auth/subject.js";
 import { validateEdgeToken } from "../../auth/token-exchange.js";
 import type { Scope, TokenClaims } from "../../auth/types.js";
-import { AuthFallbackCountTracker } from "../../auth-fallback-count-tracker.js";
-import { AuthFallbackLogThrottle } from "../../auth-fallback-log-throttle.js";
 import type { AuthRateLimiter } from "../../auth-rate-limiter.js";
 import { getLogger } from "../../logger.js";
 import { readStoredPlatformUserId } from "../../platform-user-id.js";
-import { isLoopbackPeer } from "../../util/is-loopback-address.js";
-import { requestArrivedViaEdgeProxy } from "../edge-forwarded-header.js";
 
 const log = getLogger("auth");
-
-// Suppresses repeat "legacy loopback fallback" warnings: each (guard, path)
-// logs at most once per cooldown window so the rollout signal stays visible
-// without per-request noise. Process-lifetime — createAuthMiddleware is invoked
-// per request, so this state can't live in its closure.
-const loopbackFallbackLogThrottle = new AuthFallbackLogThrottle();
-
-// Exact, unthrottled count of every loopback fallback, keyed by
-// (guard, path, failureKind). Drained and shipped to the daemon telemetry route
-// by AuthFallbackReporter. Process-lifetime singleton for the same reason as the
-// throttle above; exported so the reporter and tests share the one instance.
-export const loopbackFallbackCountTracker = new AuthFallbackCountTracker();
 
 type GetClientIp = () => string;
 
@@ -90,12 +72,9 @@ export function logAuthBypassState(): void {
 /**
  * Build edge-auth guard functions that share a rate limiter and IP resolver.
  *
- * All three guards retain a legacy loopback fallback for self-hosted local
- * clients. Each fallback endpoint and failure kind logs once per cooldown
- * window (see `loopbackFallbackLogThrottle`) so callers still missing or
- * failing auth are visible during rollout without per-request log noise. The
- * platform-managed bypass is checked first, so this fallback only applies in
- * default mode.
+ * The guards never consider where a request came from. A loopback peer is not
+ * proof of a trusted caller: a web page in the user's browser and a remote
+ * request relayed by a same-host tunnel both connect over 127.0.0.1.
  *
  *   - `requireEdgeAuth` — validates a JWT bearer token (aud=vellum-gateway)
  *     OR (when bypass is active) cross-checks X-Vellum-User-Id against the
@@ -106,14 +85,12 @@ export function logAuthBypassState(): void {
  *   - `requireEdgeGuardianAuth` — same pattern, additionally requires the
  *     authenticated principal to match the bound guardian.
  *
- * All three refuse a single-route grant (see `isSingleRouteGrant`) outright,
- * with no loopback fallback: such a grant is handed to code outside this
- * install's trust boundary, which usually runs on the loopback host itself.
+ * All three refuse a single-route grant (see `isSingleRouteGrant`): such a
+ * grant is handed to code outside this install's trust boundary.
  */
 export function createAuthMiddleware(
   authRateLimiter: AuthRateLimiter,
   getClientIp: GetClientIp,
-  trustProxy = false,
 ) {
   /**
    * Cross-check `X-Vellum-User-Id` against the bound platform user id.
@@ -170,37 +147,30 @@ export function createAuthMiddleware(
 
   /**
    * Validate a JWT bearer token (aud=vellum-gateway) for client-facing routes.
-   * Loopback peers (127.0.0.0/8, ::1) fall back when auth is missing,
-   * malformed, or invalid.
    */
-  async function requireEdgeAuth(
-    req: Request,
-    server?: Server<unknown>,
-  ): Promise<Response | null> {
+  async function requireEdgeAuth(req: Request): Promise<Response | null> {
     if (isPlatformAuthBypassActive()) {
       return requirePlatformUserHeader(req);
     }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
-      return validateEdgeBearer(req, token, server);
+      return validateEdgeBearer(req, token);
     }
     if (hasAuthHeader) {
-      return rejectMalformedAuthorization(req, "Edge auth", server, "edge");
+      return rejectMalformedAuthorization(req, "Edge auth");
     }
-    return rejectMissingAuthorization(req, "Edge auth", server, "edge");
+    return rejectMissingAuthorization(req, "Edge auth");
   }
 
   /**
    * Validate a JWT bearer token and check that its scope profile includes the
-   * required scope. Loopback peers fall back when auth is missing, malformed,
-   * invalid, or under-scoped. Under the platform bypass, scope is enforced
-   * upstream by vembda — the gateway only confirms the user id.
+   * required scope. Under the platform bypass, scope is enforced upstream by
+   * vembda — the gateway only confirms the user id.
    */
   async function requireEdgeAuthWithScope(
     req: Request,
     scope: Scope,
-    server?: Server<unknown>,
   ): Promise<Response | null> {
     if (isPlatformAuthBypassActive()) {
       return requirePlatformUserHeader(req);
@@ -208,24 +178,12 @@ export function createAuthMiddleware(
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
-      return validateScopedEdgeBearer(req, token, scope, server);
+      return validateScopedEdgeBearer(req, token, scope);
     }
     if (hasAuthHeader) {
-      return rejectMalformedAuthorization(
-        req,
-        "Scoped edge auth",
-        server,
-        "edge-scoped",
-        { scope },
-      );
+      return rejectMalformedAuthorization(req, "Scoped edge auth", { scope });
     }
-    return rejectMissingAuthorization(
-      req,
-      "Scoped edge auth",
-      server,
-      "edge-scoped",
-      { scope },
-    );
+    return rejectMissingAuthorization(req, "Scoped edge auth", { scope });
   }
 
   /**
@@ -238,35 +196,19 @@ export function createAuthMiddleware(
    *      platform user id.
    *   2. Default: validate the edge JWT, require an actor principal, assert it
    *      matches the bound guardian's principal id.
-   *
-   * Loopback peers fall back when guardian auth is missing, malformed, invalid,
-   * or not authorized.
    */
   async function requireEdgeGuardianAuth(
     req: Request,
-    server?: Server<unknown>,
   ): Promise<Response | null> {
     if (isPlatformAuthBypassActive()) {
       return requirePlatformUserHeader(req);
     }
-    return requireEdgeGuardianAuthByActorPrincipal(req, server);
+    return requireEdgeGuardianAuthByActorPrincipal(req);
   }
 
-  function validateEdgeBearer(
-    req: Request,
-    token: string,
-    server?: Server<unknown>,
-  ): Response | null {
+  function validateEdgeBearer(req: Request, token: string): Response | null {
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge", {
-          authFailure: "token_validation_failed",
-          reason: result.reason,
-        })
-      ) {
-        return null;
-      }
       authRateLimiter.recordFailure(getClientIp());
       log.warn(
         { path: new URL(req.url).pathname, reason: result.reason },
@@ -283,19 +225,9 @@ export function createAuthMiddleware(
     req: Request,
     token: string,
     scope: Scope,
-    server?: Server<unknown>,
   ): Response | null {
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-scoped", {
-          authFailure: "token_validation_failed",
-          reason: result.reason,
-          scope,
-        })
-      ) {
-        return null;
-      }
       authRateLimiter.recordFailure(getClientIp());
       log.warn(
         { path: new URL(req.url).pathname, scope, reason: result.reason },
@@ -314,14 +246,6 @@ export function createAuthMiddleware(
     if (revoked) return revoked;
     const scopes = resolveScopeProfile(result.claims.scope_profile);
     if (!scopes.has(scope)) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-scoped", {
-          authFailure: "insufficient_scope",
-          scope,
-        })
-      ) {
-        return null;
-      }
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
     return null;
@@ -330,18 +254,8 @@ export function createAuthMiddleware(
   function rejectMissingAuthorization(
     req: Request,
     label: string,
-    server: Server<unknown> | undefined,
-    guard: string,
     extra?: Record<string, unknown>,
   ): Response | null {
-    if (
-      allowLegacyLoopbackFallback(req, server, guard, {
-        authFailure: "missing_authorization",
-        ...extra,
-      })
-    ) {
-      return null;
-    }
     authRateLimiter.recordFailure(getClientIp());
     log.warn(
       { path: new URL(req.url).pathname, ...extra },
@@ -353,18 +267,8 @@ export function createAuthMiddleware(
   function rejectMalformedAuthorization(
     req: Request,
     label: string,
-    server: Server<unknown> | undefined,
-    guard: string,
     extra?: Record<string, unknown>,
   ): Response | null {
-    if (
-      allowLegacyLoopbackFallback(req, server, guard, {
-        authFailure: "malformed_authorization",
-        ...extra,
-      })
-    ) {
-      return null;
-    }
     authRateLimiter.recordFailure(getClientIp());
     log.warn(
       { path: new URL(req.url).pathname, ...extra },
@@ -376,7 +280,7 @@ export function createAuthMiddleware(
   /**
    * Refuse a grant minted for one route. Edge auth speaks for its caller on
    * every route it guards, which such a grant may not do, so the refusal is
-   * unconditional: the loopback fallback would hand back what it withholds.
+   * unconditional.
    */
   function rejectSingleRouteGrant(
     req: Request,
@@ -426,69 +330,15 @@ export function createAuthMiddleware(
     return null;
   }
 
-  function allowLegacyLoopbackFallback(
-    req: Request,
-    server: Server<unknown> | undefined,
-    guard: string,
-    extra?: Record<string, unknown>,
-  ): boolean {
-    if (requestArrivedViaEdgeProxy(req)) return false;
-
-    // When a trusted reverse proxy is declared, judge loopback-ness by the
-    // real client IP (first X-Forwarded-For entry) rather than the raw socket
-    // peer. A same-host proxy/tunnel always connects over 127.0.0.1, so without
-    // this a proxied remote caller would be misclassified as local and granted
-    // the loopback grace period. trustProxy defaults false, so direct-loopback
-    // local clients (no X-Forwarded-For) are unaffected. See is-loopback-address.ts.
-    if (!server || !isLoopbackPeer(server, req, { trustProxy })) return false;
-
-    const path = new URL(req.url).pathname;
-    const failureKind =
-      typeof extra?.authFailure === "string"
-        ? extra.authFailure
-        : "unspecified";
-
-    // Count every fallback (unthrottled) for telemetry. The throttle below only
-    // governs log volume — it must not gate the count, or the data undercounts.
-    loopbackFallbackCountTracker.increment(guard, path, failureKind);
-
-    if (
-      loopbackFallbackLogThrottle.shouldLog(`${guard} ${path} ${failureKind}`)
-    ) {
-      const peer = server.requestIP(req);
-      log.warn(
-        {
-          path,
-          guard,
-          peerIp: peer?.address,
-          authFallback: "legacy_loopback",
-          ...extra,
-        },
-        "Gateway auth allowed via legacy loopback fallback after gateway auth did not succeed (throttled to one log per endpoint per hour)",
-      );
-    }
-    return true;
-  }
-
   /**
    * Default path — validate JWT, require actor principal, assert it matches
    * the bound vellum guardian.
    */
   async function requireEdgeGuardianAuthByActorPrincipal(
     req: Request,
-    server?: Server<unknown>,
   ): Promise<Response | null> {
     const token = extractBearerToken(req);
     if (!token) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-guardian", {
-          authFailure: hasAuthorizationHeader(req)
-            ? "malformed_authorization"
-            : "missing_authorization",
-        })
-      ) {
-        return null;
-      }
       authRateLimiter.recordFailure(getClientIp());
       log.warn(
         { path: new URL(req.url).pathname },
@@ -498,14 +348,6 @@ export function createAuthMiddleware(
     }
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-guardian", {
-          authFailure: "token_validation_failed",
-          reason: result.reason,
-        })
-      ) {
-        return null;
-      }
       authRateLimiter.recordFailure(getClientIp());
       log.warn(
         { path: new URL(req.url).pathname, reason: result.reason },
@@ -527,13 +369,6 @@ export function createAuthMiddleware(
       parsed.principalType !== "actor" ||
       !parsed.actorPrincipalId
     ) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-guardian", {
-          authFailure: "non_actor_principal",
-        })
-      ) {
-        return null;
-      }
       log.warn(
         { path: new URL(req.url).pathname },
         "Guardian edge auth rejected: caller is not an actor principal",
@@ -551,13 +386,6 @@ export function createAuthMiddleware(
       return Response.json({ error: "Service Unavailable" }, { status: 503 });
     }
     if (!guardian || guardian.principalId !== parsed.actorPrincipalId) {
-      if (
-        allowLegacyLoopbackFallback(req, server, "edge-guardian", {
-          authFailure: "guardian_mismatch",
-        })
-      ) {
-        return null;
-      }
       log.warn(
         { path: new URL(req.url).pathname },
         "Guardian edge auth rejected: caller is not the bound guardian",

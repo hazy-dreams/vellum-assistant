@@ -17,8 +17,6 @@ import {
 } from "./auth/token-service.js";
 import { validateEdgeToken, mintServiceToken } from "./auth/token-exchange.js";
 import { findGuardianForChannelActor } from "./auth/guardian-bootstrap.js";
-import { AuthFallbackReporter } from "./auth-fallback-reporter.js";
-import { loopbackFallbackCountTracker } from "./http/middleware/auth.js";
 import {
   EmailConfigSchema,
   EnabledIMessageConfigSchema,
@@ -897,7 +895,7 @@ async function main() {
     {
       path: /^\/v1\/assistants\/[^/]+\/velay\/status\/?$/,
       method: "GET",
-      auth: "edge-scoped",
+      auth: "edge",
       handler: () => velayStatusHandler.handleVelayStatus(),
     },
 
@@ -1994,7 +1992,6 @@ async function main() {
 
   const router = createRouter(routes, {
     authRateLimiter,
-    trustProxy: config.trustProxy,
   });
 
   /** Stamp the assistant version header on a response. */
@@ -3227,14 +3224,6 @@ async function main() {
   // the gateway continues with registry defaults if it fails.
   void remoteFeatureFlagSync.start();
 
-  // Periodically ship legacy-loopback auth-fallback counts to the daemon
-  // telemetry route. Best-effort background work; never blocks auth.
-  const authFallbackReporter = new AuthFallbackReporter({
-    tracker: loopbackFallbackCountTracker,
-    baseUrl: config.assistantRuntimeBaseUrl,
-  });
-  authFallbackReporter.start();
-
   // ── Sleep/wake detection ──
   // Detect system sleep/wake transitions and force-reconnect channels
   // that may have stale connections after the OS suspended the process.
@@ -3275,8 +3264,6 @@ async function main() {
     configFileWatcher.stop();
     featureFlagWatcher.stop();
     remoteFeatureFlagSync.stop();
-    // Stop the timer and flush any buffered auth-fallback counts before exit.
-    shutdownTasks.push(authFallbackReporter.stop());
     const velayStop = velayTunnelClient?.stop();
     if (velayStop) shutdownTasks.push(velayStop);
     ipcServer.stop();

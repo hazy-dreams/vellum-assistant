@@ -48,7 +48,7 @@ import { voice } from "./commands/voice";
 import { wake } from "./commands/wake";
 import { workflows } from "./commands/workflows";
 import { resolveAssistant, setActiveAssistant } from "./lib/assistant-config";
-import { loadGuardianToken } from "./lib/guardian-token";
+import { resolveGuardianAccessToken } from "./lib/guardian-token";
 import { checkHealth } from "./lib/health-check";
 
 const commands = {
@@ -232,8 +232,8 @@ async function tryLaunchClient(): Promise<boolean> {
   const url = entry.localUrl || entry.runtimeUrl;
   if (!url) return false;
 
-  const token = loadGuardianToken(entry.assistantId)?.accessToken;
-  const result = await checkHealth(url, token);
+  const token = await resolveGuardianAccessToken(url, entry.assistantId);
+  const result = await checkHealth(url, token ?? undefined);
   if (result.status !== "healthy") return false;
 
   // Ensure the resolved assistant is active so client() can find it

@@ -15,7 +15,10 @@ import {
   stageBundleForRestore,
   type RestoreStagingTarget,
 } from "./bundle-staging.js";
-import { loadGuardianToken, refreshGuardianToken } from "./guardian-token.js";
+import {
+  refreshGuardianToken,
+  resolveGuardianAccessToken,
+} from "./guardian-token.js";
 import { loopbackSafeFetch } from "./loopback-fetch.js";
 
 /** Default backup directory following XDG convention */
@@ -33,27 +36,6 @@ export function formatSize(bytes: number): string {
 }
 
 /**
- * Obtain a valid guardian access token.
- *
- * Resolution order:
- *  1. Cached token that is not yet expired — use as-is.
- *  2. Cached token with a valid refresh token — call /v1/guardian/refresh.
- *  3. No usable token — return null so callers can skip the backup gracefully
- *     rather than hitting /v1/guardian/init (which 403s on bootstrapped instances).
- */
-async function getGuardianAccessToken(
-  runtimeUrl: string,
-  assistantId: string,
-): Promise<string | null> {
-  const tokenData = loadGuardianToken(assistantId);
-  if (tokenData && new Date(tokenData.accessTokenExpiresAt) > new Date()) {
-    return tokenData.accessToken;
-  }
-  const refreshed = await refreshGuardianToken(runtimeUrl, assistantId);
-  return refreshed?.accessToken ?? null;
-}
-
-/**
  * Create a .vbundle backup of a running assistant.
  * Returns the path to the saved backup, or null if backup failed.
  * Never throws — failures are logged as warnings.
@@ -65,7 +47,7 @@ export async function createBackup(
 ): Promise<string | null> {
   const timeoutMs = options?.timeoutMs ?? 120_000;
   try {
-    let accessToken = await getGuardianAccessToken(runtimeUrl, assistantId);
+    let accessToken = await resolveGuardianAccessToken(runtimeUrl, assistantId);
     if (!accessToken) {
       console.warn(
         "Warning: backup skipped — no valid guardian token available",
@@ -224,7 +206,10 @@ export async function restoreBackup(
       return false;
     }
 
-    const initialToken = await getGuardianAccessToken(runtimeUrl, assistantId);
+    const initialToken = await resolveGuardianAccessToken(
+      runtimeUrl,
+      assistantId,
+    );
     if (!initialToken) {
       console.warn(
         "Warning: restore skipped — no valid guardian token available",
