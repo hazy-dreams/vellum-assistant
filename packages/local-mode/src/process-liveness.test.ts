@@ -1,13 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { isPidAlive } from "./process-liveness";
 
 describe("isPidAlive", () => {
   test("is true for a process we may not signal", () => {
-    // Process 1 belongs to root on every POSIX system.
-    expect(() => process.kill(1, 0)).toThrow("EPERM");
-    expect(isPidAlive(1)).toBe(true);
+    // Thrown here because a test run as root may signal every process.
+    const kill = spyOn(process, "kill").mockImplementation(() => {
+      throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    });
+    try {
+      expect(isPidAlive(1)).toBe(true);
+    } finally {
+      kill.mockRestore();
+    }
   });
 
   test("is false once a process is gone, and for something that isn't a PID", () => {
