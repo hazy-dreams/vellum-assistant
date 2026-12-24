@@ -80,6 +80,7 @@ import type {
   Message,
 } from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
+import type { BoundChatDelivery } from "../runtime/bound-chat-delivery.js";
 import type { ForChatMint } from "../runtime/for-chat-mint-registry.js";
 import {
   currentForChatMintWatermark,
@@ -708,6 +709,8 @@ export interface EventHandlerDeps {
   readonly latencyTracker?: TurnLatencyTracker;
   /** Best-effort resolved route metadata for provider error classification. */
   readonly errorAttribution?: () => ConversationErrorAttribution;
+  /** Set when this turn's messages also go to the conversation's chat. */
+  readonly boundChatDelivery?: BoundChatDelivery;
 }
 
 // ── Factory ──────────────────────────────────────────────────────────
@@ -1668,6 +1671,7 @@ export async function handleLlmCallStarted(
   const modeSession = deps.ctx.modeSessions.getTurnOwner(deps.reqId);
   const metadata = {
     ...buildAssistantChannelMetadata(state, deps),
+    ...deps.boundChatDelivery?.assistantRowMetadata,
     ...(modeSession ? { modeSession } : {}),
   };
   const reservedRow = await reserveInflightMessageRow(
@@ -1916,6 +1920,9 @@ export function handleToolUse(
     previewStartedAt: state.toolPreviewStartedAt.get(event.id),
     modeSession: deps.ctx.modeSessions.getTurnOwner(deps.reqId),
   });
+  if (state.lastAssistantMessageId) {
+    deps.boundChatDelivery?.send(state.lastAssistantMessageId);
+  }
   // `message_complete` always precedes tool events (see handleMessageComplete),
   // so this tool_use block is already durable in the assistant row. The
   // `tool_use_start` emitted just above is therefore the newest stamped event

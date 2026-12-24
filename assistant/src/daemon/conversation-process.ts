@@ -31,6 +31,7 @@ import {
   addMessage,
   getMessageById,
   isEchoSuppressedUserMessage,
+  isHelperReportMetadata,
   isHiddenMessageMetadata,
   isSuppressedQueuedMessage,
   provenanceFromTrustContext,
@@ -1294,6 +1295,7 @@ async function drainSingleMessage(
     turnTrustContext?: TrustContext;
     locale?: SupportedLocale;
     cronRunId?: string | null;
+    sendToBoundChat?: boolean;
   } = {
     isUserMessage: true,
     // Carry the sender's trust into the run from the local captured at the
@@ -1312,6 +1314,9 @@ async function drainSingleMessage(
   }
   if (isHiddenMessageMetadata(next.metadata)) {
     drainLoopOptions.isHiddenPrompt = true;
+  }
+  if (isHelperReportMetadata(next.metadata)) {
+    drainLoopOptions.sendToBoundChat = true;
   }
   // The firing this message belongs to, captured at enqueue. The drain runs
   // outside the enqueuing turn, so the loop has no other way to attribute the
@@ -1817,6 +1822,7 @@ async function drainBatch(
     turnTrustContext?: TrustContext;
     locale?: SupportedLocale;
     cronRunId?: string | null;
+    sendToBoundChat?: boolean;
   } = {
     isUserMessage: true,
     // Same reason as the single-message drain: the head's trust travels from
@@ -1846,6 +1852,10 @@ async function drainBatch(
     successfulBatch.every((qm) => isHiddenMessageMetadata(qm.metadata))
   ) {
     drainLoopOptions.isHiddenPrompt = true;
+  }
+  // One helper's report is enough: its answer has no other way to the chat.
+  if (successfulBatch.some((qm) => isHelperReportMetadata(qm.metadata))) {
+    drainLoopOptions.sendToBoundChat = true;
   }
   // Every member carries the same attribution (`buildPassthroughBatch` refuses
   // to coalesce across firings), so the head's stands for the batch.

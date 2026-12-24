@@ -1822,6 +1822,7 @@ export class AcpSessionManager {
       .then(({ id: messageId }) =>
         parentConversation.runAgentLoop(message, messageId, {
           isInteractive: false,
+          sendToBoundChat: true,
         }),
       )
       .catch((err) => {
