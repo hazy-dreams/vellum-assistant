@@ -1,5 +1,6 @@
 /**
- * Lifecycle drain endpoints backing `vellum sleep --wait`.
+ * Assistant lifecycle endpoints: restarting it, and the drain behind
+ * `vellum sleep --wait`.
  *
  * The quiesce lease pauses the STARTING of new background LLM work (heartbeat
  * beats, schedule/watcher/sequence claims, memory-job claims) across the
@@ -25,6 +26,7 @@ import { listRunningScheduleRuns } from "../../schedule/schedule-store.js";
 import { getLogger } from "../../util/logger.js";
 import { listRuns as listWorkflowRuns } from "../../workflows/journal-store.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
+import { beginSelfRestart, PROCESS_STARTED_AT } from "../self-restart.js";
 import { BadRequestError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -91,6 +93,28 @@ const drainStatusResponseSchema = z.object({
 const HEARTBEAT_RUN_MAX_AGE_MS = 15 * 60_000;
 
 export const ROUTES: RouteDefinition[] = [
+  {
+    operationId: "restartAssistant",
+    endpoint: "lifecycle/restart",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "Restart the assistant",
+    description:
+      "Restarts the assistant and gateway on the machine they run on, ending any active phone call. Returns once the restart has begun. It is finished when the health check answers with a different `startedAt`.",
+    tags: ["system"],
+    responseBody: z.object({
+      startedAt: z
+        .string()
+        .describe("When the process being replaced started."),
+    }),
+    handler: async () => {
+      await beginSelfRestart();
+      return { startedAt: PROCESS_STARTED_AT };
+    },
+  },
   {
     operationId: "quiesceLifecycle",
     endpoint: "lifecycle/quiesce",

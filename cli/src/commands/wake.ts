@@ -265,7 +265,11 @@ export async function wake(): Promise<void> {
     // always launches the CES sibling unconditionally.
     await Promise.all([
       startCes(watch, resources),
-      startLocalDaemon(watch, resources, { foreground, signingKey }),
+      startLocalDaemon(watch, resources, {
+        assistantId: entry.assistantId,
+        foreground,
+        signingKey,
+      }),
     ]);
     // A daemon that aborts during startup (an occupied runtime HTTP port, a
     // fatal subsystem failure) leaves no process behind, and readiness alone

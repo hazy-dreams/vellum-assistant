@@ -131,7 +131,10 @@ export async function recover(): Promise<void> {
   // always launches the CES sibling.
   await Promise.all([
     startCes(false, entry.resources),
-    startLocalDaemon(false, entry.resources, { signingKey }),
+    startLocalDaemon(false, entry.resources, {
+      assistantId: entry.assistantId,
+      signingKey,
+    }),
     startGateway(false, entry.resources, { signingKey, bootstrapSecret }),
   ]);
 

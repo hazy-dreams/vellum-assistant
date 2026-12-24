@@ -260,6 +260,7 @@ export async function hatchLocal(
         const startupResults = await Promise.allSettled([
           startCes(watch, resources),
           startLocalDaemon(watch, resources, {
+            assistantId: instanceName,
             defaultWorkspaceConfigPath,
             requireReady: true,
             signingKey,

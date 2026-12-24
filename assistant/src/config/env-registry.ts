@@ -105,6 +105,15 @@ export function getWorkspaceDirOverride(): string | undefined {
 }
 
 /**
+ * VELLUM_SELF_RESTART: JSON object, default: undefined
+ * How this assistant restarts itself, set by the CLI that started it. Absent
+ * when it has no CLI to call, as in a container.
+ */
+export function getSelfRestartSpec(): string | undefined {
+  return str("VELLUM_SELF_RESTART");
+}
+
+/**
  * VELLUM_BACKUP_DIR — string, default: undefined
  * Overrides the default backup root directory (~/.vellum/backups/).
  * Used in containerized deployments where the backup directory must be
@@ -233,6 +242,7 @@ const KNOWN_VELLUM_VARS = new Set([
   "VELLUM_PROFILER_MODE",
   "VELLUM_PROFILER_RUN_ID",
   "VELLUM_ROOT_DIR",
+  "VELLUM_SELF_RESTART",
   "VELLUM_SSH_USER",
   "VELLUM_WEB_URL",
   "VELLUM_WORKSPACE_DIR",

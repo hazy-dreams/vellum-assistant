@@ -55,6 +55,7 @@ Use the `vellum` CLI to manage assistant and gateway processes:
 vellum wake    # start assistant + gateway from current checkout
 vellum ps      # list assistants and per-assistant process status
 vellum sleep   # stop assistant + gateway (directory-agnostic)
+vellum restart # stop, then start again
 ```
 
 > **Note:** `vellum wake` requires a hatched assistant. Run `vellum hatch` first, or launch the macOS app which handles hatching automatically.
@@ -74,6 +75,7 @@ bun run src/index.ts                # interactive CLI session
 | ---------------------------------------------------------- | ------------------------------------------------ |
 | `vellum wake`                                              | Start assistant + gateway from current checkout  |
 | `vellum sleep`                                             | Stop assistant + gateway processes               |
+| `vellum restart`                                           | Stop assistant + gateway, then start them again  |
 | `vellum ps`                                                | List assistants and per-assistant process status |
 | `assistant`                                                | Launch interactive CLI session                   |
 | `assistant conversations list\|search\|new\|export\|clear` | Manage conversations                             |
