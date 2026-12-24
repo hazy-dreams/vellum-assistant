@@ -37,6 +37,7 @@
     "mergeBlockedUnsaved": "Сохранение изменений перед объединением"
   },
   "contactsPage": {
+    "contactSetupPrompt": "{prompt} Контакт: {name}.",
     "title": "Контакты",
     "mergeSucceeded": "Контакты объединены",
     "mergeFailed": "Не удалось объединить контакты",

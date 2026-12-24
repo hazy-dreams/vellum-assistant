@@ -604,10 +604,13 @@ export function ContactsPage({
         return;
       }
       onStartSetupConversation(
-        `${prompt} The contact is ${selectedContact.displayName}.`,
+        t("contactsPage.contactSetupPrompt", {
+          prompt,
+          name: selectedContact.displayName,
+        }),
       );
     },
-    [availableChannels, onStartSetupConversation, selectedContact],
+    [availableChannels, onStartSetupConversation, selectedContact, t],
   );
 
   const handleGuardianEnableChannel = useCallback(

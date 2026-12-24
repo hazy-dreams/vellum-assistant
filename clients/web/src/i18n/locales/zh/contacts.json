@@ -37,6 +37,7 @@
     "mergeBlockedUnsaved": "请先保存更改再合并"
   },
   "contactsPage": {
+    "contactSetupPrompt": "{prompt} 联系人是 {name}。",
     "title": "联系人",
     "mergeSucceeded": "联系人已合并",
     "mergeFailed": "合并联系人失败",
