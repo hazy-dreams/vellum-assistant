@@ -18,6 +18,7 @@ import { Input } from "@vellumai/design-library/components/input";
 import { Modal } from "@vellumai/design-library/components/modal";
 
 import {
+  ADDRESS_ENTRY_CHANNEL_IDS,
   isVerifiedContactChannel,
   LINKABLE_CHANNEL_IDS,
 } from "@/domains/contacts/channel-linking";
@@ -48,6 +49,7 @@ export type ChannelActionState =
   | { kind: "connected" }
   | { kind: "verified" }
   | { kind: "unverified" }
+  | { kind: "add" }
   | { kind: "setup" }
   | { kind: "none" };
 
@@ -101,6 +103,9 @@ export function getChannelActionState(
   // attests them in-place, including when no row exists yet.
   if (isPluginChannel(info)) {
     return { kind: "unverified" };
+  }
+  if (ADDRESS_ENTRY_CHANNEL_IDS.has(info.id)) {
+    return { kind: "add" };
   }
   return { kind: "setup" };
 }
@@ -444,6 +449,14 @@ function ChannelRow({
           >
             {verifyLoading ? t("actions.verifying") : t("actions.verify")}
           </Button>
+        ) : actionState.kind === "add" ? (
+          <Button
+            variant="outlined"
+            onClick={onVerify}
+            disabled={!onVerify || verifyLoading || actionsDisabled}
+          >
+            {t("actions.add")}
+          </Button>
         ) : actionState.kind === "setup" ? (
           info.id === "a2a" ? null : (
             <>
@@ -515,6 +528,34 @@ function VerifyChannelDialog({
     );
   }
 
+  const isContact = verifySubject === "contact";
+  const copy =
+    info.id === "email"
+      ? {
+          title: t("contactChannelsSection.addEmailTitle"),
+          message: isContact
+            ? t("contactChannelsSection.addEmailMessageContact")
+            : t("contactChannelsSection.addEmailMessageGuardian"),
+          label: t("contactChannelsSection.addEmailLabel"),
+          placeholder: t("contactChannelsSection.addEmailPlaceholder"),
+          submit: t("actions.add"),
+        }
+      : {
+          title: t("contactChannelsSection.verifyConfirmTitle", {
+            channel: info.label,
+          }),
+          message: isContact
+            ? t("contactChannelsSection.verifyAddressMessageContact", {
+                channel: info.label,
+              })
+            : t("contactChannelsSection.verifyAddressMessageGuardian", {
+                channel: info.label,
+              }),
+          label: t("contactChannelsSection.verifyAddressLabel"),
+          placeholder: t("contactChannelsSection.verifyAddressPlaceholder"),
+          submit: t("actions.verify"),
+        };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (trimmedAddress.length === 0) {
@@ -547,32 +588,20 @@ function VerifyChannelDialog({
       >
         <form className="flex flex-col" onSubmit={handleSubmit}>
           <Modal.Header>
-            <Modal.Title>
-              {t("contactChannelsSection.verifyConfirmTitle", {
-                channel: info.label,
-              })}
-            </Modal.Title>
+            <Modal.Title>{copy.title}</Modal.Title>
           </Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
-            <Modal.Description>
-              {verifySubject === "contact"
-                ? t("contactChannelsSection.verifyAddressMessageContact", {
-                    channel: info.label,
-                  })
-                : t("contactChannelsSection.verifyAddressMessageGuardian", {
-                    channel: info.label,
-                  })}
-            </Modal.Description>
+            <Modal.Description>{copy.message}</Modal.Description>
             <Input
               ref={addressInputRef}
               id={addressFieldId}
-              label={t("contactChannelsSection.verifyAddressLabel")}
-              type="text"
+              label={copy.label}
+              type={info.id === "email" ? "email" : "text"}
               value={address}
               onChange={(event) => {
                 setAddress(event.target.value);
               }}
-              placeholder={t("contactChannelsSection.verifyAddressPlaceholder")}
+              placeholder={copy.placeholder}
               autoComplete="off"
               spellCheck={false}
               fullWidth
@@ -583,7 +612,7 @@ function VerifyChannelDialog({
               {t("actions.cancel")}
             </Button>
             <Button type="submit" disabled={trimmedAddress.length === 0}>
-              {t("actions.verify")}
+              {copy.submit}
             </Button>
           </Modal.Footer>
         </form>

@@ -1,5 +1,6 @@
 {
   "actions": {
+    "add": "新增",
     "save": "儲存",
     "saving": "正在儲存…",
     "merge": "合併…",
@@ -125,6 +126,11 @@
     "verifyAddressPlaceholder": "+12025550123",
     "verifyAddressMessageContact": "輸入此聯絡人在 {channel} 上使用的識別碼。當他們透過此頻道聯絡時，您的助理將會辨識他們。",
     "verifyAddressMessageGuardian": "輸入您在 {channel} 上使用的識別碼。當您透過此頻道聯絡時，您的助理將會辨識您。",
+    "addEmailTitle": "新增電子郵件",
+    "addEmailMessageContact": "輸入此聯絡人的電子郵件地址。當他們透過此地址寄信時，您的助理將會辨識他們。",
+    "addEmailMessageGuardian": "輸入您的電子郵件地址。當您透過此地址寄信時，您的助理將會辨識您。",
+    "addEmailLabel": "電子郵件地址",
+    "addEmailPlaceholder": "name@example.com",
     "revokeConfirmTitle": "撤銷 {channel}",
     "revokeConfirmMessage": "這將會中斷已驗證的頻道。該聯絡人需要重新驗證才能再次使用此頻道。",
     "linkAccount": "連結帳號",

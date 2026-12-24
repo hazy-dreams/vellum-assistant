@@ -1,5 +1,6 @@
 {
   "actions": {
+    "add": "Añadir",
     "save": "Guardar",
     "saving": "Guardando…",
     "merge": "Combinar…",
@@ -125,6 +126,11 @@
     "verifyAddressPlaceholder": "+15551234567",
     "verifyAddressMessageContact": "Introduce el identificador que este contacto usa en {channel}. Tu asistente lo reconocerá cuando escriba desde ahí.",
     "verifyAddressMessageGuardian": "Introduce el identificador que usas en {channel}. Tu asistente te reconocerá cuando escribas desde ahí.",
+    "addEmailTitle": "Añadir correo electrónico",
+    "addEmailMessageContact": "Introduce la dirección de correo de este contacto. Tu asistente lo reconocerá cuando escriba desde ahí.",
+    "addEmailMessageGuardian": "Introduce tu dirección de correo. Tu asistente te reconocerá cuando escribas desde ahí.",
+    "addEmailLabel": "Dirección de correo",
+    "addEmailPlaceholder": "name@example.com",
     "revokeConfirmTitle": "Revocar {channel}",
     "revokeConfirmMessage": "Esto desconectará el canal verificado. El contacto tendrá que volver a verificarse para usarlo de nuevo.",
     "linkAccount": "Vincular cuenta",

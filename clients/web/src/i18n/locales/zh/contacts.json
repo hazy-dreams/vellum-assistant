@@ -1,5 +1,6 @@
 {
   "actions": {
+    "add": "添加",
     "save": "保存",
     "saving": "正在保存…",
     "merge": "合并…",
@@ -125,6 +126,11 @@
     "verifyAddressPlaceholder": "+12025550123",
     "verifyAddressMessageContact": "输入此联系人在 {channel} 上使用的标识符。当他们通过此渠道联系您时，您的助手将识别他们。",
     "verifyAddressMessageGuardian": "输入您在 {channel} 上使用的标识符。当您通过此渠道联系时，您的助手将识别您。",
+    "addEmailTitle": "添加电子邮件",
+    "addEmailMessageContact": "输入此联系人的电子邮件地址。当他们通过此地址发送邮件时，您的助手将识别他们。",
+    "addEmailMessageGuardian": "输入您的电子邮件地址。当您通过此地址发送邮件时，您的助手将识别您。",
+    "addEmailLabel": "电子邮件地址",
+    "addEmailPlaceholder": "name@example.com",
     "revokeConfirmTitle": "撤销 {channel}",
     "revokeConfirmMessage": "这将断开已验证的渠道。该联系人需要重新验证才能再次使用此渠道。",
     "linkAccount": "关联账户",
