@@ -3,33 +3,68 @@
  * assistant itself down.
  *
  * The assistant and its commands are the same user, so a mistaken `kill` or
- * `rm` otherwise reaches the live process and database. macOS enforces this for
+ * `rm` otherwise reaches the live process and its data. macOS enforces this for
  * the command and everything it starts, whatever the command says. If
  * `sandbox-exec` is ever missing, the spawn fails and nothing runs.
  */
-import { realpathSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { ShellInvocation } from "@vellumai/environments/shell";
 
-import { getDbPath } from "../../util/platform.js";
+import {
+  getLocalBackupsDir,
+  getVellumCliBackupsDir,
+} from "../../backup/paths.js";
+import { getConfig } from "../../config/loader.js";
+import {
+  getDbPath,
+  getProtectedDir,
+  getWorkspaceDir,
+  vellumRoot,
+} from "../../util/platform.js";
+import { resolveRealPath } from "../shared/filesystem/path-policy.js";
+
+/** Tells the `vellum` CLI, which must not start an assistant in here. */
+const GUARD_MARKER = "VELLUM_SHELL_GUARD=1";
+
+/**
+ * Folders a command can read but not change. The assistant's own processes run
+ * outside the sandbox and still write to them.
+ */
+function getReadOnlyFolders(): string[] {
+  return [
+    dirname(getDbPath()),
+    // The workspace's history, which deleted files can be restored from.
+    join(getWorkspaceDir(), ".git"),
+    // Saved logins, contacts and permissions.
+    getProtectedDir(),
+    // The installed versions of the assistant.
+    join(vellumRoot(), "runtime"),
+    getLocalBackupsDir(getConfig().backup.localDirectory),
+    getVellumCliBackupsDir(),
+    // The sandbox matches real paths, so a symlinked one would protect nothing.
+  ].map(resolveRealPath);
+}
 
 /**
  * `same-sandbox` covers only what this command started. The unlink rule stops a
- * folder above the database from being moved, which would take it along.
+ * folder above a read-only one from being moved, which would take it along.
  * `ps` runs as root, which a sandbox refuses to start, and only reads.
  */
-const PROFILE = `(version 1)
+function buildProfile(folderCount: number): string {
+  const folderRules = Array.from(
+    { length: folderCount },
+    (_, i) => `(deny file-write* (subpath (param "FOLDER_${i}")))
+(deny file-write-unlink (path-ancestors (param "FOLDER_${i}")))`,
+  );
+  return `(version 1)
 (allow default)
 (deny signal)
 (allow signal (target self))
 (allow signal (target same-sandbox))
-(deny file-write* (subpath (param "DB_DIR")))
-(deny file-write-unlink (path-ancestors (param "DB_DIR")))
+${folderRules.join("\n")}
 (allow process-exec (literal "/bin/ps") (with no-sandbox))`;
-
-/** Tells the `vellum` CLI, which must not start an assistant in here. */
-const GUARD_MARKER = "VELLUM_SHELL_GUARD=1";
+}
 
 export function guardShellInvocation(
   { command, args }: ShellInvocation,
@@ -38,15 +73,13 @@ export function guardShellInvocation(
   if (hostPlatform !== "darwin") {
     return { command, args };
   }
-  // The sandbox matches real paths, so a symlinked one would protect nothing.
-  const dbDir = realpathSync(dirname(getDbPath()));
+  const folders = getReadOnlyFolders();
   return {
     command: "/usr/bin/sandbox-exec",
     args: [
-      "-D",
-      `DB_DIR=${dbDir}`,
+      ...folders.flatMap((folder, i) => ["-D", `FOLDER_${i}=${folder}`]),
       "-p",
-      PROFILE,
+      buildProfile(folders.length),
       "/usr/bin/env",
       GUARD_MARKER,
       command,

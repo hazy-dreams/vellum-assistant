@@ -110,12 +110,12 @@ LOCK=memory/.v2-state/consolidation.lock
 for _ in $(seq 1 80); do
   [ -f "$LOCK" ] || { echo "consolidation idle"; break; }
   PID=$(awk '{print $1}' "$LOCK" 2>/dev/null)
-  kill -0 "$PID" 2>/dev/null || { echo "stale lock (pid $PID dead) — proceeding"; break; }
+  ps -p "$PID" >/dev/null 2>&1 || { echo "stale lock (pid $PID dead), proceeding"; break; }
   echo "consolidation in progress (pid $PID) — waiting…"; sleep 15
 done
 ```
 
-**(c) Snapshot** — paper trail + read-only baseline:
+**(c) Snapshot**: paper trail + read-only baseline. If your shell isn't permitted to change the repo's history, run this and the later commits in a terminal on the host machine, or ask the user to:
 
 ```
 cd "$VELLUM_WORKSPACE_DIR"

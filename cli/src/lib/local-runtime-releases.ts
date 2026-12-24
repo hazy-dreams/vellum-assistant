@@ -27,6 +27,7 @@ import {
   resolveBunExecutable,
   stopLocalProcesses,
 } from "./local.js";
+import { assertOutsideShellGuard } from "./shell-guard.js";
 import { waitForReady } from "./upgrade-lifecycle.js";
 import { stripVersionPrefix } from "./version-compat.js";
 
@@ -192,6 +193,7 @@ export async function installLocalRuntime(
   version: string,
   options: { force?: boolean } = {},
 ): Promise<Required<LocalRuntime>> {
+  assertOutsideShellGuard();
   const tag = toReleaseTag(version);
   const installDir = releaseInstallDir(resources, tag);
   if (!options.force && isInstalledRuntime(installDir)) {

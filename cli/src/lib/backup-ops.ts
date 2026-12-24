@@ -21,7 +21,10 @@ import {
 } from "./guardian-token.js";
 import { loopbackSafeFetch } from "./loopback-fetch.js";
 
-/** Default backup directory following XDG convention */
+/**
+ * Default backup directory following XDG convention. Mirrored by
+ * `getVellumCliBackupsDir` in `assistant/src/backup/paths.ts`.
+ */
 export function getBackupsDir(): string {
   const dataHome =
     process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share");
