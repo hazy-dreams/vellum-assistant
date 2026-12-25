@@ -16,6 +16,7 @@ const ChatgptModelDiscoveryResponseSchema = z.object({
       provider: z.literal("chatgpt"),
       id: z.string(),
       displayName: z.string(),
+      contextWindowTokens: z.number().optional(),
     }),
   ),
   fetchedAt: z.string(),

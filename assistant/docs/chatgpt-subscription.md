@@ -64,7 +64,8 @@ file. Copying and cutting depend on that.
 ## Compaction
 
 `contextWindow.maxInputTokens` on the profile becomes the context window Codex
-is told about. Codex compacts its session at 90% of it, including between tool
+is told about. The settings screen allows up to the limit ChatGPT's live model
+list gives for that model. Codex compacts its session at 90% of it, including between tool
 calls. `/compact` and idle compaction ask it to do the same on request. OpenAI
 encrypts the result, so only its models can read it.
 

@@ -280,6 +280,20 @@ describe("ProfileAdvancedParams token-budget fields", () => {
     expect(onChange).toHaveBeenLastCalledWith(150_000);
   });
 
+  test("keeps a larger saved output limit when the model's limit is unknown", () => {
+    const onMaxTokensChange = mock((_: number | null) => {});
+    renderParams({
+      visibility: maxTokensOnly,
+      selectedModel: null,
+      maxTokens: 128_000,
+      onMaxTokensChange,
+    });
+
+    fireEvent.blur(screen.getByRole("spinbutton"));
+
+    expect(onMaxTokensChange).toHaveBeenCalledWith(128_000);
+  });
+
   test("typing an explicit limit commits the parsed value", () => {
     // GIVEN the Context Window field with no override
     const onContextWindowChange = mock();

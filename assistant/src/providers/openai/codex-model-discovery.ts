@@ -19,6 +19,8 @@ export const ChatgptDiscoveredModelSchema = z
     provider: z.literal("chatgpt"),
     id: z.string(),
     displayName: z.string(),
+    /** The most input the subscription accepts for this model, when listed. */
+    contextWindowTokens: z.number().optional(),
   })
   .meta({ id: "ChatgptDiscoveredModel" });
 
@@ -41,6 +43,8 @@ const CatalogSchema = z.object({
         slug: z.string(),
         display_name: z.string().trim().min(1).max(200),
         visibility: z.string(),
+        context_window: z.number().int().positive().nullish(),
+        max_context_window: z.number().int().positive().nullish(),
       }),
     )
     .max(500),
@@ -158,10 +162,13 @@ export function createChatgptModelDiscovery({
           isCodexModelId(row.slug) &&
           !models.has(row.slug)
         ) {
+          const contextWindowTokens =
+            row.max_context_window ?? row.context_window;
           models.set(row.slug, {
             provider: "chatgpt",
             id: row.slug,
             displayName: row.display_name,
+            ...(contextWindowTokens ? { contextWindowTokens } : {}),
           });
         }
       }

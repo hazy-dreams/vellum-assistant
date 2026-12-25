@@ -93,9 +93,13 @@ export function resolveEffectiveContextWindow({
     (provider) => provider.id === catalogProviderId,
   )?.models.find((model) => model.id === resolved.model);
 
-  const modelMaxInputTokens =
-    catalogModel?.contextWindowTokens ??
-    DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS;
+  const harness = resolveHarness(resolved);
+  // Claude Code and Codex own their models' limits, so the catalog doesn't cap
+  // the budget a subscription profile sets.
+  const modelMaxInputTokens = harness
+    ? resolved.contextWindow.maxInputTokens
+    : (catalogModel?.contextWindowTokens ??
+      DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS);
   const defaultInputTokens =
     catalogModel?.defaultContextWindowTokens ??
     DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS;
@@ -106,7 +110,7 @@ export function resolveEffectiveContextWindow({
 
   return {
     provider: resolved.provider,
-    harness: resolveHarness(resolved),
+    harness,
     model: resolved.model,
     enabled: resolved.contextWindow.enabled,
     maxInputTokens,

@@ -19,6 +19,7 @@ import {
 import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
+  CLAUDE_MAX_CONTEXT_WINDOW_TOKENS,
   OPENAI_COMPATIBLE_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import { resolveModelDisplayName } from "@/assistant/model-display";
@@ -378,13 +379,23 @@ export function useProfileEditor({
     provider === CLAUDE_AGENT_SDK_PROVIDER
       ? ["inherit", ...claudeModelEffortLevels(selectedClaudeModel)]
       : undefined;
-  const selectedModel = useMemo<SelectedProfileModel | null>(
-    () =>
-      provider
-        ? (getModelsForProvider(provider).find((m) => m.id === model) ?? null)
-        : null,
-    [provider, model],
-  );
+  const selectedModel = useMemo<SelectedProfileModel | null>(() => {
+    if (!provider) {
+      return null;
+    }
+    if (provider === CLAUDE_AGENT_SDK_PROVIDER) {
+      return {
+        id: model,
+        displayName: selectedClaudeModel?.displayName ?? model,
+        contextWindowTokens: CLAUDE_MAX_CONTEXT_WINDOW_TOKENS,
+      };
+    }
+    const models =
+      provider === CHATGPT_CONNECTION_PROVIDER
+        ? chatgptModels.models
+        : getModelsForProvider(provider);
+    return models.find((m) => m.id === model) ?? null;
+  }, [provider, model, selectedClaudeModel, chatgptModels.models]);
 
   // The advanced-param defaults a profile inherits when it omits an override
   // live on `llm.default`, not on the profile fragment the editor edits.
