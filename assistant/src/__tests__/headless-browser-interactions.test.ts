@@ -320,63 +320,85 @@ describe("clicking radio buttons and checkboxes", () => {
   function installToggle(opts: {
     radio: boolean;
     checked: boolean;
-    mouseWorks: boolean;
-    pressWorks: boolean;
+    mouseReaches: boolean;
+    disabled?: boolean;
+    delayMs?: number;
   }) {
     installClickHoverCdpSend();
     const click = sendHandler;
-    let { checked } = opts;
+    const control = { checked: opts.checked, presses: 0 };
     const press = () => {
-      checked = opts.radio || !checked;
+      control.presses += 1;
+      if (opts.disabled) {
+        return;
+      }
+      setTimeout(() => {
+        control.checked = opts.radio || !control.checked;
+      }, opts.delayMs ?? 0);
     };
     sendHandler = (method, params) => {
       if (method === "DOM.resolveNode") {
         return { object: { objectId: "toggle" } };
       }
       if (method === "Runtime.callFunctionOn") {
-        const [{ value }] = params!.arguments as [{ value: boolean }];
-        if (value && opts.pressWorks) {
-          press();
+        const script = params!.functionDeclaration as string;
+        if (script.includes("elementFromPoint")) {
+          return { result: { value: opts.mouseReaches } };
         }
-        return { result: { value: { radio: opts.radio, checked } } };
+        if (script.includes(".click()")) {
+          press();
+          return { result: {} };
+        }
+        return {
+          result: { value: { radio: opts.radio, checked: control.checked } },
+        };
       }
-      if (params?.type === "mouseReleased" && opts.mouseWorks) {
+      if (params?.type === "mouseReleased") {
+        expect(opts.mouseReaches).toBe(true);
         press();
       }
       return click(method, params);
     };
+    return control;
   }
 
   test("reports what the control ended up as", async () => {
-    installToggle({
-      radio: false,
-      checked: true,
-      mouseWorks: true,
-      pressWorks: true,
-    });
+    installToggle({ radio: false, checked: true, mouseReaches: true });
     const result = await executeBrowserClick({ element_id: "e7" }, ctx);
     expect(result.isError).toBe(false);
     expect(result.content).toContain("not selected");
   });
 
   test("presses a control the mouse can't reach", async () => {
-    installToggle({
+    const control = installToggle({
       radio: true,
       checked: false,
-      mouseWorks: false,
-      pressWorks: true,
+      mouseReaches: false,
     });
     const result = await executeBrowserClick({ element_id: "e7" }, ctx);
     expect(result.isError).toBe(false);
     expect(result.content).toContain("selected");
+    expect(control.presses).toBe(1);
+  });
+
+  test("waits for a slow control instead of pressing it twice", async () => {
+    const control = installToggle({
+      radio: false,
+      checked: false,
+      mouseReaches: true,
+      delayMs: 700,
+    });
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.content).toContain("now selected");
+    expect(control).toEqual({ checked: true, presses: 1 });
   });
 
   test("fails when the control never changes", async () => {
     installToggle({
       radio: true,
       checked: false,
-      mouseWorks: false,
-      pressWorks: false,
+      mouseReaches: false,
+      disabled: true,
     });
     const result = await executeBrowserClick({ element_id: "e7" }, ctx);
     expect(result.isError).toBe(true);

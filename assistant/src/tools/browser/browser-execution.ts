@@ -1747,7 +1747,7 @@ export async function executeBrowserClick(
     const outcome = await clickElement(cdp, backendNodeId, context.signal);
     if (outcome === "unchanged") {
       return {
-        content: `Error: Clicked ${desc}, but the option didn't change. It may be disabled, or another step may have to come first.`,
+        content: `Error: Clicked ${desc}, but the option hasn't changed. It may be disabled or slow, or another step may have to come first. Look at the page again before clicking it a second time.`,
         isError: true,
       };
     }

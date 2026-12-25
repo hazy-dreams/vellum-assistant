@@ -420,6 +420,7 @@ export async function describePage(
       text: newText.join("\n"),
       elements: newElements.join("\n"),
       url,
+      changesOnly: true,
     });
   }
 
@@ -442,12 +443,15 @@ function renderPage({
   text,
   elements,
   url,
+  changesOnly = false,
   savedPage,
 }: {
   heading: string;
   text: string;
   elements: string;
   url: string;
+  /** Offsets count from the start of the page, so they don't fit changes. */
+  changesOnly?: boolean;
   savedPage?: () => string;
 }): string {
   const textPiece = takePiece(text, {}, PAGE_TEXT_CHARS);
@@ -460,13 +464,19 @@ function renderPage({
     sections.push(`Elements:\n${elementPiece.text}`);
   }
   const notes: string[] = [];
-  if (!textPiece.complete) {
-    notes.push(`Text cut short; read more with extract. ${textPiece.note}`);
-  }
-  if (!elementPiece.complete) {
+  if (changesOnly && !(textPiece.complete && elementPiece.complete)) {
     notes.push(
-      `Elements cut short; see more with snapshot. ${elementPiece.note}`,
+      "More changed than fits here. Read the whole page with extract (text) or snapshot (elements), or find something on it with query.",
     );
+  } else if (!changesOnly) {
+    if (!textPiece.complete) {
+      notes.push(`Text cut short; read more with extract. ${textPiece.note}`);
+    }
+    if (!elementPiece.complete) {
+      notes.push(
+        `Elements cut short; see more with snapshot. ${elementPiece.note}`,
+      );
+    }
   }
   if (notes.length > 0 && savedPage) {
     notes[notes.length - 1] += savedPage();
