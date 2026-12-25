@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 
 import { shouldRetrieveTurnMemory } from "../turn-retrieval.js";
 
-test("fresh retrieval defaults on, except for front-door and explicitly skipped turns", () => {
+test("fresh retrieval defaults on, except for front-door, browsing and explicitly skipped turns", () => {
   expect(shouldRetrieveTurnMemory({})).toBe(true);
   expect(shouldRetrieveTurnMemory({ callSite: "callAgent" })).toBe(true);
   expect(shouldRetrieveTurnMemory({ callSite: "voiceFrontDoor" })).toBe(false);
+  expect(shouldRetrieveTurnMemory({ callSite: "browsing" })).toBe(false);
   expect(
     shouldRetrieveTurnMemory({
       callSite: "callAgent",

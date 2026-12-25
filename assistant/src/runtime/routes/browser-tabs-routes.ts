@@ -18,7 +18,7 @@ import {
   setPinnedTab,
 } from "../../tools/browser/pinned-tabs.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
-import { resolveBrowserContext } from "./browser-context.js";
+import { resolveBrowserExecutionContext } from "./browser-context.js";
 import { BadRequestError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -52,7 +52,7 @@ async function handleBrowserTabs({
     browserMode,
   } = parseBody(BrowserTabsParams, body);
 
-  const context = await resolveBrowserContext(
+  const { context, desktopContext } = await resolveBrowserExecutionContext(
     conversationId,
     sessionId,
     headers,
@@ -80,7 +80,7 @@ async function handleBrowserTabs({
     }
     const result = await executeDesktopBrowserTabs(
       { command, tabId, url },
-      context,
+      desktopContext,
     );
     if (result.isError) {
       throw new BadRequestError(result.content);

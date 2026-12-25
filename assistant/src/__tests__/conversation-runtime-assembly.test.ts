@@ -858,6 +858,14 @@ describe("applyRuntimeInjections with channelCapabilities", () => {
     },
   ];
 
+  test("a browsing helper gets none of the owner's context", async () => {
+    const injected = await applyRuntimeInjections(baseMessages, {
+      conversationId: FALLBACK_CONVERSATION_ID,
+      callSite: "browsing",
+    });
+    expect(injected).toEqual({ messages: baseMessages, blocks: {} });
+  });
+
   test("injects channel capabilities when provided", async () => {
     const caps: ChannelCapabilities = {
       channel: "telegram",

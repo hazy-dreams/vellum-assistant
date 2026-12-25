@@ -978,7 +978,7 @@ describe("managed browser skill", () => {
     const browserSkill = catalog.find((s) => s.id === "vellum-browser-use");
     expect(browserSkill).toBeDefined();
     expect(browserSkill!.description).toBe(
-      "Browse the web using `assistant browser` CLI commands",
+      "Drive a web browser yourself with `assistant browser` commands",
     );
   });
 

@@ -85,6 +85,10 @@ mock.module("../tools/browser/browser-manager.js", () => {
       clearSnapshotBackendNodeMap: (conversationId: string) => {
         snapshotBackendNodeMaps.delete(conversationId);
       },
+      getSnapshot: (conversationId: string) => {
+        const nodes = snapshotBackendNodeMaps.get(conversationId);
+        return nodes ? { nodes } : undefined;
+      },
       getPreferredBackendKind: (conversationId: string) =>
         preferredBackendKinds.get(conversationId) ?? null,
       setPreferredBackendKind: (conversationId: string, kind: string) => {

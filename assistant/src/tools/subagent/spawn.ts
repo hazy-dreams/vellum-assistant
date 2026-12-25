@@ -149,6 +149,12 @@ export async function executeSubagentSpawn(
   // internal. For fork mode, sendResultToUser defaults to false unless
   // explicitly set to true. For regular mode it defaults to true.
   const isAdvisor = resolvedRole.role === "advisor";
+  if (resolvedRole.role === "browser") {
+    return {
+      content: "Browsing helpers are started with the browse tool.",
+      isError: true,
+    };
+  }
   const sendResultToUser =
     !isAdvisor &&
     (fork

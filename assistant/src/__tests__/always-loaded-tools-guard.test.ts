@@ -26,7 +26,7 @@ afterAll(() => {
 });
 
 describe("always-loaded tool count", () => {
-  test("should be exactly 19 with recall occupying the existing slot", async () => {
+  test("should be exactly 20 with recall occupying the existing slot", async () => {
     await initializeTools();
     const allDefs = getAllToolDefinitions();
 
@@ -54,6 +54,7 @@ describe("always-loaded tool count", () => {
     // explicitly non-interactive turns before any proxy dispatch.
     const expectedNames = [
       "bash",
+      "browse",
       "file_edit",
       "file_read",
       "file_write",
@@ -76,6 +77,6 @@ describe("always-loaded tool count", () => {
 
     expect(activeNames).toEqual(expectedNames);
     expect(activeNames.filter((name) => name === "recall")).toHaveLength(1);
-    expect(activeTools.length).toBe(19);
+    expect(activeTools.length).toBe(20);
   });
 });

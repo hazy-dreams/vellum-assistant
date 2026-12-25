@@ -7,11 +7,6 @@
  * dependency on `cdp-client/types.ts`. That decoupling lets the entire
  * transformer be unit-tested against JSON fixtures without any transport
  * plumbing.
- *
- * The output shape and the `formatAxSnapshot` output are designed to be
- * byte-compatible with the legacy DOM-based snapshot produced by
- * `executeBrowserSnapshot` in `browser-execution.ts`, so the migration in
- * a later PR is a direct drop-in replacement.
  */
 
 import { safeStringSlice } from "../../../util/unicode.js";
@@ -19,10 +14,8 @@ import { safeStringSlice } from "../../../util/unicode.js";
 // ── Types ─────────────────────────────────────────────────────────────
 
 /**
- * Stable element identifier handed back to the LLM. Matches the `eid`
- * shape the existing DOM-based snapshot produced (`e1`, `e2`, ...) so
- * that prompts referring to "element e5" continue to work after the
- * migration.
+ * Element identifier handed back to the LLM: `e` plus the browser's own
+ * node id, so an element keeps its id across snapshots of one document.
  */
 export type ElementId = string;
 
@@ -48,22 +41,17 @@ export interface AxSnapshotResult {
 
 // ── Constants ─────────────────────────────────────────────────────────
 
-/** Default maximum number of interactive elements returned in a snapshot. */
-const DEFAULT_MAX_ELEMENTS = 150;
-
 /** Maximum length of an accessible name. */
 const MAX_NAME_CHARS = 80;
 
 /**
  * Maximum length of an element `value` or a surfaced attribute value.
  *
- * Element count alone does not bound a snapshot: the `url` and
- * `placeholder` properties carry page-authored strings of arbitrary
- * length (a data-URI href runs to megabytes). Capping them makes the
- * formatted snapshot proportional to the element count, which is what
- * lets the caller pick a fence budget that provably cannot cut the
- * element list short. Sized above {@link MAX_NAME_CHARS} because a URL
- * needs more room than a label to stay recognizable.
+ * The `url` and `placeholder` properties carry page-authored strings of
+ * arbitrary length (a data-URI href runs to megabytes). Capping them keeps
+ * one element from crowding out the rest. Sized above
+ * {@link MAX_NAME_CHARS} because a URL needs more room than a label to
+ * stay recognizable.
  */
 const MAX_VALUE_CHARS = 120;
 
@@ -309,12 +297,7 @@ function extractAttrs(node: RawAxNode): Record<string, string> {
  * The input is accepted as `unknown` and defensively validated — garbage
  * input yields an empty result rather than throwing.
  */
-export function transformAxTree(
-  rawTree: unknown,
-  opts?: { maxElements?: number },
-): AxSnapshotResult {
-  const maxElements = opts?.maxElements ?? DEFAULT_MAX_ELEMENTS;
-
+export function transformAxTree(rawTree: unknown): AxSnapshotResult {
   const tree = rawTree as RawAxTree | null;
   const rawNodes = tree?.nodes;
   if (!Array.isArray(rawNodes) || rawNodes.length === 0) {
@@ -327,10 +310,6 @@ export function transformAxTree(
   const selectorMap = new Map<ElementId, number>();
 
   for (const node of orderedNodes) {
-    if (elements.length >= maxElements) {
-      break;
-    }
-
     // Drop ignored nodes (Chrome excluded from the AX tree on purpose).
     if (node.ignored === true) {
       continue;
@@ -362,7 +341,10 @@ export function transformAxTree(
 
     const attrs = extractAttrs(node);
 
-    const eid: ElementId = `e${elements.length + 1}`;
+    const eid: ElementId = `e${backendNodeId}`;
+    if (selectorMap.has(eid)) {
+      continue;
+    }
     const element: AxSnapshotElement = {
       eid,
       role,
@@ -378,19 +360,33 @@ export function transformAxTree(
   return { elements, selectorMap };
 }
 
+/** Render one element as `[e42] <role attr="val"> name`. */
+export function formatAxElement(el: AxSnapshotElement): string {
+  let desc = `<${el.role}`;
+  for (const [key, val] of Object.entries(el.attrs)) {
+    desc += ` ${key}="${val}"`;
+  }
+  if (el.value !== undefined) {
+    desc += ` value="${el.value}"`;
+  }
+  desc += ">";
+  if (el.name) {
+    desc += ` ${el.name}`;
+  }
+  return `[${el.eid}] ${desc}`;
+}
+
 /**
- * Render a snapshot result to the same multi-line human-readable output
- * the legacy DOM-based `executeBrowserSnapshot` produced. This format is
- * deliberately byte-compatible with `browser-execution.ts:524-551` so
- * existing prompts, tests, and users keep working after the migration.
+ * Render a snapshot as text. `listing` replaces the full element list when
+ * the caller shows only part of it; the count always covers the whole page.
  *
  * Output shape:
  *
  *   URL: <url>
  *   Title: <title or "(none)">
  *
- *   [e1] <role attr="val" ...> name
- *   [e2] ...
+ *   [e42] <role attr="val" ...> name
+ *   [e57] ...
  *
  *   N interactive element(s) found.
  *
@@ -402,40 +398,22 @@ export function transformAxTree(
  *   (no interactive elements found)
  */
 export function formatAxSnapshot(
-  result: AxSnapshotResult,
+  { elements }: Pick<AxSnapshotResult, "elements">,
   page: { url: string; title: string },
+  listing = elements.map(formatAxElement).join("\n"),
 ): string {
-  const lines: string[] = [
-    `URL: ${page.url}`,
-    `Title: ${page.title || "(none)"}`,
-    "",
-  ];
-
-  const { elements } = result;
+  const lines = [`URL: ${page.url}`, `Title: ${page.title || "(none)"}`, ""];
   if (elements.length === 0) {
     lines.push("(no interactive elements found)");
   } else {
-    for (const el of elements) {
-      let desc = `<${el.role}`;
-      for (const [key, val] of Object.entries(el.attrs)) {
-        desc += ` ${key}="${val}"`;
-      }
-      if (el.value !== undefined) {
-        desc += ` value="${el.value}"`;
-      }
-      desc += ">";
-      if (el.name) {
-        desc += ` ${el.name}`;
-      }
-      lines.push(`[${el.eid}] ${desc}`);
+    if (listing) {
+      lines.push(listing, "");
     }
-    lines.push("");
     lines.push(
       `${elements.length} interactive element${
         elements.length === 1 ? "" : "s"
       } found.`,
     );
   }
-
   return lines.join("\n");
 }

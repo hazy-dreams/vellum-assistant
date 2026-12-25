@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -65,6 +65,7 @@ let mockPage: {
 };
 
 let snapshotBackendNodeMaps: Map<string, Map<string, number>>;
+let snapshotDocumentId: string | undefined;
 
 const preferredBackendKinds = new Map<string, string>();
 
@@ -94,6 +95,10 @@ mock.module("../tools/browser/browser-manager.js", () => {
       },
       clearSnapshotBackendNodeMap: (conversationId: string) => {
         snapshotBackendNodeMaps.delete(conversationId);
+      },
+      getSnapshot: (conversationId: string) => {
+        const nodes = snapshotBackendNodeMaps.get(conversationId);
+        return nodes ? { nodes, documentId: snapshotDocumentId } : undefined;
       },
       getPreferredBackendKind: (conversationId: string) =>
         preferredBackendKinds.get(conversationId) ?? null,
@@ -256,6 +261,150 @@ function installClickHoverCdpSend(
 
 // ── browser_click ────────────────────────────────────────────────────
 
+// ── Elements listed before another page loaded ───────────────────────
+
+describe("elements from a page that was replaced", () => {
+  beforeEach(() => {
+    resetMockPage();
+    resetCdpMock();
+    snapshotBackendNodeMaps.clear();
+    snapshotBackendNodeMaps.set("test-conversation", new Map([["e7", 7]]));
+    snapshotDocumentId = "first-load";
+  });
+  afterEach(() => {
+    snapshotDocumentId = undefined;
+  });
+
+  function loadDocument(loaderId: string) {
+    installClickHoverCdpSend();
+    const click = sendHandler;
+    sendHandler = (method, params) =>
+      method === "Page.getFrameTree"
+        ? { frameTree: { frame: { loaderId } } }
+        : click(method, params);
+  }
+
+  test("are refused without touching the new page", async () => {
+    loadDocument("second-load");
+    const attempts = [
+      await executeBrowserClick({ element_id: "e7" }, ctx),
+      await executeBrowserType({ element_id: "e7", text: "hi" }, ctx),
+      await executeBrowserPressKey({ element_id: "e7", key: "Enter" }, ctx),
+      await executeBrowserHover({ element_id: "e7" }, ctx),
+      await executeBrowserSelectOption({ element_id: "e7", index: 1 }, ctx),
+    ];
+    for (const result of attempts) {
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("nothing was done");
+    }
+    expect(sendCalls.filter((c) => c.method.startsWith("Input."))).toEqual([]);
+  });
+
+  test("work while the same page is loaded", async () => {
+    loadDocument("first-load");
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.isError).toBe(false);
+  });
+});
+
+// ── Radio buttons and checkboxes ─────────────────────────────────────
+
+describe("clicking radio buttons and checkboxes", () => {
+  beforeEach(() => {
+    resetMockPage();
+    resetCdpMock();
+    snapshotBackendNodeMaps.clear();
+    snapshotBackendNodeMaps.set("test-conversation", new Map([["e7", 7]]));
+  });
+
+  function installToggle(opts: {
+    radio: boolean;
+    checked: boolean;
+    mouseReaches: boolean;
+    disabled?: boolean;
+    delayMs?: number;
+  }) {
+    installClickHoverCdpSend();
+    const click = sendHandler;
+    const control = { checked: opts.checked, presses: 0 };
+    const press = () => {
+      control.presses += 1;
+      if (opts.disabled) {
+        return;
+      }
+      setTimeout(() => {
+        control.checked = opts.radio || !control.checked;
+      }, opts.delayMs ?? 0);
+    };
+    sendHandler = (method, params) => {
+      if (method === "DOM.resolveNode") {
+        return { object: { objectId: "toggle" } };
+      }
+      if (method === "Runtime.callFunctionOn") {
+        const script = params!.functionDeclaration as string;
+        if (script.includes("elementFromPoint")) {
+          return { result: { value: opts.mouseReaches } };
+        }
+        if (script.includes(".click()")) {
+          press();
+          return { result: {} };
+        }
+        return {
+          result: { value: { radio: opts.radio, checked: control.checked } },
+        };
+      }
+      if (params?.type === "mouseReleased") {
+        expect(opts.mouseReaches).toBe(true);
+        press();
+      }
+      return click(method, params);
+    };
+    return control;
+  }
+
+  test("reports what the control ended up as", async () => {
+    installToggle({ radio: false, checked: true, mouseReaches: true });
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("not selected");
+  });
+
+  test("presses a control the mouse can't reach", async () => {
+    const control = installToggle({
+      radio: true,
+      checked: false,
+      mouseReaches: false,
+    });
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("selected");
+    expect(control.presses).toBe(1);
+  });
+
+  test("waits for a slow control instead of pressing it twice", async () => {
+    const control = installToggle({
+      radio: false,
+      checked: false,
+      mouseReaches: true,
+      delayMs: 700,
+    });
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.content).toContain("now selected");
+    expect(control).toEqual({ checked: true, presses: 1 });
+  });
+
+  test("fails when the control never changes", async () => {
+    installToggle({
+      radio: true,
+      checked: false,
+      mouseReaches: false,
+      disabled: true,
+    });
+    const result = await executeBrowserClick({ element_id: "e7" }, ctx);
+    expect(result.isError).toBe(true);
+  });
+});
+
 describe("executeBrowserClick (CDP)", () => {
   beforeEach(() => {
     resetMockPage();
@@ -281,6 +430,8 @@ describe("executeBrowserClick (CDP)", () => {
       "DOM.getDocument",
       "DOM.querySelector",
       "DOM.describeNode",
+      // Asks whether this is a radio button, checkbox or switch.
+      "DOM.resolveNode",
       "DOM.scrollIntoViewIfNeeded",
       "DOM.getBoxModel",
       "Input.dispatchMouseEvent",
@@ -354,6 +505,7 @@ describe("executeBrowserClick (CDP)", () => {
     expect(methods).not.toContain("DOM.querySelector");
     expect(methods).not.toContain("DOM.describeNode");
     expect(methods).toEqual([
+      "DOM.resolveNode",
       "DOM.scrollIntoViewIfNeeded",
       "DOM.getBoxModel",
       "Input.dispatchMouseEvent",

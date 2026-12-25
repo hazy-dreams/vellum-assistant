@@ -12,6 +12,8 @@ const SIDE_EFFECT_TOOLS: ReadonlySet<string> = new Set([
   "bash",
   "host_bash",
   "web_fetch",
+  "browse",
+  "browser",
   "document_create",
   "document_update",
   "document_delete",

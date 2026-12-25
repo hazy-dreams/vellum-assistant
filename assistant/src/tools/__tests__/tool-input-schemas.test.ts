@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { askQuestionTool } from "../ask-question/ask-question-tool.js";
+import { browseTool } from "../browser/helper/browse-tool.js";
+import { browserTool } from "../browser/helper/browser-tool.js";
 import { reactToMessageTool } from "../channel/react-to-message.js";
 import { fileEditTool } from "../filesystem/edit.js";
 import { fileListTool } from "../filesystem/list.js";
@@ -135,6 +137,8 @@ describe("derived input_schema", () => {
     fileEditTool,
     fileListTool,
     askQuestionTool,
+    browseTool,
+    browserTool,
     hostFileReadTool,
     hostFileWriteTool,
     hostFileEditTool,

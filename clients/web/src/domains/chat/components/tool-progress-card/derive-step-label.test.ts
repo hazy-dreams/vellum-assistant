@@ -244,6 +244,40 @@ describe("deriveStepLabel", () => {
     });
   });
 
+  test("browse names the helper's task", () => {
+    expect(
+      deriveStepLabel(
+        buildToolCall({
+          name: "browse",
+          input: { task: "Find a blue mug", activity: "Shopping around" },
+        }),
+      ),
+    ).toEqual({
+      title: "Starting a browsing helper",
+      info: "Find a blue mug",
+      activity: "Shopping around",
+      iconName: "globe",
+    });
+  });
+
+  test.each([
+    [
+      { action: "navigate", url: "https://example.com" },
+      "https://example.com",
+      "navigate",
+    ],
+    [{ action: "select_option", label: "Large" }, "select option", "type"],
+    [{ action: "wait_for_download" }, "wait for download", undefined],
+  ] as const)("browser action %j", (input, info, actionDisplayKey) => {
+    expect(deriveStepLabel(buildToolCall({ name: "browser", input }))).toEqual({
+      title: "Browsing",
+      info,
+      activity: "",
+      actionDisplayKey,
+      iconName: "globe",
+    });
+  });
+
   test("unknown tool name → Running <humanized> fallback with bolt icon", () => {
     const result = deriveStepLabel(
       buildToolCall({

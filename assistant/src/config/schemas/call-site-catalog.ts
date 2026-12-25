@@ -51,6 +51,13 @@ const CATALOG_RECORD: CatalogRecord = {
     description: "Spawns a subagent to handle a delegated subtask.",
     domain: "agentLoop",
   },
+  browsing: {
+    id: "browsing",
+    displayName: "Browsing",
+    description:
+      "Runs the helper that works through websites in its own browser.",
+    domain: "agentLoop",
+  },
   heartbeatAgent: {
     id: "heartbeatAgent",
     displayName: "Heartbeat Agent",

@@ -138,7 +138,12 @@ mock.module("../../browser/operations.js", () => ({
 mock.module("../../daemon/conversation-registry.js", () => ({
   findConversation: (conversationId: string) => {
     mockFindConversationCalls.push(conversationId);
-    return mockConversation ?? undefined;
+    return mockConversation
+      ? {
+          getTurnOrRestingTrust: () => mockConversation?.trustContext,
+          ...mockConversation,
+        }
+      : undefined;
   },
   findConversationOrSubagent: () => mockConversation ?? undefined,
 }));
@@ -184,8 +189,9 @@ mock.module("../../desktop/desktop-browser-operations.js", () => ({
 }));
 
 // Import after mocking — now from the shared routes location
-const { ROUTES, browserCliConversationKey } =
-  await import("../../runtime/routes/browser-routes.js");
+const { browserCliConversationKey } =
+  await import("../../tools/browser/session-key.js");
+const { ROUTES } = await import("../../runtime/routes/browser-routes.js");
 
 const browserExecuteHandler = ROUTES.find(
   (r) => r.operationId === "browser_execute",
@@ -330,7 +336,6 @@ describe("browser_execute route", () => {
     await callHandler({
       operation: "status",
       input: {},
-      sessionId: "unused",
       conversationId: "conv-live-456",
     });
 
@@ -340,6 +345,25 @@ describe("browser_execute route", () => {
       trustClass: "trusted",
       transportInterface: "chrome-extension",
     });
+  });
+
+  test("a named session is the owner's across conversations and private to anyone else's", async () => {
+    const keyFor = async (trustClass: string) => {
+      mockConversation = {
+        trustContext: { trustClass },
+        getTurnActorPrincipalId: () => undefined,
+      };
+      mockOperationCalls.length = 0;
+      await callHandler({
+        operation: "snapshot",
+        input: {},
+        sessionId: "trip",
+        conversationId: "conv-1",
+      });
+      return mockOperationCalls[0].conversationId;
+    };
+    expect(await keyFor("guardian")).toBe("browser-cli:trip");
+    expect(await keyFor("trusted_contact")).toBe("conv-1:trip");
   });
 
   test("threads actor principal header into browser tool context", async () => {
@@ -366,7 +390,6 @@ describe("browser_execute route", () => {
     await callHandler({
       operation: "status",
       input: {},
-      sessionId: "unused",
       conversationId: "conv-live-actor",
     });
 
@@ -713,6 +736,20 @@ test("desktop route preserves guardian ownership and live-turn cancellation", as
   expect(desktopContext?.signal?.aborted).toBe(false);
   abortController.abort();
   expect(desktopContext?.signal?.aborted).toBe(true);
+});
+
+test("a named session on the desktop still takes the conversation's turn with it", async () => {
+  mockConversation = {
+    trustContext: { trustClass: "guardian" },
+    getTurnActorPrincipalId: () => "user-123",
+  };
+  await callHandler({
+    operation: "snapshot",
+    desktop: true,
+    sessionId: "trip",
+    conversationId: "conv-desktop",
+  });
+  expect(desktopContext?.conversationId).toBe("conv-desktop");
 });
 
 function webConversation(clientOs = "web") {

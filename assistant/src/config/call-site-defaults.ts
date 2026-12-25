@@ -41,6 +41,7 @@ type CallSiteDefaultConfig = {
 export const CALL_SITE_DEFAULTS: Record<LLMCallSite, CallSiteDefaultConfig> = {
   mainAgent: {},
   subagentSpawn: { helper: "smart" },
+  browsing: { helper: "fast" },
   patternScan: { helper: "fast" },
   narrativeRefinement: { helper: "fast" },
   callAgent: { helper: "fast" },

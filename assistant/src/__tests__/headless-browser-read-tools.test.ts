@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Mocks ────────────────────────────────────────────────────────────
@@ -349,11 +350,6 @@ describe("executeBrowserExtract", () => {
     expect(result.content).toContain("URL: https://example.com/");
     expect(result.content).toContain("Title: Test Page");
     expect(result.content).toContain("Hello World");
-    // URL, title, body innerText = 3 Runtime.evaluate calls
-    const evaluateCalls = sendCalls.filter(
-      (c) => c.method === "Runtime.evaluate",
-    );
-    expect(evaluateCalls).toHaveLength(3);
   });
 
   test("shows (empty page) for empty content", async () => {
@@ -375,7 +371,7 @@ describe("executeBrowserExtract", () => {
     expect(result.content).toContain("(empty page)");
   });
 
-  test("truncates long content", async () => {
+  test("returns long content a piece at a time and saves the rest", async () => {
     const longText = "x".repeat(60_000);
     sendHandler = (method, params) => {
       if (method !== "Runtime.evaluate") {
@@ -392,9 +388,40 @@ describe("executeBrowserExtract", () => {
     };
 
     const result = await executeBrowserExtract({}, ctx);
-    expect(result.content).toContain("... (truncated)");
-    // Content should be capped
-    expect(result.content.length).toBeLessThan(60_000);
+    expect(result.content).toContain("Continue with offset 12000");
+    expect(result.content.length).toBeLessThan(15_000);
+
+    const path = /Full version: (\S+)/.exec(result.content)?.[1];
+    const saved = readFileSync(path!, "utf8");
+    expect(saved).toStartWith("<external_content");
+    expect(saved).toContain(longText);
+
+    const last = await executeBrowserExtract({ offset: 48_000 }, ctx);
+    expect(last.content).not.toContain("Continue with offset");
+  });
+
+  test("lists exact dates kept in the page's HTML", async () => {
+    sendHandler = (method, params) => {
+      if (method !== "Runtime.evaluate") {
+        return {};
+      }
+      const expression = (params as { expression: string }).expression;
+      if (expression.includes("[datetime]")) {
+        return {
+          result: {
+            value: [
+              { date: "2026-03-02", text: "3 days ago", near: "3 days ago" },
+              { date: "2026-03-04", text: "2026-03-04", near: "" },
+            ],
+          },
+        };
+      }
+      return { result: { value: "Page text" } };
+    };
+
+    const result = await executeBrowserExtract({}, ctx);
+    expect(result.content).toContain("Exact dates:\n3 days ago: 2026-03-02");
+    expect(result.content).not.toContain("2026-03-04");
   });
 
   test("includes links when requested using EXTRACT_LINKS_EXPRESSION", async () => {

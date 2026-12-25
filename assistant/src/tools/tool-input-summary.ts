@@ -66,6 +66,10 @@ export function summarizeToolInput(
           : extractString(input, "dest_path");
       return path ? path.trim() : "";
     }
+    case "browse": {
+      const task = extractString(input, "task");
+      return task ? truncate(task, 120) : "";
+    }
     case "web_fetch":
     case "network_request": {
       const url = extractString(input, "url");

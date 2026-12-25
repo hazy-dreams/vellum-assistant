@@ -4,9 +4,8 @@
  * Exposes `browser_execute` so CLI commands and external processes can
  * invoke browser operations without going through skill tool wrappers.
  *
- * The `sessionId` parameter (default `"default"`) is mapped to a
- * deterministic conversation key `browser-cli:<sessionId>` so that
- * sequential calls with the same session reuse browser state.
+ * The `sessionId` parameter names the page to use, so sequential calls with
+ * the same session reuse browser state. See `resolveSessionKey`.
  */
 
 import { z } from "zod";
@@ -25,7 +24,6 @@ import { executeDesktopBrowserOperation } from "../../desktop/desktop-browser-op
 import type { ContentBlock } from "../../providers/types.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
 import { resolveBrowserExecutionContext } from "./browser-context.js";
-export { browserCliConversationKey } from "./browser-context.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 // ── Param validation ─────────────────────────────────────────────────
@@ -78,7 +76,7 @@ async function handleBrowserExecute({
     headers,
     abortSignal,
   );
-  const { context, conversation } = resolved;
+  const { context, desktopContext, conversation } = resolved;
   const typedOperation = operation as BrowserOperation;
   const operationToken = conversation?.currentRequestId
     ? bestEffortModeSessionTracking("browser admission", () =>
@@ -89,9 +87,7 @@ async function handleBrowserExecute({
         }),
       )
     : undefined;
-  const execute = shouldUseVirtualDesktopBrowser(desktop, input, context)
-    ? executeDesktopBrowserOperation
-    : executeBrowserOperation;
+  const usesDesktop = shouldUseVirtualDesktopBrowser(desktop, input, context);
   const finishOperationTracking = (isError: boolean) => {
     if (!operationToken) {
       return;
@@ -111,7 +107,13 @@ async function handleBrowserExecute({
   };
   let result;
   try {
-    result = await execute(typedOperation, input, context);
+    result = usesDesktop
+      ? await executeDesktopBrowserOperation(
+          typedOperation,
+          input,
+          desktopContext,
+        )
+      : await executeBrowserOperation(typedOperation, input, context);
   } catch (error) {
     finishOperationTracking(true);
     throw error;

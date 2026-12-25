@@ -83,6 +83,7 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   web_fetch: "Reading a page",
   network_request: "Making a request",
   browser: "Using the browser",
+  browse: "Using the browser",
   computer_use: "Using the computer",
   memory: "Checking memory",
   schedule: "Checking the schedule",

@@ -3,14 +3,12 @@ import type { BrowserOperationContext as ToolContext } from "../../browser/types
 import { getConfig } from "../../config/loader.js";
 import { HostBrowserProxy } from "../../daemon/host-browser-proxy.js";
 import type { ImageContent } from "../../providers/types.js";
-import { wrapUntrustedContent } from "../../security/untrusted-content.js";
 import {
   DESKTOP_HELP_GUIDANCE,
   HUMAN_VERIFICATION_GUIDANCE,
 } from "../../util/browser-human-verification.js";
 import { getLogger } from "../../util/logger.js";
 import { truncate } from "../../util/truncate.js";
-import { safeStringSlice } from "../../util/unicode.js";
 import {
   appendLoggedInBrowserOffer,
   formatLoggedInBrowserOffer,
@@ -32,6 +30,7 @@ import {
   detectAuthChallenge,
   detectCaptchaChallenge,
   formatAuthChallenge,
+  isPageReadable,
 } from "./auth-detector.js";
 import type { RouteHandler } from "./browser-manager.js";
 import { browserManager } from "./browser-manager.js";
@@ -53,12 +52,12 @@ import {
   DESKTOP_APP_INSTALL_HINT,
 } from "./browser-status-constants.js";
 import {
+  formatAxElement,
   formatAxSnapshot,
-  transformAxTree,
 } from "./cdp-client/accessibility-snapshot.js";
 import {
   captureScreenshotJpeg,
-  dispatchClickAt,
+  clickElement,
   dispatchHoverAt,
   dispatchKeyPress,
   dispatchWheelScroll,
@@ -66,7 +65,6 @@ import {
   focusElement,
   getCenterPoint,
   getCurrentUrl,
-  getPageTitle,
   insertTextIntoElement,
   navigateAndWait,
   querySelectorBackendNodeId,
@@ -86,8 +84,28 @@ import type {
   CdpClientKind,
   InternalBrowserMode,
 } from "./cdp-client/types.js";
+import {
+  fencePageContent,
+  fencePiece,
+  MAX_PAGE_HEADER_CHARS,
+  PAGE_PIECE_CHARS,
+  pieceOptions,
+  QUERY_CONTEXT_LINES,
+  readDocumentId,
+  readElements,
+  readPageDates,
+  readPageText,
+  readPageTitle,
+  readPageUrl,
+  savedPageNote,
+  snapshotConversationId,
+  takePiece,
+  tryDescribePage,
+  waitForPageToSettle,
+} from "./page-view.js";
 import { clearPinnedTab, getPinnedTab, setPinnedTab } from "./pinned-tabs.js";
 import { checkBrowserRuntime } from "./runtime-check.js";
+import { forgetSavedPage } from "./saved-pages.js";
 
 const log = getLogger("headless-browser");
 
@@ -99,16 +117,6 @@ const ACTION_TIMEOUT_MS = 10_000;
 
 const MAX_WAIT_MS = 30_000;
 
-const MAX_EXTRACT_LENGTH = 50_000;
-
-/**
- * Character budget for the fenced payload returned by `browser_extract`.
- * Sized above {@link MAX_EXTRACT_LENGTH} so the innerText cap stays the
- * effective limit for body text, while still bounding the header and the
- * page-controlled (otherwise unbounded) links list.
- */
-const MAX_EXTRACT_FENCE_CHARS = MAX_EXTRACT_LENGTH + 10_000;
-
 /**
  * Caps on the link list `browser_extract` returns with `include_links`.
  * Anchor text and hrefs are page-authored and unbounded (a data-URI href
@@ -119,68 +127,11 @@ const MAX_EXTRACTED_LINKS = 200;
 const MAX_LINK_TEXT_CHARS = 80;
 const MAX_LINK_HREF_CHARS = 200;
 
-/**
- * Character budget for the fenced payload returned by `browser_snapshot`.
- *
- * A snapshot's usefulness is all-or-nothing per element: truncating the
- * list drops trailing element ids the model needs to act on. The AX
- * transform bounds a snapshot to 150 elements with capped names, values
- * and attribute strings, so this sits above that worst case and the fence
- * cannot cut the element list short — while still bounding what a
- * pathological page can push into context.
- */
-const MAX_SNAPSHOT_FENCE_CHARS = 100_000;
+/** How long `browser_navigate` waits for a page to fill in. */
+const NAVIGATE_SETTLE_MS = 3_000;
 
-/**
- * Maximum length of a page-authored URL or title echoed into a tool
- * result.
- *
- * These render ahead of the payload they head, and the page controls both
- * (`history.pushState` to a megabyte-long URL, a `document.title` of
- * arbitrary length). Left unbounded, a hostile page could push the header
- * alone past a tool's fence budget and truncate away the element list or
- * body text that follows.
- */
-const MAX_PAGE_HEADER_CHARS = 500;
-
-/** Read the current page URL, credential-stripped and length-bounded. */
-async function readPageUrl(
-  cdp: CdpClient,
-  signal?: AbortSignal,
-): Promise<string> {
-  const url = sanitizeUrlStringForOutput(await getCurrentUrl(cdp, signal));
-  return truncate(url, MAX_PAGE_HEADER_CHARS);
-}
-
-/** Read the current page title, length-bounded. */
-async function readPageTitle(
-  cdp: CdpClient,
-  signal?: AbortSignal,
-): Promise<string> {
-  return truncate(await getPageTitle(cdp, signal), MAX_PAGE_HEADER_CHARS);
-}
-
-/**
- * Fence page-derived text before it reaches the model.
- *
- * Everything a browser tool reads out of a live page — titles, accessible
- * names, body text, link labels, form-field labels — is authored by
- * whoever controls that page, so it carries the same prompt-injection risk
- * as an inbound email or a fetched web page. `wrapUntrustedContent` marks
- * it as third-party data, escapes attempts to close the fence from inside,
- * and caps its size.
- */
-function fencePageContent(
-  content: string,
-  pageUrl: string,
-  maxChars?: number,
-): string {
-  return wrapUntrustedContent(content, {
-    source: "web",
-    sourceDetail: pageUrl,
-    ...(maxChars === undefined ? {} : { maxChars }),
-  });
-}
+/** How long a "checking your browser" screen gets to clear by itself. */
+const HUMAN_CHECK_WAIT_SECONDS = 15;
 
 /**
  * Origin to attribute a detected auth challenge to.
@@ -716,8 +667,14 @@ function appendLoginFormGuidance(
   context: ToolContext,
   backendKind: string,
 ): void {
+  if (context.browsingHelper) {
+    lines.push(
+      "Signing in isn't your job. If the task needs an account, stop and report that.",
+    );
+    return;
+  }
   lines.push("Handle this by interacting with the login form:");
-  lines.push("1. Take a snapshot to find the sign-in form elements");
+  lines.push("1. Find the sign-in form in the elements below");
   lines.push(
     "2. Use credential fill to enter email/password from the credential vault",
   );
@@ -753,12 +710,9 @@ export type ResolvedElement =
   | { kind: "backend"; backendNodeId: number; eid: string }
   | { kind: "selector"; selector: string };
 
-function snapshotConversationId(context: ToolContext): string {
-  return context.cdpClient?.conversationId ?? context.conversationId;
-}
-
 function clearBrowserSessionState(context: ToolContext): void {
   browserManager.clearSnapshotBackendNodeMap(snapshotConversationId(context));
+  forgetSavedPage(snapshotConversationId(context));
   if (!context.cdpClient) {
     browserManager.clearPreferredBackendKind(context.conversationId);
   }
@@ -809,6 +763,34 @@ function resolveElement(
   return {
     resolved: { kind: "selector", selector: rawSelector! },
     error: null,
+  };
+}
+
+/**
+ * Refuse an element id whose page has since been replaced, for example by a
+ * click that loaded a new one, and show the page that is there instead.
+ */
+async function replacedPageResult(
+  cdp: CdpClient,
+  context: ToolContext,
+  resolved: ResolvedElement | null,
+): Promise<ToolExecutionResult | null> {
+  if (resolved?.kind !== "backend") {
+    return null;
+  }
+  const listed = browserManager.getSnapshot(
+    snapshotConversationId(context),
+  )?.documentId;
+  if (!listed) {
+    return null;
+  }
+  const loaded = await readDocumentId(cdp, context.signal);
+  if (!loaded || loaded === listed) {
+    return null;
+  }
+  return {
+    content: `Error: A new page has loaded since element_id "${resolved.eid}" was listed, so nothing was done. This is the page now:\n${await tryDescribePage(cdp, context)}`,
+    isError: true,
   };
 }
 
@@ -1255,11 +1237,24 @@ export async function executeBrowserNavigate(
       // CAPTCHA takes priority - it blocks all interaction including login
       let challenge = captchaChallenge ?? authChallenge;
 
+      if (
+        challenge?.type === "captcha" &&
+        (await isPageReadable(cdp, context.signal))
+      ) {
+        lines.push(
+          "Note: This page has a human check on it, but its content is readable. Carry on without solving it.",
+        );
+        challenge = null;
+      }
+
       // Many CAPTCHA interstitials (e.g. Cloudflare "Just a moment") auto-resolve
       // within a few seconds. Wait and re-check before handing off to the user.
       if (challenge?.type === "captcha") {
-        log.info("CAPTCHA detected, waiting up to 5s for auto-resolve");
-        for (let i = 0; i < 5; i++) {
+        log.info(
+          { waitSeconds: HUMAN_CHECK_WAIT_SECONDS },
+          "CAPTCHA detected, waiting for auto-resolve",
+        );
+        for (let i = 0; i < HUMAN_CHECK_WAIT_SECONDS; i++) {
           if (context.signal?.aborted) {
             return { content: "Navigation cancelled.", isError: true };
           }
@@ -1267,6 +1262,9 @@ export async function executeBrowserNavigate(
           const still = await detectCaptchaChallenge(cdp, context.signal);
           if (!still) {
             log.info("CAPTCHA auto-resolved");
+            lines.push(
+              "Note: The site checked the browser and let it through.",
+            );
             // Re-check for auth challenge now that CAPTCHA is gone -
             // the page may have loaded a login form behind it.
             challenge = await detectAuthChallenge(cdp, context.signal);
@@ -1318,11 +1316,13 @@ export async function executeBrowserNavigate(
               "⚠️ CAPTCHA/Cloudflare verification detected on this page.",
             );
             lines.push(
-              context.cdpClient
-                ? DESKTOP_HELP_GUIDANCE
-                : `${HUMAN_VERIFICATION_GUIDANCE} Wait for confirmation before resuming.`,
+              context.browsingHelper
+                ? "Only a person can get past it. Try another site, or stop and report this one if nothing else will do."
+                : context.cdpClient
+                  ? DESKTOP_HELP_GUIDANCE
+                  : `${HUMAN_VERIFICATION_GUIDANCE} Wait for confirmation before resuming.`,
             );
-            if (cdp.kind === "local") {
+            if (cdp.kind === "local" && !context.browsingHelper) {
               lines.push("");
               lines.push(formatLoggedInBrowserOffer(context));
             }
@@ -1347,6 +1347,13 @@ export async function executeBrowserNavigate(
     } catch {
       // Auth/CAPTCHA detection is best-effort; don't fail navigation
     }
+
+    try {
+      await waitForPageToSettle(cdp, NAVIGATE_SETTLE_MS, context.signal);
+    } catch (err) {
+      log.debug({ err }, "Page did not settle");
+    }
+    lines.push("", await tryDescribePage(cdp, context));
 
     return { content: lines.join("\n"), isError: false };
   } catch (err) {
@@ -1390,10 +1397,10 @@ export async function executeBrowserNavigate(
 // ── snapshot ─────────────────────────────────────────────────────────
 
 export async function executeBrowserSnapshot(
-  _input: Record<string, unknown>,
+  input: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolExecutionResult> {
-  const acquired = await acquireCdpClientWithMode(_input, context);
+  const acquired = await acquireCdpClientWithMode(input, context);
   if (acquired.errorResult) {
     return acquired.errorResult;
   }
@@ -1403,37 +1410,35 @@ export async function executeBrowserSnapshot(
     const currentUrl = await readPageUrl(cdp, context.signal);
     const title = await readPageTitle(cdp, context.signal);
 
-    // Pull the full accessibility tree via CDP and fold it into typed
-    // interactive elements + an `eid → backendNodeId` map. Interaction
-    // tools (click, hover, type, …) resolve element_id against this map
-    // and jump straight to CDP DOM commands without another round-trip
-    // through any selector engine.
-    await cdp.send("Accessibility.enable", {}, context.signal);
-    const rawTree = await cdp.send(
-      "Accessibility.getFullAXTree",
-      {},
-      context.signal,
-    );
-    const { elements, selectorMap: backendNodeMap } = transformAxTree(rawTree);
-
+    const documentId = await readDocumentId(cdp, context.signal);
+    const { elements, nodes } = await readElements(cdp, context.signal);
     browserManager.storeSnapshotBackendNodeMap(
       snapshotConversationId(context),
-      backendNodeMap,
+      nodes,
+      { documentId },
     );
 
-    // The whole snapshot is page-authored — element roles, accessible
-    // names, attribute values and the title all come from the DOM — so
+    // The whole snapshot is page-authored (element roles, accessible
+    // names, attribute values and the title all come from the DOM), so
     // the entire payload goes inside the fence. Element ids stay usable:
     // fencing marks the block as data, it does not hide it.
+    const page = { url: currentUrl, title };
+    const listing = elements.map(formatAxElement).join("\n");
+    const piece = takePiece(listing, pieceOptions(input), PAGE_PIECE_CHARS);
+    const content = fencePiece(
+      formatAxSnapshot({ elements }, page, piece.text),
+      currentUrl,
+    );
+    if (piece.complete) {
+      return { content, isError: false };
+    }
+    const saved = savedPageNote(
+      formatAxSnapshot({ elements }, page, listing),
+      currentUrl,
+      context,
+    );
     return {
-      content: fencePageContent(
-        formatAxSnapshot(
-          { elements, selectorMap: backendNodeMap },
-          { url: currentUrl, title },
-        ),
-        currentUrl,
-        MAX_SNAPSHOT_FENCE_CHARS,
-      ),
+      content: `${content}\n${piece.note ?? ""}${saved}`.trimEnd(),
       isError: false,
     };
   } catch (err) {
@@ -1714,6 +1719,10 @@ export async function executeBrowserClick(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     let backendNodeId: number;
     if (resolved!.kind === "backend") {
       backendNodeId = resolved!.backendNodeId;
@@ -1731,14 +1740,21 @@ export async function executeBrowserClick(
         context.signal,
       );
     }
-    await scrollIntoViewIfNeeded(cdp, backendNodeId, context.signal);
-    const point = await getCenterPoint(cdp, backendNodeId, context.signal);
-    await dispatchClickAt(cdp, point, context.signal);
     const desc =
       resolved!.kind === "backend"
         ? `eid=${resolved!.eid}`
         : resolved!.selector;
-    return { content: `Clicked element: ${desc}`, isError: false };
+    const outcome = await clickElement(cdp, backendNodeId, context.signal);
+    if (outcome === "unchanged") {
+      return {
+        content: `Error: Clicked ${desc}, but the option hasn't changed. It may be disabled or slow, or another step may have to come first. Look at the page again before clicking it a second time.`,
+        isError: true,
+      };
+    }
+    return {
+      content: `Clicked element: ${desc}${outcome === "clicked" ? "" : ` (now ${outcome})`}`,
+      isError: false,
+    };
   } catch (err) {
     const diagnosticMessage = formatCdpSendDiagnostics(
       err,
@@ -1789,6 +1805,10 @@ export async function executeBrowserType(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     let backendNodeId: number;
     if (resolved!.kind === "backend") {
       backendNodeId = resolved!.backendNodeId;
@@ -1884,6 +1904,10 @@ export async function executeBrowserPressKey(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     if (resolved) {
       let backendNodeId: number;
       if (resolved.kind === "backend") {
@@ -2035,6 +2059,10 @@ export async function executeBrowserSelectOption(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     let backendNodeId: number;
     if (resolved!.kind === "backend") {
       backendNodeId = resolved!.backendNodeId;
@@ -2159,6 +2187,10 @@ export async function executeBrowserHover(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     let backendNodeId: number;
     if (resolved!.kind === "backend") {
       backendNodeId = resolved!.backendNodeId;
@@ -2311,25 +2343,19 @@ export async function executeBrowserExtract(
     const currentUrl = await readPageUrl(cdp, context.signal);
     const title = await readPageTitle(cdp, context.signal);
 
-    let textContent = await evaluateExpression<string>(
-      cdp,
-      "document.body?.innerText ?? ''",
-      {},
-      context.signal,
-    );
-
-    if (textContent.length > MAX_EXTRACT_LENGTH) {
-      textContent =
-        safeStringSlice(textContent, 0, MAX_EXTRACT_LENGTH) +
-        "\n... (truncated)";
-    }
-
     const lines: string[] = [
       `URL: ${currentUrl}`,
       `Title: ${title || "(none)"}`,
       "",
-      textContent || "(empty page)",
     ];
+    const sections = [
+      (await readPageText(cdp, context.signal)) || "(empty page)",
+    ];
+
+    const dates = await readPageDates(cdp, context.signal);
+    if (dates.length > 0) {
+      sections.push(["Exact dates:", ...dates].join("\n"));
+    }
 
     if (includeLinks) {
       const links = await evaluateExpression<
@@ -2337,30 +2363,40 @@ export async function executeBrowserExtract(
       >(cdp, EXTRACT_LINKS_EXPRESSION, {}, context.signal);
 
       if (links.length > 0) {
-        lines.push("");
-        lines.push("Links:");
         // Bound both fields here rather than trusting the caps in
         // EXTRACT_LINKS_EXPRESSION: that runs inside the page, so its
-        // return value is as page-controlled as the DOM it reads. A
-        // single unbounded href would otherwise spend the fence budget
-        // and truncate away every link after it.
-        for (const link of links.slice(0, MAX_EXTRACTED_LINKS)) {
+        // return value is as page-controlled as the DOM it reads.
+        const listed = links.slice(0, MAX_EXTRACTED_LINKS).map((link) => {
           const text = truncate(String(link.text ?? ""), MAX_LINK_TEXT_CHARS);
           const href = truncate(
             sanitizeUrlStringForOutput(String(link.href ?? "")),
             MAX_LINK_HREF_CHARS,
           );
-          lines.push(`  [${text || "(no text)"}](${href})`);
-        }
+          return `  [${text || "(no text)"}](${href})`;
+        });
+        sections.push(["Links:", ...listed].join("\n"));
       }
     }
 
+    const body = sections.join("\n\n");
+    const piece = takePiece(
+      body,
+      pieceOptions(input),
+      PAGE_PIECE_CHARS,
+      QUERY_CONTEXT_LINES,
+    );
+    const header = lines.join("\n");
+    const content = fencePiece(`${header}\n${piece.text}`, currentUrl);
+    if (piece.complete) {
+      return { content, isError: false };
+    }
+    const saved = savedPageNote(`${header}\n${body}`, currentUrl, context);
+    const datesHint =
+      dates.length > 0 && !piece.text.includes(dates[0]!)
+        ? ' Exact dates are listed after the text; query "Exact dates" finds them.'
+        : "";
     return {
-      content: fencePageContent(
-        lines.join("\n"),
-        currentUrl,
-        MAX_EXTRACT_FENCE_CHARS,
-      ),
+      content: `${content}\n${piece.note ?? ""}${datesHint}${saved}`.trim(),
       isError: false,
     };
   } catch (err) {
@@ -2416,6 +2452,10 @@ export async function executeBrowserFillCredential(
   }
   const cdp = acquired.cdp;
   try {
+    const replaced = await replacedPageResult(cdp, context, resolved);
+    if (replaced) {
+      return replaced;
+    }
     let backendNodeId: number;
     if (resolved!.kind === "backend") {
       backendNodeId = resolved!.backendNodeId;
