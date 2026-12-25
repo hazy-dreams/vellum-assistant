@@ -104,6 +104,7 @@ export function ProfileEditorFields({
 
   const modalitiesNode = showModalities ? (
     <ProfileModalitiesSection
+      provider={editor.provider}
       value={editor.inputModalities}
       onChange={editor.setInputModalities}
       expanded={flat || modalitiesExpanded}

@@ -34,10 +34,6 @@ import {
 } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import {
-  describeSubscriptionModelIncompatibility,
-  isConnectionCompatibleWithModel,
-} from "./connection-model-compat.js";
-import {
   connectionProviderKind,
   ConnectionResolutionError,
   dispatchProviderResolvable,
@@ -111,9 +107,8 @@ export class CallSiteRoutingProvider implements Provider {
      * declared. The hook verifies the connection's provider matches
      * and throws on mismatch.
      *
-     * `model` is the resolved call-site model, threaded through so the
-     * connection lookup can gate `oauth_subscription` (Codex) connections
-     * by model compatibility.
+     * `model` is the resolved call-site model, which the connection lookup
+     * checks for a `chatgpt` route and names in its errors.
      */
     private readonly resolveByConnection: (
       connectionName: string,
@@ -299,20 +294,12 @@ export class CallSiteRoutingProvider implements Provider {
     // `resolveConfiguredProvider`, which never takes a name shortcut; when no
     // connection exists for the provider, the same-name fallthrough below
     // still reuses the default transport.
-    let autoResolveCandidates:
-      | import("./inference/auth.js").ProviderConnection[]
-      | undefined;
     if (!connectionName) {
       try {
-        autoResolveCandidates = listConnections(getDb(), {
+        const [candidate] = listConnections(getDb(), {
           provider: resolved.provider,
         });
-        const active = autoResolveCandidates.find((c) =>
-          isConnectionCompatibleWithModel(c, resolved.model),
-        );
-        if (active) {
-          connectionName = active.name;
-        }
+        connectionName = candidate?.name;
       } catch {
         // DB not available — fall through to the original error path.
       }
@@ -367,21 +354,6 @@ export class CallSiteRoutingProvider implements Provider {
 
     if (resolved.provider === this.defaultProvider.name) {
       return this.defaultRoute(profileName);
-    }
-
-    if (autoResolveCandidates) {
-      const incompatMsg = describeSubscriptionModelIncompatibility(
-        autoResolveCandidates,
-        resolved.model,
-      );
-      if (incompatMsg) {
-        throw new ConnectionResolutionError(
-          "<resolved-callsite>",
-          "model_incompatible",
-          incompatMsg,
-          { model: resolved.model },
-        );
-      }
     }
 
     throw new ConnectionResolutionError(

@@ -4,7 +4,7 @@ import { Typography } from "@vellumai/design-library/components/typography";
 
 import {
   INPUT_MODALITIES,
-  catalogSupportedForFreeText,
+  defaultModality,
   modalityEnabled,
   modalitySupported,
   type InputModalities,
@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "@/i18n";
 
 export interface ProfileModalitiesSectionProps {
+  provider: string;
   value: InputModalities;
   onChange: (next: InputModalities) => void;
   /** Panel layout keeps the table visible; modal layout starts collapsed. */
@@ -42,6 +43,7 @@ function setOverride(
 }
 
 export function ProfileModalitiesSection({
+  provider,
   value,
   onChange,
   expanded,
@@ -76,13 +78,18 @@ export function ProfileModalitiesSection({
         </thead>
         <tbody>
           {INPUT_MODALITIES.map((modality) => {
-            const enabled = modalityEnabled(modality, value[modality]);
+            const enabled = modalityEnabled(
+              provider,
+              modality,
+              value[modality],
+            );
             const supported = modalitySupported(
+              provider,
               modality,
               value[modality],
               enabled,
             );
-            const catalog = catalogSupportedForFreeText(modality);
+            const fallback = defaultModality(provider, modality);
             const reachesWire = enabled && supported;
             const label = t(MODALITY_LABEL_KEYS[modality]);
             return (
@@ -107,13 +114,19 @@ export function ProfileModalitiesSection({
                     })}
                     onChange={(nextEnabled) => {
                       if (!nextEnabled) {
-                        onChange(setOverride(value, modality, undefined));
+                        onChange(
+                          setOverride(
+                            value,
+                            modality,
+                            fallback ? { enabled: false } : undefined,
+                          ),
+                        );
                         return;
                       }
                       onChange(
                         setOverride(value, modality, {
                           enabled: true,
-                          supported: catalog,
+                          supported: fallback,
                         }),
                       );
                     }}

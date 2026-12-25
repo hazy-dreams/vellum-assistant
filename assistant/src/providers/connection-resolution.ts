@@ -36,10 +36,6 @@ import { getDb } from "../persistence/db-connection.js";
 import { ProviderNotConfiguredError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import {
-  describeSubscriptionModelIncompatibility,
-  isConnectionCompatibleWithModel,
-} from "./connection-model-compat.js";
-import {
   ROUTING_IDENTITY_PROVIDERS,
   VALID_CONNECTION_PROVIDERS,
 } from "./inference/auth.js";
@@ -224,9 +220,8 @@ export function catalogProviderForProfile(provider: string): string | null {
  * Pass `undefined` to skip the mismatch check (callers that don't yet
  * know the expected provider).
  *
- * `model` is the resolved call-site model. It gates the `provider_mismatch`
- * auto-recovery below so a non-Codex model is never rerouted onto an
- * `oauth_subscription` (ChatGPT Codex) connection.
+ * `model` is the resolved call-site model. A `chatgpt` route needs a bare
+ * model ID, and failures report the model they were resolving.
  */
 export async function tryResolveProviderForConnectionName(
   connectionName: string,
@@ -280,15 +275,10 @@ export async function tryResolveProviderForConnectionName(
     // through). Try to find an active connection
     // for the expected provider before giving up.
     let resolved = false;
-    let mismatchCandidates:
-      | import("./inference/auth.js").ProviderConnection[]
-      | undefined;
     try {
-      const db = getDb();
-      mismatchCandidates = listConnections(db, { provider: expectedProvider });
-      const active = mismatchCandidates.find((c) =>
-        isConnectionCompatibleWithModel(c, model),
-      );
+      const [active] = listConnections(getDb(), {
+        provider: expectedProvider,
+      });
       if (active) {
         log.info(
           {
@@ -305,17 +295,6 @@ export async function tryResolveProviderForConnectionName(
       // DB not available — fall through to the original error.
     }
     if (!resolved) {
-      const incompatMsg = mismatchCandidates
-        ? describeSubscriptionModelIncompatibility(mismatchCandidates, model)
-        : null;
-      if (incompatMsg) {
-        throw new ConnectionResolutionError(
-          connectionName,
-          "model_incompatible",
-          incompatMsg,
-          { model },
-        );
-      }
       throw new ConnectionResolutionError(
         connectionName,
         "provider_mismatch",
@@ -419,17 +398,11 @@ export async function resolveDefaultProvider(
     // provider without a connection ("Any active" selection), and the merge
     // cleared or failed to inherit one. Try to find an active connection
     // for the provider before giving up.
-    let autoResolveCandidates:
-      | import("./inference/auth.js").ProviderConnection[]
-      | undefined;
     if (resolved.provider) {
       try {
-        autoResolveCandidates = listConnections(getDb(), {
+        const [active] = listConnections(getDb(), {
           provider: resolved.provider,
         });
-        const active = autoResolveCandidates.find((c) =>
-          isConnectionCompatibleWithModel(c, resolved.model),
-        );
         if (active) {
           log.info(
             { provider: resolved.provider, resolvedConnection: active.name },
@@ -442,20 +415,6 @@ export async function resolveDefaultProvider(
       }
     }
     if (!connectionName) {
-      const incompatMsg = autoResolveCandidates
-        ? describeSubscriptionModelIncompatibility(
-            autoResolveCandidates,
-            resolved.model,
-          )
-        : null;
-      if (incompatMsg) {
-        throw new ConnectionResolutionError(
-          "<default>",
-          "model_incompatible",
-          incompatMsg,
-          { model: resolved.model },
-        );
-      }
       throw new ConnectionResolutionError(
         "<default>",
         "missing_connection",

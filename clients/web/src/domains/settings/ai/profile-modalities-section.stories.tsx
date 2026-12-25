@@ -25,6 +25,7 @@ const meta = {
     layout: "centered",
   },
   args: {
+    provider: "openrouter",
     value: {},
     onChange: fn(),
     onExpandedChange: fn(),

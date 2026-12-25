@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { getModelsForProvider } from "@/assistant/llm-model-catalog";
-import { CODEX_SUBSCRIPTION_MODEL_IDS } from "@/domains/settings/ai/codex-subscription-models";
 import {
   isDefaultProviderId,
   providerRowMeta,
@@ -32,10 +31,7 @@ describe("providerRowMeta model counts", () => {
     ).toBe(`${total} models  •  Own API key`);
   });
 
-  test("a migrated subscription row (provider chatgpt) counts against the openai catalog", () => {
-    const servable = getModelsForProvider("openai").filter((m) =>
-      CODEX_SUBSCRIPTION_MODEL_IDS.has(m.id),
-    ).length;
+  test("a ChatGPT subscription row shows no built-in count", () => {
     expect(
       providerRowMeta({
         name: "chatgpt-subscription",
@@ -45,23 +41,7 @@ describe("providerRowMeta model counts", () => {
           credential: "credential/chatgpt",
         },
       } as ProviderConnection),
-    ).toBe(`${servable} models  •  ChatGPT subscription`);
-  });
-
-  test("a subscription openai row counts only Codex-servable models", () => {
-    const servable = getModelsForProvider("openai").filter((m) =>
-      CODEX_SUBSCRIPTION_MODEL_IDS.has(m.id),
-    ).length;
-    expect(servable).toBeGreaterThan(0);
-    expect(servable).toBeLessThan(getModelsForProvider("openai").length);
-    expect(
-      providerRowMeta(
-        connection({
-          type: "oauth_subscription",
-          credential: "credential/chatgpt",
-        }),
-      ),
-    ).toBe(`${servable} models  •  ChatGPT subscription`);
+    ).toBe("ChatGPT subscription");
   });
 });
 

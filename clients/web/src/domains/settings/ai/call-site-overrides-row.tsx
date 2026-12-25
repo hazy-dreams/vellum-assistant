@@ -20,19 +20,21 @@ import type {
 
 import {
   CHATGPT_CONNECTION_PROVIDER,
+  CLAUDE_AGENT_SDK_PROVIDER,
   INFERENCE_PROVIDERS,
   isInferenceProvider,
+  isSubscriptionProvider,
 } from "@/domains/settings/ai/constants";
 import {
   CUSTOM_SENTINEL,
   isDraftActive,
 } from "@/domains/settings/ai/call-site-helpers";
-import {
-  codexServableModels,
-  restrictsToSubscriptionModels,
-} from "@/domains/settings/ai/codex-subscription-models";
 import { useSelectableInferenceProviders } from "@/domains/settings/ai/provider-availability";
 import { useProviderPickerAvailability } from "@/domains/settings/ai/provider-picker-availability";
+import { claudeModelOptions, findClaudeModel } from "./claude-model-options";
+import { SubscriptionModelDiscoveryStatus } from "./subscription-model-discovery-status";
+import { useChatgptModels } from "./use-chatgpt-models";
+import { useClaudeModels } from "./use-claude-models";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -48,6 +50,7 @@ type PickableProvider =
   | typeof CHATGPT_CONNECTION_PROVIDER;
 
 export interface CallSiteOverrideRowProps {
+  assistantId: string;
   id: string;
   displayName: string;
   description?: string;
@@ -55,10 +58,8 @@ export interface CallSiteOverrideRowProps {
   draft: CallSiteOverrideDraft | null;
   profileOptions: ProfileOption[];
   /**
-   * All provider connections, used to limit the model picker to what the
-   * matching connections can dispatch (a ChatGPT subscription serves only
-   * the Codex model set). Absent when the caller has no connection data;
-   * the picker then offers the full catalog.
+   * All provider connections. The ChatGPT subscription is offered as a
+   * provider only when one of them holds it.
    */
   connections?: ProviderConnection[];
   onDraftChange: (id: string, draft: CallSiteOverrideDraft | null) => void;
@@ -70,6 +71,7 @@ export interface CallSiteOverrideRowProps {
 // ---------------------------------------------------------------------------
 
 export function CallSiteOverrideRow({
+  assistantId,
   id,
   displayName,
   description,
@@ -138,38 +140,37 @@ export function CallSiteOverrideRow({
     storedProvider !== undefined &&
     pickableProviders.some((p) => p === storedProvider);
   const currentProvider = storedProvider ?? defaultProvider;
-  // A call-site override pins no connection, so dispatch auto-resolves one.
-  // When every connection that can serve the provider is a ChatGPT
-  // subscription (stored as provider "chatgpt" once daemon migration 366 has
-  // run), only Codex models can resolve; offering the rest would save a pin
-  // that fails on every request.
-  const connectionsForProvider = (connections ?? []).filter(
-    (c) => c.provider === currentProvider,
+  const claudeModels = useClaudeModels(
+    assistantId,
+    isCustom && currentProvider === CLAUDE_AGENT_SDK_PROVIDER,
   );
-  const availableModels = restrictsToSubscriptionModels(
-    currentProvider,
-    "",
-    connectionsForProvider,
-  )
-    ? codexServableModels(currentProvider)
-    : getVisibleModelsForProvider(currentProvider, catalogFlags);
-  const modelOptions = availableModels.map((m) => ({
-    value: m.id,
-    label: m.displayName,
-  }));
-  // A stored pin outside the offered set stays visible as itself, marked
-  // unavailable: hiding it would render a blank trigger while the pin is
-  // still saved (mirrors the provider picker's unavailable-pin handling).
+  const chatgptModels = useChatgptModels(
+    assistantId,
+    isCustom && currentProvider === CHATGPT_CONNECTION_PROVIDER,
+  );
+  const availableModels: readonly { id: string; displayName: string }[] =
+    currentProvider === CLAUDE_AGENT_SDK_PROVIDER
+      ? claudeModels.models
+      : currentProvider === CHATGPT_CONNECTION_PROVIDER
+        ? chatgptModels.models
+        : getVisibleModelsForProvider(currentProvider, catalogFlags);
   const storedModel = typeof draft?.model === "string" ? draft.model : "";
-  if (storedModel && !availableModels.some((m) => m.id === storedModel)) {
-    const displayName =
-      getModelsForProvider(currentProvider).find((m) => m.id === storedModel)
-        ?.displayName ?? storedModel;
-    modelOptions.push({
-      value: storedModel,
-      label: t("callSiteOverridesRow.unavailableOption", { name: displayName }),
-    });
-  }
+  // A stored pin outside the offered set stays visible, so the trigger never
+  // goes blank while the pin is still saved. A subscription's list is live and
+  // may not have loaded, so only a catalog pin is marked unavailable; the
+  // discovery status reports a subscription model that is no longer listed.
+  const storedDisplayName = isSubscriptionProvider(currentProvider)
+    ? storedModel
+    : t("callSiteOverridesRow.unavailableOption", {
+        name:
+          getModelsForProvider(currentProvider).find(
+            (m) => m.id === storedModel,
+          )?.displayName ?? storedModel,
+      });
+  const modelOptions = claudeModelOptions(availableModels, {
+    id: storedModel,
+    displayName: storedDisplayName,
+  }).map((m) => ({ value: m.id, label: m.displayName }));
   const hasModelError = !!draft?.provider && !draft?.model;
   const providerOptions: {
     value: PickableProvider;
@@ -296,6 +297,23 @@ export function CallSiteOverrideRow({
               />
             </div>
           </div>
+          {currentProvider === CLAUDE_AGENT_SDK_PROVIDER && (
+            <SubscriptionModelDiscoveryStatus
+              discovery={claudeModels}
+              copy="claudeModelDiscovery"
+              selectedModel={storedModel}
+              isListed={(models, id) =>
+                findClaudeModel(models, id) !== undefined
+              }
+            />
+          )}
+          {currentProvider === CHATGPT_CONNECTION_PROVIDER && (
+            <SubscriptionModelDiscoveryStatus
+              discovery={chatgptModels}
+              copy="chatgptModelDiscovery"
+              selectedModel={storedModel}
+            />
+          )}
           {hasModelError && (
             <p className="text-body-small-default text-[var(--system-negative-strong)]">
               {t("callSiteOverridesRow.pickModelError")}

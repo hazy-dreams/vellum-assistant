@@ -1,4 +1,5 @@
 import { getModelsForProvider } from "@/assistant/llm-model-catalog";
+import { isSubscriptionProvider } from "@/domains/settings/ai/constants";
 
 /**
  * Modalities the editor can declare. Image and audio have send-path
@@ -17,8 +18,8 @@ export type InputModalities = Partial<Record<InputModality, ModalityOverride>>;
 
 /**
  * Modalities are configurable when the model id is not a code-owned catalog
- * entry: empty-catalog providers (openai-compatible, litellm, opencode) and
- * free-text ids on catalog providers.
+ * entry: empty-catalog providers (openai-compatible, litellm, opencode, the
+ * subscriptions) and free-text ids on catalog providers.
  */
 export function profileUsesFreeTextModel(
   provider: string,
@@ -34,31 +35,33 @@ export function profileUsesFreeTextModel(
   return !catalog.some((entry) => entry.id === model);
 }
 
-export function catalogSupportedForFreeText(modality: InputModality): boolean {
-  switch (modality) {
-    case "image":
-    case "audio":
-      return false;
-  }
+/** What an unset row means: subscription models can see, the rest cannot. */
+export function defaultModality(
+  provider: string,
+  modality: InputModality,
+): boolean {
+  return modality === "image" && isSubscriptionProvider(provider);
 }
 
 export function modalityEnabled(
+  provider: string,
   modality: InputModality,
   override: ModalityOverride | undefined,
 ): boolean {
-  return override?.enabled ?? catalogSupportedForFreeText(modality);
+  return override?.enabled ?? defaultModality(provider, modality);
 }
 
 export function modalitySupported(
+  provider: string,
   modality: InputModality,
   override: ModalityOverride | undefined,
   enabled: boolean,
 ): boolean {
-  const catalog = catalogSupportedForFreeText(modality);
+  const fallback = defaultModality(provider, modality);
   if (!enabled) {
-    return catalog;
+    return fallback;
   }
-  return override?.supported ?? catalog;
+  return override?.supported ?? fallback;
 }
 
 export function parseInputModalities(value: unknown): InputModalities {
@@ -88,20 +91,25 @@ export function parseInputModalities(value: unknown): InputModalities {
 }
 
 /**
- * Persist only rows that differ from the free-text defaults (image and
- * audio off). Returns `null` when every row is default so an edit can clear
- * a previously stored override.
+ * Persist only rows that differ from the provider's defaults. Returns `null`
+ * when every row is default so an edit can clear a previously stored override.
  */
 export function serializeInputModalities(
+  provider: string,
   state: InputModalities,
 ): InputModalities | null {
   const out: InputModalities = {};
   let any = false;
   for (const modality of INPUT_MODALITIES) {
-    const enabled = modalityEnabled(modality, state[modality]);
-    const supported = modalitySupported(modality, state[modality], enabled);
-    const catalog = catalogSupportedForFreeText(modality);
-    if (!enabled && supported === catalog) {
+    const enabled = modalityEnabled(provider, modality, state[modality]);
+    const supported = modalitySupported(
+      provider,
+      modality,
+      state[modality],
+      enabled,
+    );
+    const fallback = defaultModality(provider, modality);
+    if (enabled === fallback && supported === fallback) {
       continue;
     }
     out[modality] = enabled ? { enabled: true, supported } : { enabled: false };

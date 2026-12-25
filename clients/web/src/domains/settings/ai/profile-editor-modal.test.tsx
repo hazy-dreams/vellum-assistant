@@ -1183,50 +1183,6 @@ describe("ProfileEditorModal edit mode — catalog-absent bound model", () => {
     expect(getSaveBtn().disabled).toBe(false);
   });
 
-  test("clears a catalog model the connection's subscription filters out, rather than offering it", async () => {
-    // A ChatGPT-subscription OpenAI connection only accepts the Codex-compatible
-    // model set, so a profile pinned to an in-catalog but non-Codex model
-    // (gpt-5.5-pro) is a known-incompatible binding: the editor clears it rather
-    // than presenting it as a valid, saveable choice.
-    const subscriptionConnection = {
-      name: "openai-chatgpt",
-      label: null,
-      provider: "openai",
-      auth: {
-        type: "oauth_subscription",
-        credential: "credential/openai/oauth_subscription",
-      },
-      models: null,
-    } as unknown as ProviderConnection;
-
-    renderEdit(
-      {
-        name: "codex",
-        label: "Codex",
-        provider: "openai",
-        model: "gpt-5.5-pro",
-        provider_connection: "openai-chatgpt",
-        status: "active",
-      },
-      subscriptionConnection,
-    );
-
-    // The incompatible model is auto-cleared: the Model field falls back to
-    // its placeholder and never surfaces "GPT-5.5 Pro".
-    await waitFor(() => {
-      expect(modelField().value).toBe("");
-    });
-    expect(modelField().placeholder).toBe("Select a model");
-
-    // The list offers the Codex-compatible models but not the filtered one.
-    const optionLabels = modelOptionLabels();
-    expect(optionLabels).toContain("GPT-5.6 Sol");
-    expect(optionLabels).toContain("GPT-5.6 Terra");
-    expect(optionLabels).toContain("GPT-5.6 Luna");
-    expect(optionLabels).toContain("GPT-5.5");
-    expect(optionLabels).not.toContain("GPT-5.5 Pro");
-  });
-
   test("lets the user enter a custom model ID the catalog omits and saves it verbatim", async () => {
     // The static OpenRouter catalog can't track every routable model, so the
     // Model field offers a free-text escape hatch. Picking it and typing an id
@@ -1279,38 +1235,6 @@ describe("ProfileEditorModal edit mode — catalog-absent bound model", () => {
       expect(saveCalls.length).toBe(1);
     });
     expect(saveCalls[0].entry.model).toBe("tencent/hy3");
-  });
-
-  test("withholds the custom-model option from a subscription-restricted connection", () => {
-    // A ChatGPT-subscription OpenAI connection only accepts the Codex model
-    // set, so the free-text escape hatch must not appear — a typed id the
-    // endpoint rejects would otherwise be saveable.
-    const subscriptionConnection = {
-      name: "openai-chatgpt",
-      label: null,
-      provider: "openai",
-      auth: {
-        type: "oauth_subscription",
-        credential: "credential/openai/oauth_subscription",
-      },
-      models: null,
-    } as unknown as ProviderConnection;
-
-    renderEdit(
-      {
-        name: "codex",
-        label: "Codex",
-        provider: "openai",
-        model: "gpt-5.5",
-        provider_connection: "openai-chatgpt",
-        status: "active",
-      },
-      subscriptionConnection,
-    );
-
-    const optionLabels = modelOptionLabels();
-    expect(optionLabels).toContain("GPT-5.5");
-    expect(optionLabels).not.toContain("Enter a custom model ID…");
   });
 });
 

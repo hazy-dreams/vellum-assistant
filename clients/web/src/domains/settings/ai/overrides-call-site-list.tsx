@@ -32,6 +32,7 @@ export interface CallSiteGroup {
 }
 
 export interface OverridesCallSiteListProps {
+  assistantId: string;
   groups: CallSiteGroup[];
   drafts: CallSiteDraftMap;
   buildProfileOptionsForRow: (
@@ -54,6 +55,7 @@ export interface OverridesCallSiteListProps {
  * under its domain label, or the empty state when the search matches nothing.
  */
 export function OverridesCallSiteList({
+  assistantId,
   groups,
   drafts,
   buildProfileOptionsForRow,
@@ -104,6 +106,7 @@ export function OverridesCallSiteList({
                 return (
                   <CallSiteOverrideRow
                     key={cs.id}
+                    assistantId={assistantId}
                     id={cs.id}
                     displayName={cs.displayName}
                     description={cs.description}

@@ -198,38 +198,9 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
       url: "https://code.claude.com/docs/en/authentication",
       linkLabel: "Claude Code authentication",
     },
+    // Claude Code lists its own models; its short names follow the latest one.
     defaultModel: "sonnet",
-    models: [
-      {
-        id: "opus",
-        displayName: "Claude Opus (subscription)",
-        // Claude Code runs current models with a 1M window by default.
-        contextWindowTokens: 1_000_000,
-        supportsThinking: true,
-        supportsEffort: true,
-        supportsToolUse: true,
-        supportsVision: true,
-      },
-      {
-        id: "sonnet",
-        displayName: "Claude Sonnet (subscription)",
-        // Claude Code runs current models with a 1M window by default.
-        contextWindowTokens: 1_000_000,
-        supportsThinking: true,
-        supportsEffort: true,
-        supportsToolUse: true,
-        supportsVision: true,
-      },
-      {
-        id: "haiku",
-        displayName: "Claude Haiku (subscription)",
-        // Claude Code runs current models with a 1M window by default.
-        contextWindowTokens: 1_000_000,
-        supportsThinking: true,
-        supportsToolUse: true,
-        supportsVision: true,
-      },
-    ],
+    models: [],
   },
   {
     id: "anthropic",

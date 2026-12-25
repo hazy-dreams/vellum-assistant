@@ -19,6 +19,7 @@ import {
 import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
+  isSubscriptionProvider,
   CLAUDE_MAX_CONTEXT_WINDOW_TOKENS,
   OPENAI_COMPATIBLE_PROVIDER,
 } from "@/domains/settings/ai/constants";
@@ -544,7 +545,7 @@ export function useProfileEditor({
     // selected model when switching connections if it's not in the new list.
     if (
       provider &&
-      provider !== CLAUDE_AGENT_SDK_PROVIDER &&
+      !isSubscriptionProvider(provider) &&
       getModelsForProvider(provider).length === 0 &&
       model
     ) {
@@ -859,7 +860,10 @@ export function useProfileEditor({
       }
       if (await resolveSupportsProfileInputModalities(assistantId)) {
         if (profileUsesFreeTextModel(provider, model)) {
-          const modalities = serializeInputModalities(inputModalities);
+          const modalities = serializeInputModalities(
+            provider,
+            inputModalities,
+          );
           if (modalities) {
             entry.inputModalities = modalities;
           } else if (mode === "edit") {

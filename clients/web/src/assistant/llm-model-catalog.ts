@@ -180,29 +180,8 @@ export const MODELS_BY_PROVIDER = {
       supportsThinking: true,
     },
   ],
-  "claude-agent-sdk": [
-    {
-      id: "opus",
-      displayName: "Claude Opus (subscription)",
-      contextWindowTokens: 1_000_000,
-      defaultContextWindowTokens: 200_000,
-      supportsThinking: true,
-    },
-    {
-      id: "sonnet",
-      displayName: "Claude Sonnet (subscription)",
-      contextWindowTokens: 1_000_000,
-      defaultContextWindowTokens: 200_000,
-      supportsThinking: true,
-    },
-    {
-      id: "haiku",
-      displayName: "Claude Haiku (subscription)",
-      contextWindowTokens: 1_000_000,
-      defaultContextWindowTokens: 200_000,
-      supportsThinking: true,
-    },
-  ],
+  // Claude Code lists its own models.
+  "claude-agent-sdk": [],
   openai: [
     {
       id: "gpt-6-astra",
@@ -1392,21 +1371,6 @@ export function vendorDisplayName(vendor: string): string {
   );
 }
 
-// Keep in sync with CODEX_SUBSCRIPTION_MODEL_IDS in
-// assistant/src/providers/openai/codex-models.ts. Lives in the catalog so
-// the "chatgpt" identity's model list resolves here like every provider's;
-// the settings domain re-exports it from codex-subscription-models.
-export const CODEX_SUBSCRIPTION_MODEL_IDS: ReadonlySet<string> = new Set([
-  "gpt-6-astra",
-  "gpt-6.1-sol",
-  "gpt-6-sol",
-  "gpt-6-luna",
-  "gpt-5.6-sol",
-  "gpt-5.6-terra",
-  "gpt-5.6-luna",
-  "gpt-5.5",
-]);
-
 export const HOSTED_INFERENCE_CATALOG_FLAG = "vellum-hosted-inference";
 
 export function catalogEnabledFlags(args: {
@@ -1477,24 +1441,11 @@ export function providerOffersTextGeneration(provider: string): boolean {
 export function getModelsForProvider(
   provider: string,
 ): readonly LlmCatalogModel[] {
-  // The "chatgpt" routing identity has no catalog of its own: it serves the
-  // OpenAI catalog restricted to what the Codex subscription endpoint
-  // accepts.
-  if (provider === "chatgpt") {
-    return MODELS_BY_PROVIDER.openai.filter((m) =>
-      CODEX_SUBSCRIPTION_MODEL_IDS.has(m.id),
-    );
-  }
   return MODELS_BY_PROVIDER[provider as LlmProviderId] ?? [];
 }
 
 export function getDefaultModelForProvider(
   provider: string,
 ): string | undefined {
-  // Matches the Balanced default profile's model on the chatgpt column so
-  // users see one consistent "default" for the subscription.
-  if (provider === "chatgpt") {
-    return "gpt-5.6-luna";
-  }
   return DEFAULT_MODEL_BY_PROVIDER[provider as LlmProviderId];
 }

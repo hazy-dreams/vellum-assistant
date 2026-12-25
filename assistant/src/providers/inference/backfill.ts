@@ -21,7 +21,6 @@ import { loadRawConfig, saveRawConfig } from "../../config/loader.js";
 import type { DrizzleDb } from "../../persistence/db-connection.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getLogger } from "../../util/logger.js";
-import { isConnectionCompatibleWithModel } from "../connection-model-compat.js";
 import { PROVIDER_CATALOG } from "../model-catalog.js";
 import {
   PROVIDERS_REQUIRING_BASE_URL_AND_MODELS,
@@ -185,10 +184,7 @@ function ensureProviderConnection(
   // An existing connection for the entry's provider wins, so a profile never
   // gets a parallel `-personal` row (pointing at an empty credential slot)
   // when a custom-named connection already exists.
-  const entryModel = typeof entry.model === "string" ? entry.model : undefined;
-  const existingForProvider = listConnections(db, { provider }).find((c) =>
-    isConnectionCompatibleWithModel(c, entryModel),
-  );
+  const [existingForProvider] = listConnections(db, { provider });
   if (existingForProvider) {
     connectionName = existingForProvider.name;
   } else {
