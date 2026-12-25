@@ -134,6 +134,8 @@
     "typeScheduled": "Programada"
   },
   "backupSchedule": {
+    "keepHelper": "Si hay más, las más antiguas se eliminan después de la próxima copia. Las copias creadas antes de una actualización no cuentan.",
+    "keepLabel": "Copias que se conservan",
     "lastRun": "Última copia",
     "loadFailed": "No se pudo cargar la programación de copias de seguridad.",
     "never": "Nunca",
@@ -141,7 +143,7 @@
     "off": "Desactivado",
     "saveFailedToast": "No se pudieron cambiar las copias de seguridad automáticas.",
     "soon": "En los próximos minutos",
-    "toggleHelper": "Crea una copia {hours, plural, one {cada hora} other {cada # horas}} y conserva {count, plural, one {la más reciente} other {las # más recientes}}.",
+    "toggleHelper": "Crea una copia {hours, plural, one {cada hora} other {cada # horas}}.",
     "toggleLabel": "Copias de seguridad automáticas"
   },
   "backupsPanel": {

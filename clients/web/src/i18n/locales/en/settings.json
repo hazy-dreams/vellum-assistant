@@ -134,6 +134,8 @@
     "typeScheduled": "Scheduled"
   },
   "backupSchedule": {
+    "keepHelper": "When there are more, the oldest are deleted after the next backup. Backups made before an upgrade are not counted.",
+    "keepLabel": "Backups to keep",
     "lastRun": "Last backup",
     "loadFailed": "Couldn't load the backup schedule.",
     "never": "Never",
@@ -141,7 +143,7 @@
     "off": "Off",
     "saveFailedToast": "Couldn't change automatic backups.",
     "soon": "In the next few minutes",
-    "toggleHelper": "Backs up {hours, plural, one {every hour} other {every # hours}} and keeps {count, plural, one {the newest one} other {the newest #}}.",
+    "toggleHelper": "Backs up {hours, plural, one {every hour} other {every # hours}}.",
     "toggleLabel": "Automatic backups"
   },
   "backupsPanel": {

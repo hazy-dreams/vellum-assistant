@@ -134,6 +134,8 @@
     "typeScheduled": "排程"
   },
   "backupSchedule": {
+    "keepHelper": "超出數量時，最舊的備份會在下次備份後刪除。升級前建立的備份不計入。",
+    "keepLabel": "保留的備份數量",
     "lastRun": "上次備份",
     "loadFailed": "無法載入備份排程。",
     "never": "從未",
@@ -141,7 +143,7 @@
     "off": "已關閉",
     "saveFailedToast": "無法變更自動備份。",
     "soon": "幾分鐘內",
-    "toggleHelper": "每 {hours, plural, other {# 小時}}備份一次，保留最新的 {count, plural, other {# 個}}。",
+    "toggleHelper": "每 {hours, plural, other {# 小時}}備份一次。",
     "toggleLabel": "自動備份"
   },
   "backupsPanel": {

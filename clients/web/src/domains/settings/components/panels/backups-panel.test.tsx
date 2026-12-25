@@ -36,18 +36,17 @@ mock.module("@vellumai/design-library/components/toast", () => ({
 }));
 
 const actualSdk = await import("@/generated/daemon/sdk.gen");
-async function setEnabled(enabled: boolean) {
+async function configPatch({ body }: { body: { backup: object } }) {
   if (failSave) {
     throw new Error("no");
   }
-  status = { ...status, enabled };
+  status = { ...status, ...body.backup };
   return { data: {} };
 }
 mock.module("@/generated/daemon/sdk.gen", () => ({
   ...actualSdk,
   backupStatusGet: async () => ({ data: status }),
-  backupEnablePost: () => setEnabled(true),
-  backupDisablePost: () => setEnabled(false),
+  configPatch,
 }));
 
 const { BackupsPanel } = await import("./backups-panel");
@@ -85,11 +84,7 @@ describe("BackupsPanel", () => {
   test("a self-hosted assistant shows its schedule and its list", async () => {
     renderPanel();
 
-    expect(
-      await screen.findByText(
-        "Backs up every 24 hours and keeps the newest 3.",
-      ),
-    ).toBeDefined();
+    expect(await screen.findByText("Backs up every 24 hours.")).toBeDefined();
     expect(screen.getByText("Never")).toBeDefined();
     expect(screen.getByText("Off")).toBeDefined();
     expect(screen.getByText("backup list")).toBeDefined();
@@ -103,6 +98,23 @@ describe("BackupsPanel", () => {
 
     expect(await screen.findByText("In the next few minutes")).toBeDefined();
     expect(status.enabled).toBe(true);
+  });
+
+  test("choosing how many to keep saves that and leaves backups off", async () => {
+    // Set from the command line, so not one of the usual choices.
+    status.retention = 4;
+    renderPanel();
+
+    const keep = await screen.findByRole("combobox", {
+      name: "Backups to keep",
+    });
+    expect(keep.textContent).toBe("4");
+    fireEvent.keyDown(keep, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "7" }));
+
+    await waitFor(() => expect(keep.textContent).toBe("7"));
+    expect(status.retention).toBe(7);
+    expect(status.enabled).toBe(false);
   });
 
   test("a failed change says so and leaves the switch where it was", async () => {

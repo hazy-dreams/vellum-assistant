@@ -134,6 +134,8 @@
     "typeScheduled": "计划"
   },
   "backupSchedule": {
+    "keepHelper": "超出数量时，最旧的备份会在下次备份后删除。升级前创建的备份不计入。",
+    "keepLabel": "保留的备份数量",
     "lastRun": "上次备份",
     "loadFailed": "无法加载备份计划。",
     "never": "从未",
@@ -141,7 +143,7 @@
     "off": "已关闭",
     "saveFailedToast": "无法更改自动备份。",
     "soon": "几分钟内",
-    "toggleHelper": "每 {hours, plural, other {# 小时}}备份一次，保留最新的 {count, plural, other {# 个}}。",
+    "toggleHelper": "每 {hours, plural, other {# 小时}}备份一次。",
     "toggleLabel": "自动备份"
   },
   "backupsPanel": {
