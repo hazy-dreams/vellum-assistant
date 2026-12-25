@@ -58,6 +58,43 @@ describe("createChatgptModelDiscovery", () => {
     expect(network.headers[0]?.Authorization).toBeUndefined();
   });
 
+  test("reports the most input each model accepts, when listed", async () => {
+    const row = { display_name: "GPT", visibility: "list" };
+    const network = fakeNetwork({
+      catalog: () =>
+        json({
+          models: [
+            {
+              ...row,
+              slug: "gpt-long",
+              context_window: 272_000,
+              max_context_window: 872_000,
+            },
+            {
+              ...row,
+              slug: "gpt-short",
+              context_window: 272_000,
+              max_context_window: null,
+            },
+            { ...row, slug: "gpt-unknown" },
+          ],
+        }),
+    });
+
+    const result = await createChatgptModelDiscovery({
+      fetchJson: network.fetchJson,
+    })("token-a");
+
+    expect(
+      result.ok &&
+        result.models.map((model) => [model.id, model.contextWindowTokens]),
+    ).toEqual([
+      ["gpt-long", 872_000],
+      ["gpt-short", 272_000],
+      ["gpt-unknown", undefined],
+    ]);
+  });
+
   test("falls back to a known release when the registry is unreadable", async () => {
     for (const release of [
       () => json({}, 503),

@@ -54,5 +54,6 @@ export const CHATGPT_CONNECTION_PROVIDER = "chatgpt";
 export const TOKEN_SLIDER_MIN_TOKENS = 1_000;
 export const TOKEN_SLIDER_STEP_TOKENS = 1_000;
 export const DEFAULT_CONTEXT_WINDOW_BUDGET_TOKENS = 200_000;
-/** Claude Code raises any smaller context window to this. */
+/** The context window range Claude Code accepts, whatever the model. */
 export const CLAUDE_MIN_CONTEXT_WINDOW_TOKENS = 100_000;
+export const CLAUDE_MAX_CONTEXT_WINDOW_TOKENS = 1_000_000;

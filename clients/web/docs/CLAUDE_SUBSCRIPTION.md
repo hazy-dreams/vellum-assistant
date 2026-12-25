@@ -38,8 +38,7 @@ Claude Code does not accept them.
 
 **Max Output Tokens** and **Context Window** work as they do for other
 providers. Claude compacts the conversation as it nears the context window you
-set. `opus`, `sonnet` and `haiku` allow up to 1M tokens, other discovered models
-up to 200K, and Claude Code accepts no less than 100K.
+set. Claude Code accepts 100K to 1M tokens for every model.
 
 The model list shows when it was discovered. **Refresh Claude models** requests
 a fresh list; failures retain the previous list with a stale warning and a retry

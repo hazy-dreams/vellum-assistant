@@ -264,6 +264,30 @@ describe("resolveEffectiveContextWindow", () => {
     expect(resolved.isLongContextEnabled).toBe(false);
   });
 
+  test("a subscription profile keeps its context window whatever the catalog says", () => {
+    for (const [provider, model] of [
+      ["chatgpt", "gpt-future"],
+      ["chatgpt-subscription", "gpt-future"],
+      ["claude-max", "claude-future"],
+    ]) {
+      const llm = LLMSchema.parse({
+        profiles: {
+          chosen: {
+            provider,
+            model,
+            contextWindow: { maxInputTokens: 272000 },
+          },
+        },
+        activeProfile: "chosen",
+      });
+      const { maxInputTokens } = resolveEffectiveContextWindow({
+        llm,
+        callSite: "mainAgent",
+      });
+      expect(maxInputTokens).toBe(272000);
+    }
+  });
+
   test("configured context above the model maximum is clamped", () => {
     const llm = LLMSchema.parse({
       callSites: {

@@ -40887,6 +40887,8 @@ components:
           type: string
         displayName:
           type: string
+        contextWindowTokens:
+          type: number
       required:
         - provider
         - id

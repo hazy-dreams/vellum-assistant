@@ -288,8 +288,13 @@ export function ProfileAdvancedParams({
   // budget the model can't honor.
   const maxOutputCeiling =
     selectedModel?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+  // Without a known limit, a larger saved window still has to survive an edit.
   const contextWindowCeiling =
-    selectedModel?.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_BUDGET_TOKENS;
+    selectedModel?.contextWindowTokens ??
+    Math.max(
+      DEFAULT_CONTEXT_WINDOW_BUDGET_TOKENS,
+      contextWindowMaxInputTokens ?? 0,
+    );
   const resolvedMaxOutputDefault = Math.min(
     defaultMaxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
     maxOutputCeiling,

@@ -28,10 +28,9 @@ import { ApiError } from "@/utils/api-errors";
 import type { ProfileWithName } from "./utils";
 import type { UseProfileEditorArgs } from "./use-profile-editor";
 
-mock.module(
-  "@/hooks/use-is-org-ready",
-  (): Partial<typeof OrgHooks> => ({ useIsOrgReady: () => true }),
-);
+mock.module("@/hooks/use-is-org-ready", (): Partial<typeof OrgHooks> => ({
+  useIsOrgReady: () => true,
+}));
 mock.module(
   "@/hooks/use-assistant-capability",
   (): Partial<typeof CapabilityHooks> => ({
@@ -259,10 +258,8 @@ test("renaming a Claude profile keeps the settings its form does not show", asyn
   });
 });
 
-test("a Claude profile's context window can be changed up to its model's limit", async () => {
-  render(<Editor initialValues={{ ...SAVED_CLAUDE, model: "opus" }} />, {
-    wrapper: Wrapper,
-  });
+test("a Claude profile's context window can be changed up to Claude's limit", async () => {
+  render(<Editor initialValues={SAVED_CLAUDE} />, { wrapper: Wrapper });
   const input = screen.getByLabelText<HTMLInputElement>(
     "Context Window (tokens)",
   );
@@ -306,6 +303,50 @@ test("switching a Claude profile to another model drops the old model's settings
   expect(entry).toMatchObject({ model: "claude-other" });
   expect(entry).not.toHaveProperty("contextWindow");
   expect(entry).not.toHaveProperty("maxTokens");
+});
+
+const SAVED_CHATGPT: ProfileWithName = {
+  name: "gpt",
+  label: "GPT",
+  provider: "chatgpt",
+  model: "gpt-future",
+  contextWindow: { maxInputTokens: 272_000 },
+};
+
+test("a ChatGPT profile's context window goes up to the limit ChatGPT lists", async () => {
+  const data = {
+    models: [
+      {
+        provider: "chatgpt",
+        id: "gpt-future",
+        displayName: "GPT Future",
+        contextWindowTokens: 872_000,
+      },
+    ],
+    fetchedAt: "2026-01-01T00:00:00Z",
+  };
+  post.mockResolvedValue({
+    data,
+    request: new Request("https://example.com/discover-chatgpt"),
+    response: Response.json(data),
+  });
+  render(<Editor initialValues={SAVED_CHATGPT} />, { wrapper: Wrapper });
+  const input = screen.getByLabelText<HTMLInputElement>(
+    "Context Window (tokens)",
+  );
+  await waitFor(() => expect(input.max).toBe("872000"));
+  expect(input.value).toBe("272000");
+});
+
+test("a ChatGPT profile keeps its context window when the model list can't load", async () => {
+  post.mockRejectedValue(new Error("offline"));
+  render(<Editor initialValues={SAVED_CHATGPT} />, { wrapper: Wrapper });
+  const input = screen.getByLabelText<HTMLInputElement>(
+    "Context Window (tokens)",
+  );
+  await waitFor(() => expect(post).toHaveBeenCalled());
+  fireEvent.blur(input);
+  expect(input.value).toBe("272000");
 });
 
 test("choosing the default effort still clears a saved effort", async () => {
