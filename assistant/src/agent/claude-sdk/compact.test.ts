@@ -115,6 +115,7 @@ afterEach(async () => {
 async function savedSession(seen: Message[]): Promise<string> {
   const store = new ClaudeSdkSessionStore(directory);
   const turn = await store.begin({
+    requestId: "request",
     messages: seen.slice(0, -1),
     sessionExists: exists,
   });

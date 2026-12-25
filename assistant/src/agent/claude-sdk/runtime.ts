@@ -50,7 +50,11 @@ import {
   resolveClaudeExecutable,
 } from "./launch.js";
 import { progressUpdateAsText } from "./progress-update.js";
-import { ClaudeSdkSessionStore, prepareSdkPrompt } from "./session.js";
+import {
+  ClaudeSdkSessionStore,
+  type ClaudeSdkTurn,
+  prepareSdkPrompt,
+} from "./session.js";
 import {
   rememberSessionPrefix,
   type SessionPrefix,
@@ -303,6 +307,10 @@ export async function runClaudeSdkAgent(
   let harnessSummary: string | undefined;
   let sawCompactBoundary = false;
   let compactedSession = false;
+  let session: ClaudeSdkTurn | undefined;
+  const store = conversationDir
+    ? new ClaudeSdkSessionStore(conversationDir)
+    : undefined;
   const saveHarnessCompaction = async (): Promise<void> => {
     if (!sawCompactBoundary || harnessSummary === undefined) {
       return;
@@ -316,6 +324,9 @@ export async function runClaudeSdkAgent(
     history.splice(0, history.length, ...compacted);
     newMessages.length = 0;
     compactedSession = true;
+    if (session) {
+      await store?.rebase(session, history);
+    }
   };
   let closed = false;
   const completedCalls = new Set<string>();
@@ -718,10 +729,8 @@ export async function runClaudeSdkAgent(
     if (!auth.ok) {
       throw terminalError(auth.message);
     }
-    const store = conversationDir
-      ? new ClaudeSdkSessionStore(conversationDir)
-      : undefined;
-    const session = await store?.begin({
+    session = await store?.begin({
+      requestId: run.requestId,
       messages: history,
       sessionExists: (sessionId) =>
         (options.sessionExists ?? claudeSessionExists)(sessionId, cwd),

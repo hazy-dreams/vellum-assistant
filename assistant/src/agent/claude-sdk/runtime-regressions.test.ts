@@ -1443,6 +1443,62 @@ describe("Claude SDK root runtime regressions", () => {
       );
     });
 
+    test("answers a message that cut the turn short after a compaction, with a repeated note at its end", async () => {
+      const directory = await mkdtemp(join(tmpdir(), "sdk-runtime-handoff-"));
+      cleanups.push(async () => {
+        assertNotLiveDb(directory);
+        await rm(directory, { recursive: true, force: true });
+      });
+      stubCompact();
+      const withNote = (text: string): Message => ({
+        role: "user",
+        content: [
+          { type: "text", text },
+          { type: "text", text: "<any_note>\nunchanged\n</any_note>" },
+        ],
+      });
+      const first = transport(async function* ({ options }) {
+        yield* toolFrames("before");
+        const client = await connect(options.mcpServers?.vellum);
+        await authorize(options, "before");
+        await invoke(client, "before");
+        yield compacting();
+        yield compactBoundary();
+        await postCompact(options, "Claude's summary");
+        yield* toolFrames("after");
+        await authorize(options, "after");
+        await invoke(client, "after");
+        await checkpoint(options);
+        yield result();
+      });
+      first.options.conversationDir = directory;
+      first.options.canonicalMessages = [withNote("Long task")];
+      first.options.run.resolveContextWindow = claudeWindow;
+      first.options.run.onCheckpoint = async () => "handoff" as const;
+      const cut = await runClaudeSdkAgent(first.options);
+      expect(cut.reason).toBe("checkpoint_handoff");
+      expect(JSON.stringify(cut.history)).not.toContain("Long task");
+
+      const second = transport(async function* () {
+        yield* textBlocks("second-reply", ["Second answer"]);
+        yield result();
+      });
+      second.options.conversationDir = directory;
+      second.options.run.requestId = "next-request";
+      second.options.canonicalMessages = [
+        ...cut.history,
+        withNote("Sent while the tool ran"),
+      ];
+      second.options.run.messages = second.options.canonicalMessages;
+      second.options.run.resolveContextWindow = claudeWindow;
+      const answered = await runClaudeSdkAgent(second.options);
+      expect(answered.error).toBeUndefined();
+      expect(second.sdkOptions[0]?.resume).toBe(first.sdkOptions[0]?.sessionId);
+      expect(JSON.stringify(second.prompts[0])).toContain(
+        "Sent while the tool ran",
+      );
+    });
+
     test("leaves the history alone when the caller does not take harness compactions", async () => {
       const compact = stubCompact();
       const f = compactingRun();

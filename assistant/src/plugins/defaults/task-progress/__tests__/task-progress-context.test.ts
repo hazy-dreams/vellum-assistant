@@ -406,7 +406,11 @@ describe("task-progress-context injection", () => {
       const sessionExists = async () => true;
       const first = applyTaskProgressContext("conv-xyz", [userText("start")]);
       // The waiting message cuts this turn short, so it never completes.
-      const cutShort = await store.begin({ messages: first, sessionExists });
+      const cutShort = await store.begin({
+        requestId: "request",
+        messages: first,
+        sessionExists,
+      });
 
       const second = applyTaskProgressContext("conv-xyz", [
         ...first,
@@ -424,7 +428,11 @@ describe("task-progress-context injection", () => {
           ],
         },
       ]);
-      const next = await store.begin({ messages: second, sessionExists });
+      const next = await store.begin({
+        requestId: "request",
+        messages: second,
+        sessionExists,
+      });
 
       expect(next.resume).toBe(true);
       expect(next.sessionId).toBe(cutShort.sessionId);

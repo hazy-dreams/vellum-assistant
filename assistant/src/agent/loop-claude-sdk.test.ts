@@ -417,6 +417,7 @@ describe("AgentLoop Claude SDK dispatch", () => {
       const directory = mkdtempSync(join(tmpdir(), "loop-claude-session-"));
       const store = new ClaudeSdkSessionStore(directory);
       const turn = await store.begin({
+        requestId: "request",
         messages: seen.slice(0, 1),
         sessionExists: async () => true,
       });
