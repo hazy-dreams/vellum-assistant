@@ -48,7 +48,11 @@ describe("isFinalOrderButton", () => {
 
 describe("readClickedButton", () => {
   /** Runs the page script against a stand-in for the clicked button. */
-  function clicked(attributes: Record<string, string>, innerText: string) {
+  function clicked(
+    attributes: Record<string, string>,
+    innerText: string,
+    iconText?: string,
+  ) {
     const button = {
       nodeType: 1,
       tagName: "BUTTON",
@@ -57,6 +61,12 @@ describe("readClickedButton", () => {
       getAttribute: (name: string) => attributes[name] ?? null,
       matches: () => false,
       closest: () => button,
+      getRootNode: () => ({
+        getElementById: (id: string) =>
+          id === "pay-label" ? { textContent: "Pay" } : null,
+      }),
+      querySelectorAll: () =>
+        iconText ? [{ getAttribute: () => null, textContent: iconText }] : [],
     };
     const cdp = {
       send: async (method: string, params: Record<string, unknown>) => {
@@ -77,8 +87,13 @@ describe("readClickedButton", () => {
     [{ "aria-label": "Pay" }, "Pay"],
     [{ title: "Pay" }, "Pay"],
     [{ "aria-label": "Total $42.10" }, " Pay\n"],
+    [{ "aria-labelledby": "missing pay-label" }, ""],
   ])("finds the order button behind %j and %j", async (attributes, text) => {
     expect(isFinalOrderButton(await clicked(attributes, text))).toBe(true);
+  });
+
+  test("finds an order button named only by its icon", async () => {
+    expect(isFinalOrderButton(await clicked({}, "", "Pay"))).toBe(true);
   });
 
   test("doesn't read two harmless names as one order", async () => {

@@ -29,9 +29,13 @@ export function isFinalOrderButton(names: string): boolean {
  * the form's submit button, so for keys that button is named too.
  */
 const NAME_BUTTON_FUNCTION = `function (element, viaKey) {
+  const labelledBy = (el) => (el.getAttribute("aria-labelledby") || "").split(/\\s+/)
+    .map((id) => (id && el.getRootNode().getElementById?.(id)?.textContent) || "").join(" ");
+  const icons = (el) => [...el.querySelectorAll("img[alt], [aria-label], svg title")]
+    .map((icon) => icon.getAttribute("aria-label") || icon.getAttribute("alt") || icon.textContent);
   const nameOf = (el) =>
-    [el.getAttribute("aria-label"), el.innerText, el.tagName === "INPUT" && /^(submit|button|image)$/i.test(el.type) ? el.value || el.alt : "", el.title]
-      .filter(Boolean).map((name) => name.replace(/\\s+/g, " ").trim().slice(0, 200)).join("\\n");
+    [labelledBy(el), el.getAttribute("aria-label"), el.innerText, el.tagName === "INPUT" && /^(submit|button|image)$/i.test(el.type) ? el.value || el.alt : "", el.title, ...icons(el)]
+      .map((name) => (name || "").replace(/\\s+/g, " ").trim().slice(0, 200)).filter(Boolean).join("\\n");
   const control = element.closest("button, a, input, summary, [role=button], [role=link]");
   const isField = element.matches("textarea, select, [contenteditable]") ||
     (element.tagName === "INPUT" && !/^(submit|button|image|reset)$/i.test(element.type));
