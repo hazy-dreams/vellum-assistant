@@ -9,17 +9,8 @@
  */
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-
-const RESIZE_LABEL = "Setting up your machine…";
 
 // --- Mutable per-test state, reset in beforeEach ------------------------------
 
@@ -86,22 +77,6 @@ const hatchAssistantMock = mock(async () => ({
   data: { id: "asst-1", status: "provisioning" },
 }));
 
-const ensureProvisionedMock = mock(async () => ({
-  data: { state: "started", reason: null, targets: {} },
-}));
-
-const onboardingRetrieveMock = mock(async () => ({
-  data: { max_machine_tier: null, selected_storage_gib: null },
-}));
-
-const subscriptionRetrieveMock = mock(async () => ({
-  data: { plan_id: "base" },
-}));
-
-const operationalStatusReadMock = mock(async () => ({
-  data: { state: "active", active_operation: null },
-}));
-
 const hatchLocalAssistantMock = mock(
   async (_species?: string, _remote?: string) => ({
     ok: true as const,
@@ -144,14 +119,6 @@ mock.module("@/assistant/api", () => ({
   getAssistant: getAssistantMock,
   getAssistantHealthz: getAssistantHealthzMock,
   hatchAssistant: hatchAssistantMock,
-}));
-
-mock.module("@/generated/api/sdk.gen", () => ({
-  assistantsOperationalStatusDetailRead: operationalStatusReadMock,
-  organizationsBillingSubscriptionOnboardingEnsureProvisionedCreate:
-    ensureProvisionedMock,
-  organizationsBillingSubscriptionOnboardingRetrieve: onboardingRetrieveMock,
-  organizationsBillingSubscriptionRetrieve: subscriptionRetrieveMock,
 }));
 
 mock.module("@/assistant/seed-hatch-avatar", () => ({
@@ -250,7 +217,6 @@ mock.module("@/lib/self-hosted/connection", () => ({
 }));
 
 mock.module("@/lib/navigation/navigation-resolver", () => ({
-  POST_CHECKOUT_HATCH_PARAM: "post_checkout",
   resolveNavigation: () => ({ action: "proceed" }),
 }));
 
@@ -353,10 +319,6 @@ describe("HatchingScreen", () => {
     getAssistantMock.mockClear();
     getAssistantHealthzMock.mockClear();
     hatchAssistantMock.mockClear();
-    ensureProvisionedMock.mockClear();
-    onboardingRetrieveMock.mockClear();
-    subscriptionRetrieveMock.mockClear();
-    operationalStatusReadMock.mockClear();
     hatchLocalAssistantMock.mockClear();
     applyPendingProviderKeyMock.mockClear();
     applyPendingProviderKeyMock.mockImplementation(async () => {});
@@ -379,7 +341,7 @@ describe("HatchingScreen", () => {
     cleanup();
   });
 
-  test("free org with null targets completes with no added wait", async () => {
+  test("a managed hatch completes into the research funnel", async () => {
     render(<HatchingScreen />);
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
@@ -388,8 +350,6 @@ describe("HatchingScreen", () => {
     expect(navigateMock).toHaveBeenCalledWith("/onboarding/research", {
       replace: true,
     });
-    // Not a Pro subscription: the resize phase is never entered.
-    expect(screen.queryByText(RESIZE_LABEL)).toBeNull();
   });
 
   test("skip_research hands off to chat instead of the research funnel", async () => {
@@ -411,7 +371,7 @@ describe("HatchingScreen", () => {
     }
   });
 
-  test("local hatches never provision", async () => {
+  test("a local hatch completes", async () => {
     isLocalClientValue = true;
     searchParams = new URLSearchParams("hosting=docker");
 
@@ -420,17 +380,12 @@ describe("HatchingScreen", () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
       timeout: 5000,
     });
-    expect(ensureProvisionedMock).not.toHaveBeenCalled();
-    expect(onboardingRetrieveMock).not.toHaveBeenCalled();
-    expect(subscriptionRetrieveMock).not.toHaveBeenCalled();
-    expect(operationalStatusReadMock).not.toHaveBeenCalled();
   });
 
-  test("a local-mode preflight-active reload completes without provisioning", async () => {
+  test("a local-mode reload onto an already-active assistant completes", async () => {
     // A local-mode session with no hosting param makes useLocalHatch false, so
     // a reload onto an already-active assistant flows through the platform
-    // preflight path into finishActiveHatch. Without the managed marker the
-    // provisioning wait short-circuits — no billing reads, no resize wait.
+    // preflight path into finishActiveHatch.
     isLocalClientValue = true;
     preflightActive = true;
 
@@ -439,10 +394,6 @@ describe("HatchingScreen", () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
       timeout: 5000,
     });
-    expect(ensureProvisionedMock).not.toHaveBeenCalled();
-    expect(subscriptionRetrieveMock).not.toHaveBeenCalled();
-    expect(onboardingRetrieveMock).not.toHaveBeenCalled();
-    expect(operationalStatusReadMock).not.toHaveBeenCalled();
   });
 
   test("a managed hatch never adopts or reclassifies the gateway-selected local assistant", async () => {
@@ -486,14 +437,12 @@ describe("HatchingScreen", () => {
 
     // The rejection surfaces as a correctable error, not a completed hatch.
     await waitFor(
-      () =>
-        expect(
-          screen.getByText("Your API key didn't work"),
-        ).toBeTruthy(),
+      () => expect(screen.getByText("Your API key didn't work")).toBeTruthy(),
       { timeout: 5000 },
     );
-    expect(screen.getByText("API key is invalid or expired.", { exact: false }))
-      .toBeTruthy();
+    expect(
+      screen.getByText("API key is invalid or expired.", { exact: false }),
+    ).toBeTruthy();
     expect(navigateMock).not.toHaveBeenCalled();
     // A blind retry would re-apply nothing (the pending key was cleared), so
     // the primary action is the path back to the API-key screen instead.
@@ -538,10 +487,7 @@ describe("HatchingScreen", () => {
     render(<HatchingScreen />);
 
     await waitFor(
-      () =>
-        expect(
-          screen.getByText("Your API key didn't work"),
-        ).toBeTruthy(),
+      () => expect(screen.getByText("Your API key didn't work")).toBeTruthy(),
       { timeout: 5000 },
     );
     expect(hatchLocalAssistantMock).toHaveBeenCalledTimes(1);

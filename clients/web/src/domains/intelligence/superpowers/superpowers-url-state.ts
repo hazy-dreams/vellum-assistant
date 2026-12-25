@@ -12,7 +12,7 @@ import type { SuperpowerFilter } from "./types";
  * redirected bookmarks keep their filtered view.
  *
  * Mirrors the usage tab's URL-state pattern
- * (`domains/settings/billing/usage/usage-tab-state.ts`).
+ * (`domains/settings/usage/usage-tab-state.ts`).
  */
 
 export const DEFAULT_SUPERPOWER_FILTER: SuperpowerFilter = "all";

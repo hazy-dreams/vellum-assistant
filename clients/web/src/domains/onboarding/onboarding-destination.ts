@@ -3,8 +3,7 @@ import { routes } from "@/utils/routes";
 /**
  * Query param that asks the hatch screen to hand off to chat instead of the
  * research/personality funnel. Set only by the non-production "Skip to chat"
- * control on the privacy screen (and carried through checkout / paid-return
- * resumptions of that click). Production builds ignore it.
+ * control on the privacy screen. Production builds ignore it.
  */
 export const SKIP_RESEARCH_PARAM = "skip_research";
 
@@ -136,7 +135,5 @@ export function onboardingDestinationAfterConsent({
   if (skipResearch && canSkipOnboardingResearch(env)) {
     return routes.onboarding.hatching;
   }
-  return isLocalHatch
-    ? routes.onboarding.hatching
-    : routes.onboarding.research;
+  return isLocalHatch ? routes.onboarding.hatching : routes.onboarding.research;
 }

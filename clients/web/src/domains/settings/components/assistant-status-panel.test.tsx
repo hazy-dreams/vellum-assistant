@@ -38,13 +38,6 @@ const HEALTHZ: HealthzGetResponse = {
   memory: { currentMb: 200, maxMb: 1024 },
 } as HealthzGetResponse;
 
-/** The same pod after a resize landed: more cores, more memory. */
-const RESIZED: HealthzGetResponse = {
-  ...HEALTHZ,
-  cpu: { currentPercent: 5, maxCores: 4 },
-  memory: { currentMb: 200, maxMb: 4096 },
-} as HealthzGetResponse;
-
 let healthzResponse: HealthzGetResponse = HEALTHZ;
 
 let healthzCalls = 0;
@@ -126,7 +119,7 @@ stubModule(
   },
 );
 
-const { useAssistantWithHealthz, resizePollInterval } =
+const { useAssistantWithHealthz } =
   await import("@/domains/settings/components/assistant-status-panel");
 
 /**
@@ -156,40 +149,6 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
-
-describe("resizePollInterval", () => {
-  const watch = { baseline: HEALTHZ, until: 1_000 };
-
-  test("does not poll when no resize is being watched", () => {
-    expect(resizePollInterval(HEALTHZ, null, 0)).toBe(false);
-  });
-
-  test("stops at the deadline even if the allocation never moved", () => {
-    expect(resizePollInterval(HEALTHZ, watch, 1_000)).toBe(false);
-    expect(resizePollInterval(HEALTHZ, watch, 2_000)).toBe(false);
-  });
-
-  test("keeps polling while the allocation still matches the baseline", () => {
-    expect(resizePollInterval(HEALTHZ, watch, 0)).toBeGreaterThan(0);
-  });
-
-  test("stops as soon as the allocation differs", () => {
-    expect(resizePollInterval(RESIZED, watch, 0)).toBe(false);
-  });
-
-  test("keeps polling until a baseline exists to compare against", () => {
-    // A resize started before any reading arrived: the first one back could
-    // still be the pre-resize values, so it cannot end the watch.
-    const unknown = { baseline: null, until: 1_000 };
-    expect(resizePollInterval(undefined, unknown, 0)).toBeGreaterThan(0);
-    expect(resizePollInterval(HEALTHZ, unknown, 0)).toBeGreaterThan(0);
-  });
-
-  test("keeps polling while the endpoint is still unreachable", () => {
-    // Mid-restart there is no reading at all, which is not a reason to stop.
-    expect(resizePollInterval(undefined, watch, 0)).toBeGreaterThan(0);
-  });
-});
 
 describe("useAssistantWithHealthz", () => {
   test("a second visit paints the last readings instead of spinners", async () => {
@@ -245,9 +204,7 @@ describe("useAssistantWithHealthz", () => {
       await result.current.refetch();
     });
 
-    // THEN nothing interrupts the user, and the last reading stands. This is
-    // what keeps a resize quiet, without a flag that can surface the failure
-    // once the resize is over.
+    // THEN nothing interrupts the user, and the last reading stands.
     expect(captureErrorMock).not.toHaveBeenCalled();
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(result.current.healthz).toEqual(HEALTHZ);
@@ -276,31 +233,6 @@ describe("useAssistantWithHealthz", () => {
     expect(healthzCalls).toBe(0);
     expect(result.current.healthzLoading).toBe(false);
     expect(result.current.healthz).toBeNull();
-  });
-
-  test("opens a resize watch and closes it when the allocation moves", async () => {
-    // GIVEN a loaded card
-    const { result } = renderHook(() => useAssistantWithHealthz(), { wrapper });
-    await waitFor(() => expect(result.current.healthz).not.toBeNull());
-    expect(result.current.healthzPolling).toBe(false);
-
-    // WHEN a resize starts
-    act(() => {
-      result.current.refetchUntilResized(HEALTHZ);
-    });
-
-    // THEN the watch is open, which is what disables the resize controls
-    expect(result.current.healthzPolling).toBe(true);
-
-    // WHEN the rolled pod comes back with the new allocation
-    healthzResponse = RESIZED;
-    await act(async () => {
-      await result.current.refetch();
-    });
-
-    // THEN the watch closes itself off the data, with no timer to cancel
-    await waitFor(() => expect(result.current.healthzPolling).toBe(false));
-    expect(result.current.healthz).toEqual(RESIZED);
   });
 
   test("the refresh affordance reflects a refresh over existing values", async () => {

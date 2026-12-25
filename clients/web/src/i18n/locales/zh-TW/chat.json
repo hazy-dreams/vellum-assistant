@@ -265,9 +265,6 @@
     "output": "輸出",
     "stopCommandAria": "停止命令"
   },
-  "billingErrorBanner": {
-    "dismiss": "關閉"
-  },
   "cacheBreakpointMapCard": {
     "description": "此請求前綴中，{count, plural, other {# 個快取中斷點}} 的分佈位置，以及哪些區段是從快取讀取，哪些是重新建立的。",
     "estimatedTokens": "約 {count} 個權杖",
@@ -787,25 +784,10 @@
     "groupCopied": "群組 ID 已複製到剪貼簿。",
     "groupFailed": "無法複製群組 ID。"
   },
-  "creditsCard": {
-    "balanceAria": "{balance} 點數",
-    "balanceShort": "{balance} 點",
-    "credits": "點數"
-  },
-  "creditsUpsellCard": {
-    "loginToAddCredits": "登入 Vellum 平台以新增點數。"
-  },
   "csvPreview": {
     "emptyFile": "此檔案為空",
     "summary": "{rows, plural, other {# 列}} x {columns, plural, other {# 欄}}",
     "summaryTruncated": "{rows, plural, other {# 列}} x {columns, plural, other {# 欄}} (已截斷)"
-  },
-  "dailyLimitBanner": {
-    "skipConfirmTitle": "略過今日點數限制？",
-    "skipError": "無法略過今日限制。請再試一次。",
-    "skipForToday": "今日略過",
-    "subtitle": "Vellum 點數花費已暫停，直到您的限制在 {resetPhrase} 重設。",
-    "title": "已達每日點數限制"
   },
   "deleteConversationConfirmDialog": {
     "acknowledgment": "我了解相關資產和記憶可能仍會保留",
@@ -1099,12 +1081,6 @@
     "fileActionsAria": "檔案動作",
     "goToFile": "前往檔案",
     "pictureInPicture": "子母畫面"
-  },
-  "lowBalanceBanner": {
-    "addCredits": "新增點數",
-    "ariaLabel": "您的點數不足。{detail}",
-    "subtitle": "新增點數以避免中斷。",
-    "title": "您的點數不足"
   },
   "maintenanceModeBanner": {
     "body": "您的助理工作區目前已連接至偵錯終端機。在復原模式下，聊天無法使用。",
@@ -1495,16 +1471,6 @@
     "settings": "設定",
     "shareFeedback": "分享意見回饋"
   },
-  "preferencesUsagePanel": {
-    "addCreditsAriaLabel": "新增點數",
-    "dailyExhausted": "今日用量已用完。新增點數以繼續。",
-    "dailyTitle": "每日用量",
-    "exhausted": "新增點數以繼續。",
-    "extraCredits": "目前使用額外用量點數",
-    "pctUsed": "已使用 {pct}%",
-    "settingsAriaLabel": "用量與帳單設定",
-    "title": "用量"
-  },
   "previewError": {
     "cannotPreview": "無法預覽此檔案"
   },
@@ -1554,7 +1520,8 @@
   },
   "providerBillingBanner": {
     "body": "向您的供應商儲值或降低模型權杖限制。",
-    "title": "您的 API 金鑰需要點數"
+    "title": "您的 API 金鑰需要點數",
+    "openSettings": "開啟設定"
   },
   "pullRefreshSpinner": {
     "refreshing": "正在重新整理"
@@ -2210,12 +2177,6 @@
   "recallLabels": {
     "source": "{source, select, memory {記憶} conversations {對話} workspace {工作區檔案} other {{source}}}",
     "depth": "{depth, select, fast {快速搜尋} standard {標準搜尋} deep {深度搜尋} other {搜尋}}"
-  },
-  "freeTierDailyLimitBanner": {
-    "addCredits": "新增點數",
-    "subtitle": "您已用完今日的免費用量，將在 {resetPhrase} 重設。升級或新增點數以繼續。",
-    "title": "今日免費用量已用完",
-    "viewPlans": "查看方案"
   },
   "chatsSettingsModal": {
     "title": "聊天設定",

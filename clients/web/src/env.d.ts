@@ -48,8 +48,6 @@ interface ImportMetaEnv {
    * same var via `process.env` at build time (see `electron.vite.config.ts`).
    */
   readonly VITE_ROOT_HOSTNAME?: string;
-  /** Stripe publishable key for payment forms. Injected by CI/CD pipeline. */
-  readonly VITE_STRIPE_PUBLISHABLE_KEY?: string;
   /** App version stamp for diagnostic reporting. */
   readonly VITE_APP_VERSION?: string;
   /** Release channel this bundle was built as. `"preview"` or stable otherwise. */

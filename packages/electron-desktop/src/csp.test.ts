@@ -119,24 +119,8 @@ describe("CSP_POLICY", () => {
     );
   });
 
-  test("allows the Stripe.js hosts needed by the payment-method modal", () => {
-    const scriptSrc = directiveValue("script-src")!;
-    expect(scriptSrc).toContain("https://js.stripe.com");
-    expect(scriptSrc).toContain("https://*.js.stripe.com");
-
-    const frameSrc = directiveValue("frame-src")!;
-    expect(frameSrc).toContain("'self'");
-    expect(frameSrc).toContain("https://js.stripe.com");
-    expect(frameSrc).toContain("https://*.js.stripe.com");
-    expect(frameSrc).toContain("https://hooks.stripe.com");
-    // Link wallet frames: see the frame-src note in csp.ts.
-    expect(frameSrc).toContain("https://link.com");
-    expect(frameSrc).toContain("https://*.link.com");
-
-    const connectSrc = directiveValue("connect-src")!;
-    expect(connectSrc).toContain("https://api.stripe.com");
-    expect(connectSrc).toContain("https://link.com");
-    expect(connectSrc).toContain("https://*.link.com");
+  test("frame-src allows only the app itself", () => {
+    expect(directiveValue("frame-src")).toBe("'self'");
   });
 
   test("frame-src is a superset of the web bundle's frame-src meta", () => {

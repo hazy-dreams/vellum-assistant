@@ -5,12 +5,6 @@ import { MemoryRouter } from "react-router";
 import type { UseDiskPressureMonitorResult } from "@/assistant/use-disk-pressure-monitor";
 import type { DiskPressureStatus } from "@vellumai/assistant-api";
 
-let nativeAndroid = false;
-
-mock.module("@/runtime/platform-detection", () => ({
-  useIsNativeAndroid: () => nativeAndroid,
-}));
-
 // Simulates setLocalBool swallowing a failed storage write (private
 // browsing, quota): the real helper catches the error and stores nothing.
 let failStorageWrites = false;
@@ -76,11 +70,7 @@ function SlotHarness({ monitor }: { monitor: UseDiskPressureMonitorResult }) {
   const visibility = useDiskPressureBannerVisibility(monitor, "assistant-1");
   return (
     <MemoryRouter>
-      <DiskPressureBannerSlot
-        diskPressure={monitor}
-        visibility={visibility}
-        assistantStateKind="active"
-      />
+      <DiskPressureBannerSlot diskPressure={monitor} visibility={visibility} />
     </MemoryRouter>
   );
 }
@@ -99,11 +89,7 @@ function PrecedenceHarness({
   const visibility = useDiskPressureBannerVisibility(monitor, "assistant-1");
   return (
     <MemoryRouter>
-      <DiskPressureBannerSlot
-        diskPressure={monitor}
-        visibility={visibility}
-        assistantStateKind="active"
-      />
+      <DiskPressureBannerSlot diskPressure={monitor} visibility={visibility} />
       {visibility.visibleMode !== null ? null : (
         <div data-testid="resource-banner-stand-in" />
       )}
@@ -112,7 +98,6 @@ function PrecedenceHarness({
 }
 
 beforeEach(() => {
-  nativeAndroid = false;
   failStorageWrites = false;
   localStorage.clear();
 });
@@ -122,18 +107,10 @@ afterEach(() => {
 });
 
 describe("DiskPressureBannerSlot", () => {
-  test("native Android keeps the storage upgrade action, same as iOS", () => {
-    nativeAndroid = true;
+  test("the warning points at storage management", () => {
     renderSlot();
 
     expect(screen.getByRole("button", { name: "Manage Storage" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Upgrade" })).toBeTruthy();
-  });
-
-  test("web keeps the storage upgrade action", () => {
-    renderSlot();
-
-    expect(screen.getByRole("button", { name: "Upgrade" })).toBeTruthy();
   });
 
   test("dismissing the warning yields the slot to the resource banner", () => {

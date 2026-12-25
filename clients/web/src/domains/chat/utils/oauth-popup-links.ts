@@ -78,7 +78,7 @@ export function openOAuthUrlInPopup(href: string | undefined): boolean {
   // `WKUIDelegate.createWebViewWith` returns nil. Route the OAuth start URL
   // through `openUrl`, which presents `SFSafariViewController` via
   // `@capacitor/browser` — the same surface used by the static-UI integration
-  // OAuth flow and Stripe checkout.
+  // OAuth flow.
   if (Capacitor.isNativePlatform()) {
     const url = getHttpUrl(href);
     if (!url) {

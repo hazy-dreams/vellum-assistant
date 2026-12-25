@@ -279,9 +279,6 @@
     "output": "Output",
     "stopCommandAria": "Stop command"
   },
-  "billingErrorBanner": {
-    "dismiss": "Dismiss"
-  },
   "cacheBreakpointMapCard": {
     "description": "Where the {count, plural, one {# cache breakpoint} other {# cache breakpoints}} fell across this request's prefix, and which segments were read versus re-created.",
     "estimatedTokens": "≈ {count} tokens",
@@ -804,25 +801,10 @@
     "groupCopied": "Group ID copied to clipboard.",
     "groupFailed": "Couldn't copy the group ID."
   },
-  "creditsCard": {
-    "balanceAria": "{balance} credits",
-    "balanceShort": "{balance} c",
-    "credits": "Credits"
-  },
-  "creditsUpsellCard": {
-    "loginToAddCredits": "Log in to the Vellum platform to add credits."
-  },
   "csvPreview": {
     "emptyFile": "This file is empty",
     "summary": "{rows, plural, one {# row} other {# rows}} x {columns, plural, one {# column} other {# columns}}",
     "summaryTruncated": "{rows, plural, one {# row} other {# rows}} x {columns, plural, one {# column} other {# columns}} (truncated)"
-  },
-  "dailyLimitBanner": {
-    "skipConfirmTitle": "Skip today's credit limit?",
-    "skipError": "Could not skip today's limit. Please try again.",
-    "skipForToday": "Skip for today",
-    "subtitle": "Vellum credit spend is paused until your limit resets at {resetPhrase}.",
-    "title": "Daily credit limit reached"
   },
   "deleteConversationConfirmDialog": {
     "acknowledgment": "I understand that related assets and memories may still persist",
@@ -1116,12 +1098,6 @@
     "fileActionsAria": "File actions",
     "goToFile": "Go to file",
     "pictureInPicture": "Picture in Picture"
-  },
-  "lowBalanceBanner": {
-    "addCredits": "Add credits",
-    "ariaLabel": "Your credits are running low. {detail}",
-    "subtitle": "Add credits to avoid an interruption.",
-    "title": "Your credits are running low"
   },
   "maintenanceModeBanner": {
     "body": "Your assistant workspace is currently connected to a debug terminal. Chat is unavailable while in Recovery Mode.",
@@ -1512,16 +1488,6 @@
     "settings": "Settings",
     "shareFeedback": "Share Feedback"
   },
-  "preferencesUsagePanel": {
-    "addCreditsAriaLabel": "Add credits",
-    "dailyExhausted": "Daily usage used up. Add credits to continue.",
-    "dailyTitle": "Daily usage",
-    "exhausted": "Add credits to continue.",
-    "extraCredits": "Now using extra usage credits",
-    "pctUsed": "{pct}% used",
-    "settingsAriaLabel": "Usage and billing settings",
-    "title": "Usage"
-  },
   "previewError": {
     "cannotPreview": "Can't preview this file"
   },
@@ -1571,7 +1537,8 @@
   },
   "providerBillingBanner": {
     "body": "Add funds with your provider or lower the model token limit.",
-    "title": "Your API key needs credits"
+    "title": "Your API key needs credits",
+    "openSettings": "Open Settings"
   },
   "pullRefreshSpinner": {
     "refreshing": "Refreshing"
@@ -2210,12 +2177,6 @@
   "recallLabels": {
     "source": "{source, select, memory {Memory} conversations {Conversations} workspace {Workspace files} other {{source}}}",
     "depth": "{depth, select, fast {Quick search} standard {Standard search} deep {Deep search} other {Search}}"
-  },
-  "freeTierDailyLimitBanner": {
-    "addCredits": "Add credits",
-    "subtitle": "You've used today's free usage. It resets at {resetPhrase}. Upgrade or add credits to keep going.",
-    "title": "Daily free usage used up",
-    "viewPlans": "View plans"
   },
   "chatsSettingsModal": {
     "title": "Chats Settings",

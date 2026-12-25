@@ -1,7 +1,7 @@
 import { Activity } from "lucide-react";
 import { useState } from "react";
 
-import { Button, Checkbox, Notice } from "@vellumai/design-library";
+import { Checkbox, Notice } from "@vellumai/design-library";
 
 import { useTranslation } from "@/i18n";
 
@@ -17,15 +17,10 @@ export interface ResourcePressureBannerProps {
    * should suppress the banner permanently, not just for the cooldown period.
    */
   onDismiss: (permanent: boolean) => void;
-  /**
-   * Navigates to the plans page. Null hides the Upgrade button and drops
-   * the body's upgrade clause (native Android and non-active assistants).
-   */
-  onUpgrade: (() => void) | null;
 }
 
 export function ResourcePressureBanner(props: ResourcePressureBannerProps) {
-  const { assistantName, onDismiss, onUpgrade } = props;
+  const { assistantName, onDismiss } = props;
   const { t } = useTranslation();
   const [dontShowAgain, setDontShowAgain] = useState(false);
 
@@ -33,12 +28,6 @@ export function ResourcePressureBanner(props: ResourcePressureBannerProps) {
   const title = trimmedName
     ? t("resourcePressureBanner.titleNamed", { assistantName: trimmedName })
     : t("resourcePressureBanner.title");
-
-  // Which signal tripped and how hard is deliberately not surfaced; the
-  // banner is a plan-headroom nudge, not a metrics readout.
-  const body = onUpgrade
-    ? t("resourcePressureBanner.body")
-    : t("resourcePressureBanner.bodyNoUpgrade");
 
   return (
     <Notice
@@ -50,13 +39,10 @@ export function ResourcePressureBanner(props: ResourcePressureBannerProps) {
       data-testid="resource-pressure-banner"
     >
       <div className="flex flex-col gap-3">
-        <p className="m-0">{body}</p>
+        {/* Which signal tripped and how hard is deliberately not surfaced; the
+            banner is a heads-up, not a metrics readout. */}
+        <p className="m-0">{t("resourcePressureBanner.body")}</p>
         <div className="flex flex-wrap items-center gap-2">
-          {onUpgrade ? (
-            <Button variant="outlined" size="compact" onClick={onUpgrade}>
-              {t("resourcePressureBanner.upgrade")}
-            </Button>
-          ) : null}
           <Checkbox
             className="ml-auto"
             checked={dontShowAgain}

@@ -35,18 +35,3 @@ export function toDaemonGroupBy(
       return "inference_profile";
   }
 }
-
-// Maps the frontend dimension to the Django billing usage group_by wire format.
-// The Django routes are /v1/organizations/billing/usage/{series,totals,breakdown}.
-export function toBillingGroupBy(
-  d: LlmUsageDimension,
-): "model" | "llm_call_site" | "inference_profile" {
-  switch (d) {
-    case "model":
-      return "model";
-    case "task":
-      return "llm_call_site";
-    case "profile":
-      return "inference_profile";
-  }
-}

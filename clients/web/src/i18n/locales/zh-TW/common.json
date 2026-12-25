@@ -26,14 +26,6 @@
     "valueLabel": "值",
     "valuePlaceholder": "輸入密碼值"
   },
-  "addCreditsModal": {
-    "amount": "金額",
-    "cancel": "取消",
-    "configureAutoReload": "設定自動儲值",
-    "continue": "繼續",
-    "description": "您將被重新導向至 Stripe 以完成付款。",
-    "title": "新增點數"
-  },
   "appCard": {
     "openApp": "開啟應用程式",
     "pin": "釘選",
@@ -329,10 +321,6 @@
     "title": "新助理",
     "toastSuccess": "新助理已建立。"
   },
-  "dateRangeSelect": {
-    "ariaLabel": "日期範圍",
-    "lastDays": "{days, plural, other {過去 # 天}}"
-  },
   "deleteAppDialog": {
     "delete": "刪除",
     "deleting": "正在刪除…",
@@ -455,9 +443,7 @@
     "dontShowAgain": "不再顯示",
     "manageStorage": "管理儲存空間",
     "review": "檢閱",
-    "upgrade": "升級",
     "warningBody": "釋出空間以避免中斷。",
-    "warningBodyWithUpgrade": "釋出空間或增加更多儲存空間以避免中斷。",
     "warningTitle": "您的儲存空間即將用盡"
   },
   "downloadFeedback": {
@@ -546,12 +532,10 @@
     "title": "從此裝置移除？"
   },
   "resourcePressureBanner": {
-    "body": "您的助理正在努力工作並達到其目前的資源限制。請升級以確保其順暢執行。",
-    "bodyNoUpgrade": "您的助理正在努力工作並達到其目前的資源限制。",
+    "body": "您的助理正在努力工作並達到其目前的資源限制。",
     "dontShowAgain": "不再顯示",
     "title": "您的助理需要更多資源",
-    "titleNamed": "{assistantName} 需要更多資源",
-    "upgrade": "升級"
+    "titleNamed": "{assistantName} 需要更多資源"
   },
   "retireConfirmDialog": {
     "confirmLabel": "停用",
@@ -703,9 +687,6 @@
     "stepCreate": "建立",
     "stepName": "名稱",
     "stepOpen": "開啟"
-  },
-  "stackedBarTooltip": {
-    "total": "總計：{value}"
   },
   "startupFailure": {
     "reloadApp": "重新載入應用程式"

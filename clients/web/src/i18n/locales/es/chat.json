@@ -265,9 +265,6 @@
     "output": "Salida",
     "stopCommandAria": "Detener comando"
   },
-  "billingErrorBanner": {
-    "dismiss": "Descartar"
-  },
   "cacheBreakpointMapCard": {
     "description": "Dónde {count, plural, one {cayó # punto de corte de caché} other {cayeron # puntos de corte de caché}} en el prefijo de esta solicitud, y qué segmentos se leyeron frente a los que se volvieron a crear.",
     "estimatedTokens": "≈ {count} tokens",
@@ -790,25 +787,10 @@
     "groupCopied": "ID de grupo copiado al portapapeles.",
     "groupFailed": "No se pudo copiar el ID de grupo."
   },
-  "creditsCard": {
-    "balanceAria": "{balance} créditos",
-    "balanceShort": "{balance} c",
-    "credits": "Créditos"
-  },
-  "creditsUpsellCard": {
-    "loginToAddCredits": "Inicia sesión en la plataforma Vellum para agregar créditos."
-  },
   "csvPreview": {
     "emptyFile": "Este archivo está vacío",
     "summary": "{rows, plural, one {# fila} other {# filas}} x {columns, plural, one {# columna} other {# columnas}}",
     "summaryTruncated": "{rows, plural, one {# fila} other {# filas}} x {columns, plural, one {# columna} other {# columnas}} (truncado)"
-  },
-  "dailyLimitBanner": {
-    "skipConfirmTitle": "¿Omitir el límite de créditos de hoy?",
-    "skipError": "No se pudo omitir el límite de hoy. Inténtalo de nuevo.",
-    "skipForToday": "Omitir por hoy",
-    "subtitle": "El gasto de créditos de Vellum está pausado hasta que tu límite se reinicie a las {resetPhrase}.",
-    "title": "Límite diario de créditos alcanzado"
   },
   "deleteConversationConfirmDialog": {
     "acknowledgment": "Entiendo que los recursos y recuerdos relacionados pueden seguir existiendo",
@@ -1061,12 +1043,6 @@
     "fileActionsAria": "Acciones del archivo",
     "goToFile": "Ir al archivo",
     "pictureInPicture": "Imagen en imagen"
-  },
-  "lowBalanceBanner": {
-    "addCredits": "Añadir créditos",
-    "ariaLabel": "Tus créditos se están agotando. {detail}",
-    "subtitle": "Añade créditos para evitar una interrupción.",
-    "title": "Tus créditos se están agotando"
   },
   "maintenanceModeBanner": {
     "body": "El espacio de trabajo de tu asistente está conectado actualmente a un terminal de depuración. El chat no está disponible en el modo de recuperación.",
@@ -1457,16 +1433,6 @@
     "settings": "Ajustes",
     "shareFeedback": "Compartir comentarios"
   },
-  "preferencesUsagePanel": {
-    "addCreditsAriaLabel": "Añadir créditos",
-    "dailyExhausted": "Uso diario agotado. Añade créditos para continuar.",
-    "dailyTitle": "Uso diario",
-    "exhausted": "Añade créditos para continuar.",
-    "extraCredits": "Usando créditos de uso adicional",
-    "pctUsed": "{pct}% usado",
-    "settingsAriaLabel": "Ajustes de uso y facturación",
-    "title": "Uso"
-  },
   "previewError": {
     "cannotPreview": "No se puede previsualizar este archivo"
   },
@@ -1516,7 +1482,8 @@
   },
   "providerBillingBanner": {
     "body": "Añade fondos con tu proveedor o baja el límite de tokens del modelo.",
-    "title": "Tu clave de API necesita créditos"
+    "title": "Tu clave de API necesita créditos",
+    "openSettings": "Abrir ajustes"
   },
   "pullRefreshSpinner": {
     "refreshing": "Actualizando"
@@ -2144,12 +2111,6 @@
   "recallLabels": {
     "source": "{source, select, memory {Memoria} conversations {Conversaciones} workspace {Archivos del espacio de trabajo} other {{source}}}",
     "depth": "{depth, select, fast {Búsqueda rápida} standard {Búsqueda estándar} deep {Búsqueda profunda} other {Búsqueda}}"
-  },
-  "freeTierDailyLimitBanner": {
-    "addCredits": "Añadir créditos",
-    "subtitle": "Has usado el uso gratuito de hoy. Se reinicia a las {resetPhrase}. Mejora tu plan o añade créditos para continuar.",
-    "title": "Uso gratuito diario agotado",
-    "viewPlans": "Ver planes"
   },
   "chatsSettingsModal": {
     "title": "Ajustes de chats",

@@ -9,7 +9,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 
 import {
-  CHECKOUT,
+  DEEP_LINK,
   authEntry,
   describeAuthEntryContract,
   entryUrl,
@@ -52,11 +52,11 @@ describe("LoginPage sign-up cross-link", () => {
     renderAuthEntry(
       LoginPage,
       ROUTE,
-      `${entryUrl(ROUTE, CHECKOUT)}&utm_source=ig&fbclid=abc123`,
+      `${entryUrl(ROUTE, DEEP_LINK)}&utm_source=ig&fbclid=abc123`,
     );
 
     expect(signUpLink()).toBe(
-      `/account/signup?returnTo=${encodeURIComponent(CHECKOUT)}&utm_source=ig&fbclid=abc123`,
+      `/account/signup?returnTo=${encodeURIComponent(DEEP_LINK)}&utm_source=ig&fbclid=abc123`,
     );
   });
 });
@@ -65,7 +65,7 @@ describe("LoginPage native split", () => {
   setupAuthEntry();
 
   const renderEntry = () =>
-    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
 
   test("the browser gets the same welcome screen local mode shows", () => {
     renderEntry();
@@ -126,7 +126,7 @@ describe("LoginPage web handoff", () => {
   const logInButton = () => screen.getByText("Log In").closest("button");
 
   test("the log-in button goes inert rather than offering Cancel", () => {
-    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
     fireEvent.click(screen.getByText("Log In"));
 
     expect(screen.queryByText("Cancel")).toBeNull();
@@ -135,7 +135,7 @@ describe("LoginPage web handoff", () => {
   });
 
   test("a second press cannot open a second flow", () => {
-    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
     fireEvent.click(screen.getByText("Log In"));
     fireEvent.click(screen.getByText("Log In"));
 
@@ -157,7 +157,7 @@ describe("LoginPage native sign-in failures", () => {
 
   const signIn = () => {
     authEntry.native = true;
-    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(LoginPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
     fireEvent.click(screen.getByText("Sign in"));
   };
 

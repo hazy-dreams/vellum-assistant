@@ -72,7 +72,7 @@ export function resolveUsageRangeWindow(
   };
 }
 
-export function resolveLastTimezoneCalendarDays(
+function resolveLastTimezoneCalendarDays(
   days: number,
   tz: string,
   now: Date | number = Date.now(),

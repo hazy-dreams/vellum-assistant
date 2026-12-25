@@ -25,7 +25,7 @@ const openUrlAcrossShells = async (
       await Browser.open({ url, presentationStyle: "popover" });
     } catch {
       // Plugin not available (e.g. older app binary without @capacitor/browser
-      // registered). Fall back to the web behaviour so checkout still works.
+      // registered). Fall back to the web behaviour so the link still opens.
       webFallback(url);
     }
   } else {
@@ -38,7 +38,7 @@ const openUrlAcrossShells = async (
  * - Electron: system browser via the main-process `setWindowOpenHandler`
  *   (which routes `target=_blank` opens to `shell.openExternal`).
  * - Native (Capacitor): `SFSafariViewController` via `@capacitor/browser`,
- *   which keeps the user inside the app and properly handles OAuth / Stripe
+ *   which keeps the user inside the app and properly handles OAuth
  *   redirect flows that would otherwise break out to Safari.
  * - Web: falls back to `window.location.href` (same-tab navigation), matching
  *   the previous behaviour.

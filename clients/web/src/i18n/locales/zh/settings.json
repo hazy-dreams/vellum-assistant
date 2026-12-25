@@ -16,25 +16,6 @@
     "toastKeptOn": "管理员数据访问将保持开启，直到您关闭为止。",
     "toastUpdateFailed": "未能更新日志访问同意。"
   },
-  "adjustPlanModal": {
-    "alreadyOnPro": "您已是专业版用户。",
-    "back": "返回",
-    "cancel": "取消",
-    "confirmDowngrade": "确认降级",
-    "creditBundleUpdated": "积分包已更新。",
-    "downgradeIntro": "降级将移除以下专业版功能：",
-    "downgradeTitle": "降级到基础版？",
-    "footerNote": "您可以随时在账单设置中更改或取消您的套餐。",
-    "heroSubtitle": "选择最适合您和您的助手的套餐。",
-    "heroTitle": "您的助手，由您掌控",
-    "loadPlansError": "未能加载套餐。请稍后重试。",
-    "loadingPlans": "正在加载套餐...",
-    "machineDowngradeFeature": "您的助手将减少 CPU 和内存 - 它将调整为更小的计算配置文件。",
-    "pickTiersError": "请选择机器和存储层级以继续。",
-    "planUpdated": "套餐已更新。",
-    "upgradeFailed": "未能开始升级。请重试。",
-    "upgradePlanTitle": "升级套餐"
-  },
   "advisorProfileRow": {
     "chooseProfilePlaceholder": "选择配置文件…",
     "description": "当您的助手想要检查计划或审查自己的工作时，它会咨询此配置文件以获取第二意见。",
@@ -278,129 +259,6 @@
     "updating": "更新中...",
     "usingPreviewReleases": "正在使用预览版本。<stableLink>切换回稳定版</stableLink>"
   },
-  "autoTopUpCard": {
-    "addCreditCard": "添加信用卡",
-    "addPaymentMethod": "添加付款方式",
-    "adjust": "调整",
-    "capProgress": " / 本月 {cap}",
-    "connectCardBanner": "自动充值需要您绑定一张信用卡。",
-    "dailyLimitLookupError": "无法检查每日积分限额，自动充值需要该限额。请重试以继续。",
-    "declinedCutoffNotice": "多次付款失败后，我们已暂停自动充值。请添加新的付款方式以重新开启自动充值。",
-    "disableError": "未能禁用自动充值。请重试。",
-    "dismiss": "忽略",
-    "loadError": "未能加载自动充值配置。",
-    "loading": "加载中…",
-    "retry": "重试",
-    "summary": "当余额低于 {threshold} 时，自动充值 {amount}",
-    "toggleHelper": "自动充值仅在套餐用量耗尽时发生",
-    "toggleLabel": "启用自动充值",
-    "updateError": "未能保存自动充值设置。请重试。"
-  },
-  "autoTopUpDailyLimitModal": {
-    "cancel": "禁用自动充值",
-    "message": "自动充值需要设置每日积分限额。请设置一个限额以保存自动充值设置，或禁用自动充值。",
-    "save": "保存",
-    "saving": "保存中…",
-    "title": "设置每日积分限额"
-  },
-  "autoTopUpDisableConfirm": {
-    "disable": "禁用",
-    "disabling": "禁用中…",
-    "keepEnabled": "保持启用",
-    "message": "自动充值将停止。所有已保存的付款方式将保留在文件中。",
-    "title": "禁用自动充值？"
-  },
-  "autoTopUpForm": {
-    "amountLabel": "自动充值金额",
-    "cancel": "取消",
-    "capLabel": "每月消费上限",
-    "save": "保存",
-    "thresholdLabel": "当余额低于此值时自动充值"
-  },
-  "autoTopUpPaymentMethodModal": {
-    "addSubtitle": "保存后用于自动充值和您的专业版套餐。",
-    "addTitle": "添加银行卡",
-    "addressFormLoadError": "未能加载账单地址表单。请重试。",
-    "cancel": "取消",
-    "cardOnFileExpiry": "· {month} / {year}",
-    "close": "关闭",
-    "confirmFailed": "未能保存付款方式。",
-    "confirmingWithBank": "正在与您的银行确认…",
-    "declined": "您的银行拒绝了这张卡。请换一张卡，或联系银行。",
-    "loadingLabel": "正在加载付款字段",
-    "paymentFormLoadError": "未能加载付款表单。请重试。",
-    "primaryAdd": "保存银行卡",
-    "primaryReplace": "替换银行卡",
-    "primarySubmitting": "保存中",
-    "replaceSubtitle": "新卡将立即生效。",
-    "replaceSubtitleCard": "正在替换 {brand} •••• {last4}。新卡将立即生效。",
-    "replaceSubtitleCardExpiry": "正在替换 {brand} •••• {last4}·{month}/{year}。新卡将立即生效。",
-    "replaceSubtitleCardNoBrand": "正在替换尾号为 {last4} 的银行卡。新卡将立即生效。",
-    "replaceSubtitleCardNoBrandExpiry": "正在替换尾号为 {last4} 的银行卡·{month}/{year}。新卡将立即生效。",
-    "replaceSubtitleCardNoLast4": "正在替换您的 {brand} 卡。新卡将立即生效。",
-    "replaceSubtitleCardNoLast4Expiry": "正在替换您的 {brand} 卡·{month}/{year}。新卡将立即生效。",
-    "replaceTitle": "替换您的银行卡",
-    "savedSubtitle": "自动充值已重新启用",
-    "savedTitle": "{brand} •••• {last4} 已保存",
-    "savedTitleGeneric": "银行卡已保存",
-    "savedTitleNoBrand": "尾号为 {last4} 的银行卡已保存",
-    "setupError": "未能启动银行卡设置。请重试。",
-    "termsAdd": "Vellum 可以使用这张卡收取自动充值和订阅续费的费用。您可以随时在账单设置中移除它。",
-    "termsReplace": "在您从账单设置中移除之前，旧卡会保留在 Stripe；Vellum 现在起不再从旧卡扣款。",
-    "tryAgain": "重试",
-    "unavailable": "付款方式设置目前不可用。请稍后重试。"
-  },
-  "billingOnboardingModal": {
-    "backgroundConfirmContinue": "继续",
-    "backgroundConfirmKeepWaiting": "继续等待",
-    "backgroundConfirmTitle": "在后台继续？"
-  },
-  "billingPage": {
-    "billingTab": "账单",
-    "billingUnavailable": "当前助手状态下无法使用账单功能。",
-    "loadingBilling": "加载账单中…",
-    "platformLoginNotice": "登录 Vellum 平台以管理账单和用量。",
-    "usageTab": "用量"
-  },
-  "billingPanel": {
-    "addCreditsButton": "添加积分",
-    "balanceLabel": "积分",
-    "degradedNotice": "待处理费用无法计算。显示的余额可能不完整。",
-    "loadError": "加载账单摘要失败。请稍后重试。",
-    "loading": "正在加载账单摘要...",
-    "lowBalanceToggle": "自定义低余额提醒",
-    "noInfo": "无可用账单信息。",
-    "subtitle": "达到使用限制后使用的积分",
-    "title": "额外使用积分"
-  },
-  "billingPortalReturnHandler": {
-    "endOfBillingPeriod": "您的账单周期结束时",
-    "proCanceled": "专业版计划已取消。您将拥有访问权限直至 {date}。",
-    "proReactivated": "专业版计划已重新激活。",
-    "subscriptionUpdated": "订阅已更新。"
-  },
-  "billingStatusHandler": {
-    "successToast": "付款成功！您的积分余额将很快更新。",
-    "topUpCancelToast": "结账已取消。未添加任何积分。",
-    "upgradeCancelToast": "升级已取消。您的计划未作任何更改。"
-  },
-  "billingUsageChart": {
-    "empty": "此期间无使用数据"
-  },
-  "billingUsagePanel": {
-    "backToAllUsage": "返回所有使用情况",
-    "chartMetricAria": "图表指标",
-    "eventsLabel": "事件",
-    "llmDimensionAria": "LLM支出维度",
-    "llmSpend": "LLM支出",
-    "loadError": "加载使用数据失败。",
-    "metricEvents": "事件",
-    "metricSpend": "支出 ($)",
-    "oauthSpend": "OAuth支出",
-    "spendLabel": "支出",
-    "subtitle": "您的消费习惯概览。",
-    "title": "积分使用情况"
-  },
   "biometricSettingsCard": {
     "description": "当您的会话过期时，使用 {label} 进行验证，而无需再次登录。",
     "descriptionWithPasscode": "当您的会话过期时，使用 {label} 或您的设备密码进行验证，而无需再次登录。",
@@ -444,19 +302,6 @@
     "providerLabel": "提供商",
     "unavailableOption": "{name} (不可用)"
   },
-  "cancelReasonSurvey": {
-    "optionCustomerService": "客服体验不佳",
-    "optionLowQuality": "质量没有达到我的预期",
-    "optionMissingFeatures": "缺少我需要的功能",
-    "optionOther": "其他",
-    "optionSwitchedService": "我换用了其他服务",
-    "optionTooComplex": "太复杂了",
-    "optionTooExpensive": "太贵了",
-    "optionUnused": "我用得不多",
-    "otherLabel": "告诉我们更多",
-    "otherPlaceholder": "我们可以在哪些方面做得更好？",
-    "title": "您为什么要取消？"
-  },
   "chatgptDeviceAuthFlow": {
     "authorizationHint": "您或您的团队管理员可能需要在 <settingsLink>ChatGPT 设置</settingsLink> 中启用设备代码授权。",
     "connected": "ChatGPT 订阅连接成功。",
@@ -497,30 +342,6 @@
     "step3": "3. 从该页面的地址栏复制完整的 URL 并粘贴到下方",
     "tryAgain": "重试",
     "urlPlaceholder": "在此处粘贴回调 URL..."
-  },
-  "checkoutBonusModal": {
-    "body": "领取一次性 {amount} 额外用量，我们将直接将其添加到您的使用余额中。无需支付。",
-    "claim": "领取 {amount} 额外用量",
-    "decline": "不用了，谢谢",
-    "errorToast": "无法添加额外用量。请重试。",
-    "grantedToast": "{amount} 额外用量已添加到您的使用余额。",
-    "title": "我们赠送您 {amount} 额外用量",
-    "unavailableToast": "此优惠已不再可用。"
-  },
-  "checkoutPage": {
-    "awaitingReturnMessage": "结账页面已在您的浏览器中打开。请在那里完成操作以完成升级。",
-    "checkoutFailedMessage": "我们无法启动您的结账。请重试。",
-    "continueSetup": "继续设置",
-    "preparingCheckout": "正在准备结账…",
-    "preparingCheckoutAriaLabel": "正在准备结账",
-    "reopenCheckout": "重新打开结账",
-    "tryAgain": "重试",
-    "viewPlans": "查看套餐"
-  },
-  "completeState": {
-    "assistantFallbackName": "您的助手",
-    "returnTo": "返回 {assistantName}",
-    "title": "一切就绪！"
   },
   "createScheduleModal": {
     "advancedCron": "高级 - 编写 cron 表达式",
@@ -605,65 +426,6 @@
     "subtitleManaged": "通过您的 Vellum 托管集成提供。此处为只读。",
     "subtitleOwn": "加密存储在助手的凭据库中。可按需显示、替换或删除其值。",
     "title": "凭据"
-  },
-  "creditBundlePicker": {
-    "ariaLabel": "积分包",
-    "label": "积分包",
-    "noBundleOption": "无积分包 - {price}",
-    "optionLabel": "{label} - {price}",
-    "placeholder": "选择积分包",
-    "tooltip": "每月分配给您的专业版计划订阅的积分额度"
-  },
-  "customPlanModal": {
-    "cancel": "取消",
-    "changeFailed": "未能更改套餐。请重试。",
-    "comparedToPrevious": "与之前相比 {delta} ({previous})",
-    "continue": "继续",
-    "learnMore": "了解更多",
-    "machineSizeAriaLabel": "机器规格",
-    "machineSizeDocsAriaLabel": "了解更多关于机器规格的信息",
-    "machineSizeLabel": "选择机器规格：",
-    "machineSizePlaceholder": "选择机器规格",
-    "noExtraUsage": "无额外用量",
-    "recap": "概要",
-    "storageAriaLabel": "存储",
-    "storageDocsAriaLabel": "了解更多关于存储的信息",
-    "storageLabel": "选择存储：",
-    "storagePlaceholder": "选择存储",
-    "subtitle": "只为更好。",
-    "title": "创建自定义计划",
-    "totalBilledMonthly": "总计 · 按月计费",
-    "usageBundleAriaLabel": "用量包",
-    "usageBundleDocsAriaLabel": "了解更多关于用量包的信息",
-    "usageBundleLabel": "添加用量包：",
-    "usageBundlePlaceholder": "选择用量包",
-    "yourSelection": "您的选择："
-  },
-  "customPlanRow": {
-    "configure": "配置",
-    "currentPlanTag": "您的当前计划",
-    "genericDescriptor": "选择自定义CPU算力、内存和存储。或者直接添加一些 Token。",
-    "prompt": "需要更符合您需求的服务吗？",
-    "title": "自定义计划"
-  },
-  "dailyCreditLimitCard": {
-    "errorDecimals": "最多使用两位小数",
-    "errorEmpty": "输入每日限额",
-    "errorMin": "必须至少为 $1",
-    "helperText": "每日 {time} 重置。",
-    "inputLabel": "Vellum 积分支出达到此额度后停止",
-    "loadError": "加载每日积分限额设置失败。",
-    "loading": "加载中…",
-    "progress": "今日已支出 {limit} 中的 {spent}",
-    "reachedNotice": "今日 Vellum 积分支出已达到此限额。生成将在 {time} 恢复，或在您提高限额后恢复。",
-    "requiredNote": "启用自动充值时，需要设置每日积分限额。",
-    "resumeError": "恢复每日积分限额失败。请重试。",
-    "resumeNow": "立即恢复",
-    "save": "保存",
-    "saveError": "保存每日积分限额失败。请重试。",
-    "skippedNotice": "今日已跳过。此限额将在 {time} 恢复。",
-    "toggleLabel": "每日积分限额",
-    "toggleSubtitle": "每日限额仅适用于额外用量积分"
   },
   "debugBundleExport": {
     "description": "Vellum 工作人员无法访问这台电脑。如需他们协助排查，请导出调试包：助手的工作区、日志和网关自身的数据库，不含任何凭据。调试包保留 7 天。",
@@ -764,12 +526,6 @@
     "thinking": "正在思考…",
     "title": "诊断助手"
   },
-  "downgradeReconfirmModal": {
-    "body": "降级将移除以下专业版功能：",
-    "confirm": "确认降级",
-    "keepPro": "保留专业版",
-    "title": "降级到基础版？"
-  },
   "enrollTotpModal": {
     "cancel": "取消",
     "codeLabel": "6位数字代码",
@@ -802,10 +558,6 @@
     "subtitle": "此会话的环境配置覆盖。",
     "title": "环境"
   },
-  "errorStates": {
-    "fetchErrorTitle": "无法连接到账单服务",
-    "goToBilling": "前往账单"
-  },
   "featureFlagsPanel": {
     "defaultLabel": "默认：",
     "empty": "（空）",
@@ -823,20 +575,8 @@
     "title": "功能标志",
     "valueAriaLabel": "{label} 值"
   },
-  "freeDowngradeConfirmModal": {
-    "bodyCancelOnly": "您的订阅将在当前账单周期结束时取消。在此之前，您将保留专业版访问权限。",
-    "bodyCancelOnlyPortal": "您将被带到 Stripe 以取消订阅。",
-    "bodyWithFeatures": "降级将移除以下专业版功能。您的订阅将在当前账单周期结束时取消。",
-    "bodyWithFeaturesPortal": "降级将移除以下专业版功能。您将被带到 Stripe 以取消订阅。",
-    "cancel": "取消",
-    "confirm": "降级到基础版",
-    "title": "降级到基础版？"
-  },
   "generalPage": {
     "chooseAssistant": "选择助手",
-    "computeResourcesLoginNotice": "登录 Vellum 平台以管理计算资源。",
-    "computeResourcesSubtitle": "监控资源使用情况并管理助手的计算配置文件。",
-    "computeResourcesTitle": "计算与资源",
     "current": "当前",
     "customize": "自定义",
     "dangerZoneTitle": "危险区域",
@@ -857,11 +597,6 @@
     "updatesLoginNotice": "登录 Vellum 平台以管理软件更新。",
     "versionSubtitle": "管理助手的软件版本和更新。",
     "versionTitle": "版本"
-  },
-  "gracePeriodBanner": {
-    "body": "在此之前，您将保留专业版功能。",
-    "reactivate": "重新激活",
-    "title": "您的专业版计划将于 {date} 结束。"
   },
   "imageGenerationCard": {
     "activeModelLabel": "活动模型",
@@ -923,27 +658,6 @@
     "sectionAvailable": "可用",
     "sectionConfigured": "你的集成"
   },
-  "invoicesTable": {
-    "columnAction": "操作",
-    "columnAmount": "金额",
-    "columnDate": "日期",
-    "columnStatus": "状态",
-    "downloadAll": "下载全部",
-    "downloadAllFailed": "下载发票失败。",
-    "downloadPdfAriaLabel": "下载发票 PDF",
-    "empty": "未找到发票",
-    "hideButton": "隐藏发票",
-    "loadError": "加载发票失败。",
-    "loadMore": "加载更多",
-    "loadMoreError": "加载更多发票失败。",
-    "loading": "正在加载发票...",
-    "retry": "重试",
-    "showButton": "显示发票",
-    "showLess": "显示更少",
-    "showMore": "显示更多（还有 {count} 个）",
-    "title": "发票",
-    "view": "查看"
-  },
   "languageModelCard": {
     "defaultProviderUnavailable": "您的默认提供商不可用。",
     "manage": "管理",
@@ -955,17 +669,6 @@
     "change": "更改",
     "subtitle": "您与助手对话的语言。从您下一次语音输入开始生效。",
     "title": "听力语言"
-  },
-  "lowBalanceAlertCard": {
-    "errorDecimals": "最多使用两位小数",
-    "errorRange": "必须介于 $1 和 $1,000 之间",
-    "helperText": "未设置时默认为 {amount}",
-    "label": "当我的余额低于以下金额时提醒我",
-    "loadError": "加载低余额提醒设置失败。",
-    "loading": "正在加载…",
-    "reset": "重置为默认值",
-    "save": "保存",
-    "saveError": "保存低余额提醒失败。请重试。"
   },
   "manageProfilesBlockedDeleteModal": {
     "actionOverridesTitle": "操作覆盖",
@@ -1157,9 +860,6 @@
     "searchPlaceholder": "搜索操作…",
     "title": "操作覆盖"
   },
-  "packageSwitchConfirmModal": {
-    "cancel": "取消"
-  },
   "pairDeviceCard": {
     "copyError": "无法复制配对地址。",
     "generateButton": "生成配对二维码",
@@ -1217,18 +917,6 @@
     "thisMachine": "本机",
     "title": "已配对设备 ({count})"
   },
-  "paymentMethodRow": {
-    "endingIn": "尾号 {last4}",
-    "replaceCard": "替换卡片",
-    "savedCard": "已保存卡片"
-  },
-  "paymentMethodsCard": {
-    "addButton": "添加支付方式",
-    "empty": "未保存支付方式。添加一个以使用自动充值。",
-    "loadError": "加载支付方式失败。",
-    "loading": "正在加载…",
-    "title": "支付方式"
-  },
   "pendingPairingRequests": {
     "approveButton": "批准",
     "denyButton": "拒绝",
@@ -1236,80 +924,6 @@
     "requestedMeta": "{when} 从 {ip} 请求",
     "requestedMetaHost": "{when} 从本机请求",
     "title": "配对请求"
-  },
-  "planCard": {
-    "alreadyOnPlanToast": "您已是此套餐。",
-    "checkoutFailedToast": "未能启动升级结账。请重试。",
-    "current": "当前",
-    "dailyUsageBar": "每日使用量，{resetPhrase}重置",
-    "dailyUsageExhausted": "您已用完今日的免费用量。添加点数以继续使用您的助手",
-    "dailyUsageResets": "{resetPhrase}重置",
-    "dailyUsageTitle": "每日使用量",
-    "endsOn": "您的套餐将于 {date} 结束。",
-    "freeForever": "永久免费",
-    "heading": "套餐",
-    "loadError": "加载套餐失败。",
-    "loading": "正在加载套餐...",
-    "manageSubscription": "管理订阅",
-    "nextPlan": "下一套餐",
-    "powerUp": "升级",
-    "powerUpFor": "升级至 +{amount}/月",
-    "usageBalanceAddCredits": "添加",
-    "usageBalanceBarRenews": "每月使用量，{date} 续订",
-    "usageBalanceBarResets": "每月使用量，{date} 重置",
-    "usageBalanceExhausted": "添加点数以继续使用您的助手",
-    "usageBalancePctUsed": "已使用 {pct}%",
-    "usageBalanceRenews": "{date} 续订",
-    "usageBalanceResets": "{date} 重置",
-    "usageBalanceTitleMonthly": "每月使用量",
-    "usageBalanceTitleOverall": "总使用量",
-    "usageChip": "{name} 使用量，每月重置",
-    "viewAllPlans": "查看所有套餐"
-  },
-  "planCardContent": {
-    "baseFee": "{amount} 基本费用",
-    "baseTagline": "拥有强大助手所需的一切",
-    "creditsNotIncluded": "*不包含点数",
-    "current": "当前",
-    "currentlyPrice": "当前价格 {price}",
-    "downgradeToBase": "降级至基础版",
-    "forever": "永久",
-    "free": "免费",
-    "fromPrice": "起价 {price}",
-    "keepPlan": "保留您的套餐",
-    "loadingPlan": "正在加载您的套餐...",
-    "planEndsOn": "您的套餐将于 {date} 结束",
-    "pricingUnavailable": "当前套餐价格不可用",
-    "proTagline": "更多功能、更强算力、更大存储空间",
-    "subscriptionChangeTitle": "您的专业版套餐订阅将从 {from} 更改为 {to}。",
-    "updatePlan": "更新套餐",
-    "upgradeToPro": "升级至专业版"
-  },
-  "planColumnCard": {
-    "currentPlan": "当前套餐",
-    "includes": "包含：",
-    "recommended": "推荐"
-  },
-  "plansPage": {
-    "alreadyOnPlanToast": "您已在使用此套餐。",
-    "back": "返回",
-    "billedMonthlyCaption": "按月计费",
-    "cancelAnytimeFooter": "您可以随时取消或更改套餐。了解更多信息请<docsLink>阅读我们的文档。</docsLink>",
-    "checkoutFailedToast": "未能启动升级结账。请重试。",
-    "downgradeTo": "降级到 {name}",
-    "featureComputer": "{machine} 计算机",
-    "featureStorage": "{gib} GB 存储空间",
-    "featureUsage": "{name} 用量，每月重置",
-    "foreverCaption": "永久",
-    "freeFeaturePayAsYouGo": "按量付费积分",
-    "freeFeatureSmallComputer": "小型计算机",
-    "freeFeatureStorage": "{gib} GB 存储空间",
-    "freePriceLabel": "免费",
-    "heading": "为您的助手提供更强大的能力",
-    "loadingPlansAriaLabel": "正在加载套餐",
-    "planUpdatedToast": "套餐已更新。",
-    "startFreeCta": "免费开始",
-    "subheading": "选择适合您需求的服务等级。"
   },
   "preferencesModal": {
     "composerTitle": "撰写器",
@@ -1611,28 +1225,6 @@
     "loadError": "加载提供商失败。请重试。",
     "title": "提供商"
   },
-  "provisioningState": {
-    "allDoneStatus": "全部完成！",
-    "confirmingCaption": "这可能需要几秒钟。",
-    "continueInBackground": "在后台继续",
-    "dimensionsComplete": "{dimensions} 已完成",
-    "goToBilling": "前往账单",
-    "machineLabel": "机器",
-    "noExtraUsage": "无额外用量",
-    "packageLabel": "套餐",
-    "planReadyStatus": "您的套餐已就绪",
-    "retryInBackground": "在后台重试",
-    "srOnlyTo": "至",
-    "stalledCaption": "这可能需要几分钟。",
-    "statusComplete": "完成",
-    "statusPending": "待处理",
-    "storageLabel": "存储",
-    "takingLongerStatus": "耗时比预期长",
-    "tryAgain": "重试",
-    "usageLabel": "用量",
-    "waitingCaptionLong": "仍在处理中。这可能需要一两分钟。",
-    "waitingCaptionShort": "这可能需要几秒钟。"
-  },
   "recentRunsCard": {
     "emptyDefault": "暂无运行记录。",
     "error": "错误",
@@ -1654,42 +1246,6 @@
     "loginNoticeExit": "登录 Vellum 平台以退出恢复模式。",
     "resumeAssistant": "恢复助手",
     "title": "恢复模式"
-  },
-  "resizeCard": {
-    "apply": "应用",
-    "applyingResize": "正在应用大小调整…",
-    "cancel": "取消",
-    "cpu": "CPU",
-    "current": "当前",
-    "disk": "磁盘",
-    "increaseSize": "增加大小",
-    "increaseStorage": "增加存储",
-    "machine": "机器",
-    "machineSize": "机器大小",
-    "machineSizeAriaLabel": "计算机器大小",
-    "memory": "内存",
-    "modalDescription": "调整助手的计算和存储。您的助手将短暂重启。",
-    "modalTitle": "调整助手大小",
-    "needMore": "需要更多？<upgradeLink>升级套餐</upgradeLink>",
-    "noMachineTier": "未配置机器层级。请访问社区寻求帮助。",
-    "refreshMetrics": "刷新资源指标",
-    "resize": "调整大小",
-    "resizeFailed": "调整助手大小失败。请重试。",
-    "retry": "重试",
-    "storage": "存储",
-    "storageAlreadyProvisioned": "存储已达到其预置大小 ({size} GB)，不会更改。",
-    "storageExpandFromTo": "存储将从 {from} GB 扩展到 {to} GB。",
-    "storageExpandTo": "存储将扩展到 {to} GB。",
-    "storageUnchanged": "存储不会更改。",
-    "subscriptionLoadError": "无法加载您的订阅。请重试。",
-    "subtitle": "监控资源使用情况并管理助手的计算配置文件。",
-    "title": "计算与资源",
-    "toastStarted": "大小调整已开始。更改将很快生效。",
-    "unavailable": "不可用",
-    "upgrade": "升级",
-    "upgradeDescription": "升级到更高级别的套餐，以获得更强大的性能、更大的存储空间和更多的积分。",
-    "upgradeTitle": "升级您的套餐",
-    "usedOf": "{used} / {total}"
   },
   "restartAssistant": {
     "button": "重启",
@@ -1911,20 +1467,6 @@
     "title": "主题",
     "velvet": "丝绒"
   },
-  "tierPicker": {
-    "machineAriaLabel": "机器层级",
-    "machineLabel": "机器",
-    "machineOption": "{label} {priceLabel}",
-    "machinePlaceholder": "选择机器层级",
-    "machineTooltip": "决定分配给助手的 CPU 和内存",
-    "priceAddon": "+{price}",
-    "priceCurrent": "({price}，当前)",
-    "storageAriaLabel": "存储层级",
-    "storageLabel": "存储",
-    "storageOption": "{gib} GB {priceLabel}",
-    "storagePlaceholder": "选择存储层级",
-    "storageTooltip": "用于助手文件和数据的持久磁盘空间"
-  },
   "timezonePicker": {
     "noMatches": "无匹配项",
     "notSet": "未设置",
@@ -2041,25 +1583,6 @@
     "updateWindowWithTz": "更新窗口 ({tz})",
     "weekly": "每周"
   },
-  "upgradeCancelPage": {
-    "billingUnavailable": "当前助手状态下无法使用账单功能。",
-    "platformLoginNotice": "登录 Vellum 平台以管理账单和使用情况。",
-    "redirectingBody": "正在将您返回账单设置…",
-    "returnToBilling": "返回账单",
-    "title": "升级已取消"
-  },
-  "upgradeSuccessPage": {
-    "cantConfirmUpgrade": "无法确认当前助手的升级。请返回账单页面重试。",
-    "fetchErrorBody": "检查订阅时遇到问题。您的升级可能仍在处理中。请返回账单页面刷新。",
-    "fetchErrorTitle": "无法连接到账单系统",
-    "finalizingBody": "Stripe 正在确认您的订阅。这通常需要几秒钟。",
-    "finalizingTitle": "正在完成升级…",
-    "goToBilling": "前往账单页面",
-    "platformLoginNotice": "登录 Vellum 平台以管理账单和使用情况。",
-    "processingFallback": "正在处理您的升级。请稍后刷新以查看您的新套餐。",
-    "successBody": "您的专业版套餐已激活。您将很快被重定向回账单页面。",
-    "welcomeTitle": "欢迎使用专业版"
-  },
   "usageTab": {
     "analyzeCostsButton": "使用助手分析成本",
     "breakdownTitle": "明细",
@@ -2108,14 +1631,6 @@
     "noUsageInRange": "此时间范围内无使用情况记录",
     "total": "总计"
   },
-  "useBillingPortalSession": {
-    "openError": "无法打开账单门户。请重试。"
-  },
-  "useCancelSubscription": {
-    "cancelFailedToast": "无法取消您的订阅。请重试。",
-    "canceledToast": "专业版套餐已取消。您将拥有访问权限直到 {date}。",
-    "endOfBillingPeriod": "您的账单周期结束"
-  },
   "useChatgptDeviceAuth": {
     "expired": "此代码已过期。请重新开始以获取新代码。",
     "rejected": "ChatGPT 无法确认此代码。",
@@ -2140,10 +1655,6 @@
     "deleteFailedToast": "未能删除提供商。请重试。",
     "deleteInUseToast": "此提供商正被某个配置文件使用或作为默认提供商。请在删除前更新这些设置。",
     "setDefaultFailedToast": "未能设置默认提供商。请重试。"
-  },
-  "useReactivateSubscription": {
-    "reactivateFailedToast": "无法重新激活您的订阅。请重试。",
-    "reactivatedToast": "专业版套餐已重新激活。"
   },
   "useSystemTasks": {
     "consolidationAlreadyQueued": "合并任务已在队列中或正在运行。",
@@ -2339,7 +1850,6 @@
     "privacy": "权限与隐私",
     "bookmarks": "书签",
     "usage": "用量",
-    "billingUsage": "账单与用量",
     "debug": "调试",
     "developer": "开发者",
     "personality": "个性",

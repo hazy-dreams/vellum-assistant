@@ -349,8 +349,6 @@ const designLibraryEnforcedPaths = [
   "src/domains/chat/process-registry/descriptors/**/*.tsx",
   "src/domains/home/components/**/*.tsx",
   "src/domains/logs/pages/**/*.tsx",
-  "src/domains/settings/billing/*.tsx",
-  "src/domains/settings/billing/{plans,pro-onboarding}/**/*.tsx",
   "src/domains/settings/components/tone-lab/**/*.tsx",
   "src/domains/settings/mcp/**/*.tsx",
   "src/domains/settings/pair-device/**/*.tsx",

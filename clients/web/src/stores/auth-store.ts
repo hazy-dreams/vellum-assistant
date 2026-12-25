@@ -325,8 +325,7 @@ const sessionEnded = (): Partial<AuthState> => ({
  * transition for the one caller that ends the session with a platform probe
  * still in flight. Writing `"absent"` there would settle
  * {@link isPlatformSessionSettled} on a value the probe is about to replace,
- * and consumers that gate on the settle (the billing tab rewrite,
- * `usePlatformGate`) would act on it. The snapshot drop is unconditional.
+ * and consumers that gate on the settle (`usePlatformGate`) would act on it. The snapshot drop is unconditional.
  */
 async function endSession(
   set: AuthSet,

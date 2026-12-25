@@ -5,16 +5,11 @@ import {
   describe,
   expect,
   mock,
-  spyOn,
   test,
 } from "bun:test";
 import { cleanup, renderHook, act } from "@testing-library/react";
-import type { ReactNode } from "react";
 import type { NavigateOptions, To } from "react-router";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-
-import { organizationsBillingSummaryRetrieveOptions } from "@/generated/api/@tanstack/react-query.gen";
 import { consumePendingComposerFocus } from "@/domains/chat/composer-focus";
 import { useSubagentStore } from "@/domains/chat/subagent-store";
 import { useWorkflowStore } from "@/domains/chat/workflow-store";
@@ -39,7 +34,6 @@ import {
 } from "@/stores/open-app.test-helper";
 import type { ShareInboxItem } from "@/runtime/share-inbox-parse";
 import { routes } from "@/utils/routes";
-import * as toastModule from "@vellumai/design-library/components/toast";
 import type * as SentryReact from "@sentry/react";
 import { stubViewportAxes } from "@/hooks/viewport-axes.test-helper";
 import {
@@ -86,21 +80,6 @@ stubModule("@/runtime/main-window", await import("@/runtime/main-window"), {
   ensureMainWindowVisible: ensureMainWindowVisibleMock,
 });
 
-// Stub the toaster: the top-up success branch toasts, and no <Toaster /> is
-// mounted here.
-const toastSuccessMock = mock<typeof toastModule.toast.success>(
-  (_message, _options) => "",
-);
-// The real toast carries its other kinds and `dismiss`; only the success
-// branch this suite asserts on is replaced.
-stubModule("@vellumai/design-library/components/toast", toastModule, {
-  toast: Object.assign(
-    (..._args: Parameters<typeof toastModule.toast>): string | number => "",
-    toastModule.toast,
-    { success: toastSuccessMock },
-  ),
-});
-
 const sentryBreadcrumbMock = mock<typeof SentryReact.addBreadcrumb>(
   (_breadcrumb) => undefined,
 );
@@ -132,15 +111,7 @@ afterAll(restoreStubbedModules);
 const { useGlobalDeepLinkConsumer } =
   await import("./use-global-deep-link-consumer");
 
-// The consumer reads `useQueryClient()` (the top-up success branch refetches
-// the billing summary), so every render mounts under a provider. Fresh client
-// per test, so cache state can't leak between cases.
-let queryClient: QueryClient;
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-);
-const renderConsumer = () =>
-  renderHook(() => useGlobalDeepLinkConsumer(), { wrapper: Wrapper });
+const renderConsumer = () => renderHook(() => useGlobalDeepLinkConsumer());
 const { drainPendingVoiceStart } =
   await import("@/domains/chat/voice/live-voice/start-voice-request");
 const { voiceEntryGreetingSeed } =
@@ -189,13 +160,9 @@ beforeEach(() => {
   mockPathname = routes.assistant;
   mockSearch = "";
   mockState = null;
-  queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   navigateMock.mockClear();
   ensureMainWindowVisibleMock.mockClear();
   sentryBreadcrumbMock.mockClear();
-  toastSuccessMock.mockClear();
   consumeShareInboxMock.mockClear();
   consumeShareInboxMock.mockImplementation(async () => null);
   readShareInboxFilesMock.mockClear();
@@ -484,89 +451,6 @@ describe("deeplink.sendToThread with proven provenance", () => {
     const parked = usePendingDeepLinkStore.getState().pendingThreadSend;
     expect(parked?.threadId).toBe("def-456");
     expect(parked?.message).toBe("second");
-  });
-});
-
-describe("deeplink.billingCheckoutComplete", () => {
-  test("subscription success navigates to billing carrying the session id so the wizard opens", () => {
-    renderConsumer();
-
-    act(() => {
-      publish("deeplink.billingCheckoutComplete", {
-        status: "success",
-        sessionId: "cs_test_a1B2",
-        flow: "subscription",
-      });
-    });
-
-    expect(navigateMock).toHaveBeenCalledWith(
-      "/assistant/settings/usage?tab=billing&session_id=cs_test_a1B2",
-    );
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-    expect(ensureMainWindowVisibleMock).toHaveBeenCalledTimes(1);
-  });
-
-  test("subscription cancel lands on the upgrade-cancel page: no session id, no wizard", () => {
-    renderConsumer();
-
-    act(() => {
-      publish("deeplink.billingCheckoutComplete", {
-        status: "cancel",
-        sessionId: null,
-        flow: "subscription",
-      });
-    });
-
-    expect(navigateMock).toHaveBeenCalledWith(
-      "/assistant/settings/billing/upgrade/cancel",
-    );
-    expect(ensureMainWindowVisibleMock).toHaveBeenCalledTimes(1);
-  });
-
-  test("top_up success toasts + refetches the billing summary, with no forced navigation", () => {
-    const invalidateSpy = spyOn(queryClient, "invalidateQueries");
-    renderConsumer();
-
-    act(() => {
-      publish("deeplink.billingCheckoutComplete", {
-        status: "success",
-        sessionId: "cs_test_a1B2",
-        flow: "top_up",
-      });
-    });
-
-    // Same copy the web return path's `BillingStatusHandler` toasts.
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "Payment received! Your credit balance will update shortly.",
-      { id: "billing-status" },
-    );
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: organizationsBillingSummaryRetrieveOptions().queryKey,
-    });
-    // The user stays wherever they were: a top-up has no wizard to open.
-    expect(navigateMock).not.toHaveBeenCalled();
-    expect(ensureMainWindowVisibleMock).toHaveBeenCalledTimes(1);
-  });
-
-  test("top_up cancel lands on billing with billing_status=cancel, the offer flow's single owner", () => {
-    renderConsumer();
-
-    act(() => {
-      publish("deeplink.billingCheckoutComplete", {
-        status: "cancel",
-        sessionId: null,
-        flow: "top_up",
-      });
-    });
-
-    // `usageBilling` already carries `?tab=billing`, so the param appends
-    // with `&`: the exact query `BillingStatusHandler` consumes to run the
-    // server-verified checkout-bonus offer flow.
-    expect(navigateMock).toHaveBeenCalledWith(
-      "/assistant/settings/usage?tab=billing&billing_status=cancel",
-    );
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-    expect(ensureMainWindowVisibleMock).toHaveBeenCalledTimes(1);
   });
 });
 

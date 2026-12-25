@@ -24,7 +24,6 @@ import { PairDeviceCard } from "@/domains/settings/pair-device/pair-device-card"
 import { PreferencesModal } from "@/domains/settings/components/preferences-modal";
 import { PreviewReleaseChannel } from "@/domains/settings/components/preview-release-channel";
 import { PreviewUiChannel } from "@/domains/settings/components/preview-ui-channel";
-import { ResizeCard } from "@/domains/settings/components/resize-card";
 import { RetireAssistant } from "@/domains/settings/components/retire-assistant";
 import { TimezoneSection } from "@/domains/settings/components/timezone-section";
 import { UpdateWindowModal } from "@/domains/settings/components/update-window-modal";
@@ -55,15 +54,8 @@ import { routes } from "@/utils/routes";
 
 export function GeneralPage() {
   const { t } = useTranslation("settings");
-  const {
-    assistant,
-    healthz,
-    healthzLoading,
-    healthzFetching,
-    healthzPolling,
-    refetch,
-    refetchUntilResized,
-  } = useAssistantWithHealthz();
+  const { assistant, healthz, healthzLoading, refetch } =
+    useAssistantWithHealthz();
   const multiPlatformAssistant =
     useClientFeatureFlagStore.use.multiPlatformAssistant();
   const accountMfaEnabled = useClientFeatureFlagStore.use.accountMfa();
@@ -180,9 +172,6 @@ export function GeneralPage() {
           onReviewWorkspaceData={() =>
             void navigate(`${routes.workspace}?sort=size`)
           }
-          onUpgradeStorage={
-            infraGate === "full" ? () => void navigate(routes.plans) : null
-          }
         />
       )}
 
@@ -284,29 +273,6 @@ export function GeneralPage() {
           open={updateWindowOpen}
           onClose={() => setUpdateWindowOpen(false)}
         />
-      )}
-
-      {infraGate === "full" && assistant && (
-        <ResizeCard
-          assistant={assistant}
-          healthz={healthz}
-          healthzLoading={healthzLoading}
-          healthzFetching={healthzFetching}
-          healthzPolling={healthzPolling}
-          refetch={refetch}
-          refetchUntilResized={refetchUntilResized}
-        />
-      )}
-      {infraGate === "disabled" && (
-        <DetailCard
-          id="storage-resources"
-          title={t("generalPage.computeResourcesTitle")}
-          subtitle={t("generalPage.computeResourcesSubtitle")}
-        >
-          <PlatformLoginNotice>
-            {t("generalPage.computeResourcesLoginNotice")}
-          </PlatformLoginNotice>
-        </DetailCard>
       )}
 
       <DetailCard

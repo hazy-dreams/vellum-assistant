@@ -62,9 +62,8 @@ export function ConversationStarterDock({
   const revealClass = `${FADE} ${hasStarters ? "opacity-100" : "opacity-0"}`;
 
   // Neither chips nor a reserve leaves the panel's own framing as the only
-  // thing in it, which is dead space under whatever shares the slot (the
-  // credits card). `ChatBody` still mounts the wrapper around this, so a
-  // later answer expands into it rather than snapping in.
+  // thing in it, which is dead space. `ChatBody` still mounts the wrapper
+  // around this, so a later answer expands into it rather than snapping in.
   if (!hasStarters && !isReserving) {
     return null;
   }

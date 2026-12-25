@@ -18,9 +18,9 @@ function jsonResponse(flags: Record<string, boolean | string>): Response {
 }
 
 /** A server evaluation of the pricing-funnel kill switch. */
-function flagResponse(marketingPricingTakeover: boolean): Response {
+function flagResponse(velvet: boolean): Response {
   return jsonResponse({
-    "marketing-pricing-takeover": marketingPricingTakeover,
+    velvet: velvet,
   });
 }
 
@@ -176,10 +176,8 @@ describe("useClientFeatureFlagSync", () => {
   test("keeps the values it already has when a refresh fails", async () => {
     // A failed background refresh is not evidence the feature turned off.
     // Falling back to registry defaults would switch a legitimately-enabled
-    // funnel off mid-session, possibly with the user already in checkout.
-    useClientFeatureFlagStore
-      .getState()
-      .setFlags({ marketingPricingTakeover: true }, null);
+    // feature off mid-session.
+    useClientFeatureFlagStore.getState().setFlags({ velvet: true }, null);
     globalThis.fetch = (() =>
       Promise.resolve(
         new Response("boom", { status: 500 }),
@@ -197,7 +195,7 @@ describe("useClientFeatureFlagSync", () => {
     );
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("stays unsettled while the org header source is still resolving", async () => {
@@ -241,8 +239,8 @@ describe("useClientFeatureFlagSync", () => {
   test("settles once org resolution concludes without an organization", async () => {
     // The bound on the wait above: the org store lands on a terminal state for
     // every fetch outcome, and a terminal failure means the header — and so the
-    // server value — is never arriving. Staying pending forever would leave the
-    // checkout page spinning, which is its own dead end.
+    // server value — is never arriving. Staying pending forever would leave
+    // every surface that waits on a flag spinning.
     orgReadinessValue = "unavailable";
     const queryClient = freshQueryClient();
     renderHook(() => useClientFeatureFlagSync(true), {
@@ -276,9 +274,7 @@ describe("useClientFeatureFlagSync", () => {
     await waitFor(() => {
       expect(useClientFeatureFlagStore.getState().hydrated).toBe(true);
     });
-    expect(useClientFeatureFlagStore.getState().marketingPricingTakeover).toBe(
-      true,
-    );
+    expect(useClientFeatureFlagStore.getState().velvet).toBe(true);
   });
 
   test("drops a response whose scope was superseded before it applied", async () => {
@@ -318,6 +314,6 @@ describe("useClientFeatureFlagSync", () => {
     });
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(false);
-    expect(state.marketingPricingTakeover).toBe(false);
+    expect(state.velvet).toBe(false);
   });
 });

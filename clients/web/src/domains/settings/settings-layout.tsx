@@ -4,7 +4,6 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { useTranslation } from "@/i18n";
 import { useOnboardingLogin } from "@/hooks/use-onboarding-login";
-import { usePlatformGate } from "@/hooks/use-platform-gate";
 import { handleLogout } from "@/lib/auth/handle-logout";
 import { useCanUseInternalThreadActions } from "@/lib/auth/internal-thread-actions";
 import { useSupportsBookmarks } from "@/lib/backwards-compat/use-supports-bookmarks";
@@ -41,7 +40,8 @@ export function SettingsLayout() {
     return () => setWindowsMenuBarSuppressed(false);
   }, [setWindowsMenuBarSuppressed]);
   const { t } = useTranslation("settings");
-  const notificationSettingsAvailable = useIsNativeAndroid() || isBrowserNotificationHost();
+  const notificationSettingsAvailable =
+    useIsNativeAndroid() || isBrowserNotificationHost();
   const activeAssistantId = useResolvedAssistantsStore.use.activeAssistantId();
   // The Bookmarks and Credentials tabs need routes that only newer assistants
   // serve (v0.8.1+ / v0.10.8+); an older assistant 404s them, so hide the
@@ -53,12 +53,6 @@ export function SettingsLayout() {
   // inspector affordances. Hides the tab rather than leaving a route whose
   // only content-producing affordance (the per-message toggle) is hidden.
   const canUseInternalActions = useCanUseInternalThreadActions();
-  // The Usage item is never hidden: the Usage tab reads from the local daemon
-  // and works for every assistant. Its label only gains "Billing &" when the
-  // Billing tab is actually shown — i.e. signed in to the Vellum platform
-  // (`usePlatformGate() === "full"`), matching billing-page.tsx's
-  // `showBillingTab`. Signed-out / self-hosted users see just "Usage".
-  const billingGate = usePlatformGate();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   // Show Log Out when a platform session exists, Log In otherwise.
@@ -86,10 +80,8 @@ export function SettingsLayout() {
           return t("sidebar.privacy", "Permissions & Privacy");
         case "bookmarks":
           return t("sidebar.bookmarks", "Bookmarks");
-        case "billing":
-          return billingGate === "full"
-            ? t("sidebar.billingUsage", "Billing & Usage")
-            : t("sidebar.usage", "Usage");
+        case "usage":
+          return t("sidebar.usage", "Usage");
         case "debug":
           return t("sidebar.debug", "Debug");
         case "developer":
@@ -100,7 +92,7 @@ export function SettingsLayout() {
           return defaultLabel;
       }
     },
-    [t, billingGate],
+    [t],
   );
 
   const filteredItems = useMemo(

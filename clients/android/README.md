@@ -240,7 +240,7 @@ Launcher behavior is physical-device territory; an emulator does not cover it.
 ## HTTPS App Links
 
 Each flavor claims only its own web host. The verified routes are the app root,
-pairing, conversations, voice settings, OAuth completion, and billing pages.
+pairing, conversations, voice settings, and OAuth completion.
 Other paths stay in the browser. Incoming links navigate the existing WebView
 with their query string and fragment intact.
 
@@ -255,8 +255,8 @@ table and real SHA-256 fingerprints for every certificate that signs that
 flavor. Play App Signing fingerprints must come from Play Console. Do not use
 an upload-certificate fingerprint as a substitute.
 
-The existing custom schemes remain supported for native auth, pairing, billing
-completion, and voice commands. HTTPS App Links are additive.
+The existing custom schemes remain supported for native auth, pairing, and
+voice commands. HTTPS App Links are additive.
 
 After the Digital Asset Links file is deployed, install the matching build on
 a physical device and check verification with:
@@ -269,21 +269,6 @@ adb shell am start -a android.intent.action.VIEW \
 ```
 
 Use the suffixed application ID and matching host when checking staging or dev.
-
-## Billing
-
-The Android shell renders the same billing surfaces as iOS (plan card, plans
-takeover, billing settings) but sells nothing in-app: there is no Google Play
-Billing integration, and every purchase CTA opens the matching page on the
-hosted web app in the system browser instead of starting a checkout inside the
-WebView. The handoff lives in
-`clients/web/src/lib/billing/android-billing-handoff.ts`; it goes through the
-Capacitor Browser plugin because a plain navigation would stay in the WebView
-and a bare VIEW intent would bounce straight back via the verified App Links
-above. Because the purchase runs on the hosted web app in a plain browser
-context, Stripe returns to the hosted web page there rather than through the
-custom-scheme `billing/checkout-complete` deep link; the manifest still claims
-that scheme for checkouts launched from a native context.
 
 ## Native Auth
 

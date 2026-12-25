@@ -4,7 +4,6 @@ import { publish } from "@/lib/event-bus";
 import { subscribeCapacitorListener } from "@/runtime/capacitor-listener";
 import {
   OAUTH_COMPLETE_DEEP_LINK_EVENT,
-  parseBillingCheckoutCompleteDeepLink,
   parseNewChatDeepLink,
   parseOAuthCompleteDeepLink,
   parseOpenCameraDeepLink,
@@ -20,9 +19,6 @@ import {
  * OAuth-complete URLs (`vellum-assistant://oauth-complete?…`) dispatch
  * the `OAUTH_COMPLETE_DEEP_LINK_EVENT` window CustomEvent that
  * `useOAuthCompleteDeepLinkListener` already consumes;
- * `vellum-assistant://billing/checkout-complete?…` publishes
- * `deeplink.billingCheckoutComplete` (the same event the Electron shell
- * emits, consumed by `useGlobalDeepLinkConsumer`);
  * `vellum-assistant://voice?mode=…` publishes `deeplink.startVoice`;
  * `vellum-assistant://thread/<id>?message=…` publishes
  * `deeplink.sendToThread` (or `deeplink.openThread` when it carries no
@@ -85,15 +81,7 @@ function handleUrl(url: string): void {
   }
 
   // Must precede the `unknown` fallback: that path strips the query, which
-  // would destroy the Session id the billing consumer needs to open the Pro
-  // onboarding wizard.
-  const checkout = parseBillingCheckoutCompleteDeepLink(url);
-  if (checkout !== null) {
-    publish("deeplink.billingCheckoutComplete", checkout);
-    return;
-  }
-  // Also before the `unknown` fallback: the stripped query would take `mode`
-  // with it.
+  // would take `mode` with it.
   const parseOptions = { acceptProvenance: shellVouchesForProvenance() };
   const startVoice = parseStartVoiceDeepLink(url, parseOptions);
   if (startVoice !== null) {

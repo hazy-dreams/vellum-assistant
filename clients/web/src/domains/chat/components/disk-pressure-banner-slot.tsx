@@ -150,8 +150,6 @@ export interface DiskPressureBannerSlotProps {
    * shared with the precedence gate so both read the same dismissal state.
    */
   visibility: DiskPressureBannerVisibility;
-  /** `"active"` for platform-hosted assistants that have an upgrade path. */
-  assistantStateKind: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,7 +159,6 @@ export interface DiskPressureBannerSlotProps {
 export function DiskPressureBannerSlot({
   diskPressure,
   visibility,
-  assistantStateKind,
 }: DiskPressureBannerSlotProps) {
   const navigate = useNavigate();
 
@@ -185,11 +182,6 @@ export function DiskPressureBannerSlot({
         onDismissWarning={dismissWarning}
         onReviewWorkspaceData={() =>
           void navigate(`${routes.workspace}?sort=size`)
-        }
-        onUpgradeStorage={
-          assistantStateKind === "active"
-            ? () => void navigate(routes.plans)
-            : null
         }
       />
     </div>

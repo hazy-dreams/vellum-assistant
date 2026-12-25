@@ -303,7 +303,7 @@ References:
 Use **React Query** for data consumed primarily by React components —
 it provides stale-while-revalidate, automatic background refetching,
 cache sharing between components, and error/loading states. This covers
-most API data: chat messages, assistant state, billing, settings, etc.
+most API data: chat messages, assistant state, usage, settings, etc.
 
 Use **direct SDK calls** inside Zustand stores for infrastructure-level
 shared state that must be readable outside the React tree (middleware,

@@ -58,8 +58,7 @@ jobs:
         run: bun run openapi-ts
 
       # Build per environment so the bundle bakes in this environment's public
-      # config — the Stripe publishable key differs per env (pk_test_ vs pk_live_)
-      # and the Sentry environment tag must match. Sources, per the GitHub config:
+      # config: the Sentry environment tag must match. Sources, per the GitHub config:
       #   - VITE_SENTRY_DSN          repo-level variable (same for every env)
       #   - VITE_SENTRY_DSN_ANDROID  per-environment secret baked into the SPA
       #                              for Android WebView reporting
@@ -72,8 +71,6 @@ jobs:
       #   - VITE_ANDROID_PLAY_STORE_URL  environment variable set only after
       #                              the production Play listing is live.
       #                              Unset keeps Android promotion disabled.
-      #   - VITE_STRIPE_PUBLISHABLE_KEY  per-environment secret; publishable keys
-      #                              are public, so embedding them is expected
       #   - VITE_VELAY_HOST          per-environment variable: the live-voice
       #                              velay host (no scheme), e.g.
       #                              `velay-dev.vellum.ai` on nonprod. Unset in
@@ -105,7 +102,6 @@ jobs:
           VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT }}
           VITE_SESSION_REPLAY_APP_ID: ${{ vars.VITE_SESSION_REPLAY_APP_ID }}
           VITE_ANDROID_PLAY_STORE_URL: ${{ vars.VITE_ANDROID_PLAY_STORE_URL }}
-          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
           VITE_VELAY_HOST: ${{ vars.VITE_VELAY_HOST }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_CHANNEL: ${{ inputs.channel }}

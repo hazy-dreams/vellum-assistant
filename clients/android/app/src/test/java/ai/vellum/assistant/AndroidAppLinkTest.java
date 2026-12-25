@@ -12,7 +12,7 @@ public class AndroidAppLinkTest {
     @Test
     public void acceptsTheFlavorHostAndPreservesTheFullUrl() {
         String raw =
-            "https://dev-assistant.vellum.ai/assistant/conversations/conv-xyz?next=%2Fassistant%2Fplans#reply%2Fmessage-123";
+            "https://dev-assistant.vellum.ai/assistant/conversations/conv-xyz?next=%2Fassistant%2Fidentity#reply%2Fmessage-123";
 
         URI appLink = AndroidAppLink.parse(raw, HOST);
 
@@ -28,13 +28,6 @@ public class AndroidAppLinkTest {
             "https://dev-assistant.vellum.ai/account/oauth/complete?requestId=request-123",
             AndroidAppLink.parse(
                 "https://dev-assistant.vellum.ai/account/oauth/complete?requestId=request-123",
-                HOST
-            ).toASCIIString()
-        );
-        assertEquals(
-            "https://dev-assistant.vellum.ai/assistant/settings/billing/upgrade/success",
-            AndroidAppLink.parse(
-                "https://dev-assistant.vellum.ai/assistant/settings/billing/upgrade/success",
                 HOST
             ).toASCIIString()
         );

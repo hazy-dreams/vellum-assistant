@@ -9,7 +9,7 @@ import { screen } from "@testing-library/react";
 import type { SignupAvailability } from "@/domains/account/hooks/use-signup-availability";
 
 import {
-  CHECKOUT,
+  DEEP_LINK,
   authEntry,
   describeAuthEntryContract,
   entryUrl,
@@ -53,7 +53,7 @@ describe("SignupPage waiting shell", () => {
     const { container } = renderAuthEntry(
       SignupPage,
       ROUTE,
-      entryUrl(ROUTE, CHECKOUT),
+      entryUrl(ROUTE, DEEP_LINK),
     );
 
     expect(container.querySelector(".signup")).toBeTruthy();
@@ -90,10 +90,10 @@ describe("SignupPage availability", () => {
 
   test("the closed screen's sign-in link carries returnTo", () => {
     signupAvailability.value = "closed";
-    renderAuthEntry(SignupPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(SignupPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
 
     expect(screen.getByText("Sign in").getAttribute("href")).toBe(
-      `/account/login?returnTo=${encodeURIComponent(CHECKOUT)}`,
+      `/account/login?returnTo=${encodeURIComponent(DEEP_LINK)}`,
     );
   });
 
@@ -102,20 +102,20 @@ describe("SignupPage availability", () => {
     renderAuthEntry(
       SignupPage,
       ROUTE,
-      `${entryUrl(ROUTE, CHECKOUT)}&utm_source=ig&fbclid=abc123`,
+      `${entryUrl(ROUTE, DEEP_LINK)}&utm_source=ig&fbclid=abc123`,
     );
 
     expect(screen.getByText("Sign in").getAttribute("href")).toBe(
-      `/account/login?returnTo=${encodeURIComponent(CHECKOUT)}&utm_source=ig&fbclid=abc123`,
+      `/account/login?returnTo=${encodeURIComponent(DEEP_LINK)}&utm_source=ig&fbclid=abc123`,
     );
   });
 
   test("a signed-in visitor with returnTo still lands there while signups are closed", () => {
     signupAvailability.value = "closed";
     authEntry.authenticated = true;
-    renderAuthEntry(SignupPage, ROUTE, entryUrl(ROUTE, CHECKOUT));
+    renderAuthEntry(SignupPage, ROUTE, entryUrl(ROUTE, DEEP_LINK));
 
-    expect(screen.getByTestId("location").textContent).toBe(CHECKOUT);
+    expect(screen.getByTestId("location").textContent).toBe(DEEP_LINK);
     expect(screen.queryByText(/not accepting new signups/)).toBeNull();
   });
 });

@@ -28,10 +28,8 @@ let probeRevalidationPending = false;
  *
  * The timeout decides on a forced `"absent"`, which is the right fallback for
  * an org with no platform account and the wrong one for an org whose probe was
- * merely slow — a paid checkout return is then admitted to billing, which has
- * no managed assistant to apply the purchase to and no way out. Nothing else
- * re-runs middleware on a store change, so the correction has to be driven
- * from here.
+ * merely slow. Nothing else re-runs middleware on a store change, so the
+ * correction has to be driven from here.
  *
  * `platformSession` leaves `"unknown"` at most once (re-probes keep the last
  * settled value), the subscription is one-shot, and the re-run reads a settled
@@ -100,8 +98,7 @@ const resolveWithGuard = async (
   // that would otherwise read them as a settled "not consented" — and evict a
   // consented user mid-funnel — can fail open on it instead. That report is why
   // the two waits are tracked apart: raising it for a stalled assistants list
-  // would fail the funnel's consent gate open for a genuinely unconsented user,
-  // admitting them to a paid hatch.
+  // would fail the funnel's consent gate open for a genuinely unconsented user.
   const state = buildNavigationState({
     ...(timedOut.consentHydration
       ? { consentHydrated: true, consentHydrationTimedOut: true }
@@ -120,9 +117,7 @@ const resolveWithGuard = async (
       isSessionSettled(s.sessionStatus),
     );
     // Two local-mode cases hang on the platform probe: the cold boot with an
-    // empty lockfile, and any step that names the signal on its wait — a
-    // checkout return whose org already has a self-hosted assistant reaches
-    // the latter with `hasAssistants()` already true.
+    // empty lockfile, and any step that names the signal on its wait.
     let platformProbeStillUnknown = false;
     if (
       !timedOut.platformProbe &&

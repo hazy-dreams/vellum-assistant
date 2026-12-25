@@ -34,9 +34,9 @@ describe("onboardingDestinationAfterConsent", () => {
   });
 
   test("local hosting routes to hatching first (foreground local hatch → research)", () => {
-    expect(
-      onboardingDestinationAfterConsent({ isLocalHatch: true }),
-    ).toBe(routes.onboarding.hatching);
+    expect(onboardingDestinationAfterConsent({ isLocalHatch: true })).toBe(
+      routes.onboarding.hatching,
+    );
   });
 
   test("skip-to-chat routes platform onboarding to hatching so the assistant is provisioned", () => {
@@ -142,17 +142,6 @@ describe("withSkipResearch", () => {
     );
   });
 
-  test("adds skip_research to a paid hatch return without dropping post_checkout", () => {
-    expect(
-      withSkipResearch(
-        `${routes.onboarding.hatching}?hosting=vellum-cloud&post_checkout=1`,
-        "staging",
-      ),
-    ).toBe(
-      `${routes.onboarding.hatching}?hosting=vellum-cloud&post_checkout=1&${SKIP_RESEARCH_PARAM}=1`,
-    );
-  });
-
   test("production leaves the destination unchanged", () => {
     const destination = `${routes.onboarding.research}?hosting=managed`;
     expect(withSkipResearch(destination, "production")).toBe(destination);
@@ -167,9 +156,9 @@ describe("shouldSkipResearchAfterHatch", () => {
         "staging",
       ),
     ).toBe(true);
-    expect(
-      shouldSkipResearchAfterHatch(new URLSearchParams(), "staging"),
-    ).toBe(false);
+    expect(shouldSkipResearchAfterHatch(new URLSearchParams(), "staging")).toBe(
+      false,
+    );
     expect(
       shouldSkipResearchAfterHatch(
         new URLSearchParams("skip_research=0"),
