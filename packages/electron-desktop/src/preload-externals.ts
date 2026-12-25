@@ -27,9 +27,11 @@ export const scanExternalRequires = (bundleSource: string): string[] => {
  */
 export const buildPreloadAndScanExternals = async (
   clientRoot: string,
+  env: Record<string, string> = {},
 ): Promise<string[]> => {
   const proc = Bun.spawn(["bunx", "electron-vite", "build"], {
     cwd: clientRoot,
+    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
     windowsHide: true,

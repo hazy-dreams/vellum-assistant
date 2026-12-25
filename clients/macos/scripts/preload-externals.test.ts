@@ -12,6 +12,7 @@ import {
 test("built preload bundle externalizes only sandbox-safe modules", async () => {
   const externals = await buildPreloadAndScanExternals(
     path.join(import.meta.dir, ".."),
+    { VELLUM_PRIVATE_CLI_ENTRY: "bundled" },
   );
   expect(externals).toEqual(ALLOWED_PRELOAD_EXTERNALS);
 }, 180_000);

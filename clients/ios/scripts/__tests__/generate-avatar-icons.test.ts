@@ -149,12 +149,14 @@ function catalog(): GeneratedCatalog {
 }
 
 /**
- * Relative path to content digest, so two trees can be diffed byte for byte
- * whether the file is JSON or a PNG. Digests rather than the bytes themselves
- * because a mismatch across the whole catalog has to print a diff someone can
- * read.
+ * Relative path to content digest, so two trees can be diffed whether the file
+ * is JSON or a PNG. Digests rather than the bytes themselves because a mismatch
+ * across the whole catalog has to print a diff someone can read.
  */
-function snapshotTree(dir: string): Map<string, string> {
+function snapshotTree(
+  dir: string,
+  read: (path: string) => Buffer = (path) => readFileSync(path),
+): Map<string, string> {
   const files = new Map<string, string>();
   for (const entry of readdirSync(dir, { recursive: true })) {
     const relativePath = String(entry);
@@ -162,7 +164,7 @@ function snapshotTree(dir: string): Map<string, string> {
     if (statSync(absolutePath).isFile()) {
       files.set(
         relativePath,
-        createHash("sha256").update(readFileSync(absolutePath)).digest("hex"),
+        createHash("sha256").update(read(absolutePath)).digest("hex"),
       );
     }
   }
@@ -174,6 +176,35 @@ function pngDimensions(png: Buffer): { width: number; height: number } {
   expect(png.subarray(0, PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
   expect(png.subarray(12, 16).toString("ascii")).toBe("IHDR");
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+}
+
+/**
+ * The scanlines of a generated PNG. The generator writes filter-type 0
+ * scanlines of RGB triples into a single IDAT, so inflating that chunk is the
+ * whole decode.
+ */
+function decodePixels(png: Buffer): { headerEnd: number; raw: Buffer } {
+  const idatStart = png.indexOf("IDAT", 0, "ascii");
+  expect(idatStart).toBeGreaterThan(0);
+  const headerEnd = idatStart - 4;
+  const idatLength = png.readUInt32BE(headerEnd);
+  const raw = inflateSync(
+    png.subarray(idatStart + 4, idatStart + 4 + idatLength),
+  );
+  return { headerEnd, raw };
+}
+
+/**
+ * A file's content with PNG image data decompressed. Compressed bytes depend on
+ * the Bun version, so comparing them would flag identical artwork.
+ */
+function readDecoded(path: string): Buffer {
+  const bytes = readFileSync(path);
+  if (!path.endsWith(".png")) {
+    return bytes;
+  }
+  const { headerEnd, raw } = decodePixels(bytes);
+  return Buffer.concat([bytes.subarray(0, headerEnd), raw]);
 }
 
 function iconSetNames(iconsDir: string): string[] {
@@ -213,8 +244,7 @@ function renderedSpanPx(iconsDir: string, setName: string): number {
 /**
  * Bounds of everything that is not the flat background field, in px. The field
  * covers the whole canvas under the artwork, so the top-left pixel is its
- * color. The generator writes filter-type 0 scanlines of RGB triples into a
- * single IDAT, so inflating that chunk is the whole decode.
+ * color.
  */
 function artworkBounds(png: Buffer): {
   width: number;
@@ -223,12 +253,7 @@ function artworkBounds(png: Buffer): {
   centerY: number;
 } {
   const { width, height } = pngDimensions(png);
-  const idatStart = png.indexOf("IDAT", 0, "ascii");
-  expect(idatStart).toBeGreaterThan(0);
-  const idatLength = png.readUInt32BE(idatStart - 4);
-  const raw = inflateSync(
-    png.subarray(idatStart + 4, idatStart + 4 + idatLength),
-  );
+  const { raw } = decodePixels(png);
 
   const stride = 1 + width * 3;
   const background = raw.subarray(1, 4);
@@ -486,7 +511,9 @@ describe("committed catalog", () => {
     "matches a fresh generation",
     () => {
       const { iconsDir, xcconfigPath } = catalog();
-      expect(snapshotTree(AVATAR_ICONS_DIR)).toEqual(snapshotTree(iconsDir));
+      expect(snapshotTree(AVATAR_ICONS_DIR, readDecoded)).toEqual(
+        snapshotTree(iconsDir, readDecoded),
+      );
       expect(readFileSync(AVATAR_ICONS_XCCONFIG_PATH, "utf8")).toBe(
         readFileSync(xcconfigPath, "utf8"),
       );

@@ -18,7 +18,7 @@
  *   produce report objects with the same field shape for the same input.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   createReadStream,
   existsSync,
@@ -771,92 +771,58 @@ describe("streamCommitImport — runtime-version compat gate", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Memory ceiling — the point of the streaming path.
+// Reading in step — the point of the streaming path.
 // ---------------------------------------------------------------------------
 
-/**
- * Materialize a ~100 MB .vbundle fixture on disk and return its path.
- * Wrapping the build in its own function lets the intermediate Uint8Arrays
- * go out of scope before we start measuring heap — the fixture itself
- * must not count against the importer's working-set budget.
- */
-function writeLargeFixtureToDisk(archivePath: string): void {
-  const CHUNK = 25 * 1024 * 1024;
-  const files = [
-    { path: "data/db/assistant.db", data: new Uint8Array() },
-    ...[0, 1, 2, 3].map((i) => ({
-      path: `workspace/big-${i}.bin`,
-      data: new Uint8Array(CHUNK).fill(0x41 + i),
-    })),
-  ];
-  const { archive } = buildVBundle({ files, ...defaultV1Options() });
-  writeFileSync(archivePath, archive);
-}
-
-describe("streamCommitImport — memory ceiling", () => {
-  test("100 MB fixture streams in without pushing RSS past ~64 MB over baseline", async () => {
-    const workspaceDir = freshWorkspace();
+describe("streamCommitImport — reads the bundle as it writes", () => {
+  let workspaceDir: string;
+  beforeEach(() => {
+    workspaceDir = freshWorkspace();
+  });
+  afterEach(() => {
+    // Clean up any sibling temp/backup dirs left under the workspace parent.
     const parent = join(workspaceDir, "..");
-    const archivePath = join(parent, "fixture.vbundle");
-
     try {
-      // Build the fixture in an isolated scope so intermediate buffers go
-      // out of scope before we start measuring.
-      writeLargeFixtureToDisk(archivePath);
-
-      // Bun's `process.memoryUsage().heapUsed` can include accounting for
-      // off-heap Buffer backing stores, so a strict heap ceiling is noisy
-      // across engines. Use RSS instead — that's the actual "did the
-      // process grow" signal. If the importer were buffering the full 100
-      // MB archive, RSS would spike by at least 100 MB; a streaming
-      // importer's per-entry working set is bounded by ~one tar entry's
-      // internal buffers (a few MB).
-      //
-      // Bun 1.3.11 can throw `SystemError: Failed to get memory usage` from the
-      // underlying syscall; guard every sample so a spurious failure doesn't
-      // flake the run — a skipped sample just keeps the prior peak.
-      const sampleRss = (): number | null => {
-        try {
-          return process.memoryUsage().rss;
-        } catch {
-          return null;
-        }
-      };
-      const baselineRss = sampleRss();
-      let peakRss = baselineRss ?? 0;
-      let progressCount = 0;
-
-      const result = await streamCommitImport({
-        source: createReadStream(archivePath),
-        pathResolver: new DefaultPathResolver(workspaceDir),
-        workspaceDir,
-        onProgress: () => {
-          progressCount += 1;
-          const cur = sampleRss();
-          if (cur !== null && cur > peakRss) {
-            peakRss = cur;
-          }
-        },
-      });
-
-      expect(result.ok).toBe(true);
-      // We expect onProgress to fire at least 4 times (one per big file) —
-      // spot-check that we actually sampled during import.
-      expect(progressCount).toBeGreaterThanOrEqual(4);
-
-      // The 64 MB delta bound is a rough guard proving "it doesn't buffer
-      // the whole bundle" — if the importer were accumulating the 100 MB
-      // archive in memory, RSS would jump well past this threshold.
-      const delta = peakRss - (baselineRss ?? 0);
-      expect(delta).toBeLessThan(64 * 1024 * 1024);
-    } finally {
-      try {
-        rmSync(parent, { recursive: true, force: true });
-      } catch {
-        // best-effort
-      }
+      rmSync(parent, { recursive: true, force: true });
+    } catch {
+      // best-effort
     }
-  }, 60_000);
+  });
+
+  test("has not read ahead to later files when each file is written", async () => {
+    const archivePath = join(workspaceDir, "..", "fixture.vbundle");
+    const fileSize = 4 * 1024 * 1024;
+    // Random bytes, because a compressible archive is small enough to be read
+    // whole before the first file is written.
+    const { archive } = buildVBundle({
+      files: [
+        { path: "data/db/assistant.db", data: new Uint8Array() },
+        ...[0, 1, 2, 3].map((i) => ({
+          path: `workspace/big-${i}.bin`,
+          data: randomBytes(fileSize),
+        })),
+      ],
+      ...defaultV1Options(),
+    });
+    writeFileSync(archivePath, archive);
+
+    const source = createReadStream(archivePath);
+    const readAhead: number[] = [];
+    let written = 0;
+    const result = await streamCommitImport({
+      source,
+      pathResolver: new DefaultPathResolver(workspaceDir),
+      workspaceDir,
+      onProgress: ({ bytesWritten }) => {
+        written += bytesWritten;
+        readAhead.push(source.bytesRead - written);
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(written).toBeGreaterThanOrEqual(4 * fileSize);
+    expect(Math.max(...readAhead)).toBeLessThan(fileSize);
+  });
 });
 
 // ---------------------------------------------------------------------------

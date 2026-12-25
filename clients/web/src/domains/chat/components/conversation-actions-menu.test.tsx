@@ -16,15 +16,16 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { fixedT } from "@/i18n";
+import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
 import { conversationDoneLabels } from "@/utils/done-labels";
 
 // The builders take a namespace-bound `t`, the same thing
 // `useTranslation("chat")` hands their component callers. The unbound `t`
 // resolves against `common` and returns the key instead of the copy.
 const t = fixedT("chat");
-// The archive wording the flag-off catalogue carries; the flag-on set has its
-// own test below.
-const doneLabels = conversationDoneLabels(t, false);
+// The wording under `sidebar-done`, which `beforeEach` turns on for the
+// components that read the flag themselves.
+const doneLabels = conversationDoneLabels(t, true);
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -148,6 +149,7 @@ import { Menu } from "@vellumai/design-library";
 beforeEach(() => {
   mockIsTouchMobile = false;
   mockIsNativePlatform = false;
+  useClientFeatureFlagStore.setState({ sidebarDone: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -187,7 +189,7 @@ describe("renderConversationMenuItems", () => {
     expect(html).not.toContain(">Pin<");
   });
 
-  test("renders Archive when onArchive is provided", () => {
+  test("renders Mark as done when onArchive is provided", () => {
     const html = renderToStaticMarkup(
       <>
         {renderConversationMenuItems({
@@ -198,7 +200,7 @@ describe("renderConversationMenuItems", () => {
         })}
       </>,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
   });
 
   test("renders Delete when onDelete is provided", () => {
@@ -226,7 +228,7 @@ describe("renderConversationMenuItems", () => {
         })}
       </>,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
     expect(html).not.toContain("Delete");
   });
 
@@ -244,12 +246,12 @@ describe("renderConversationMenuItems", () => {
         })}
       </>,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
     expect(html).toContain("Delete");
     expect(html).not.toContain("Mark as unread");
   });
 
-  test("renders Unarchive when isArchived and onUnarchive are provided", () => {
+  test("renders Reopen when isArchived and onUnarchive are provided", () => {
     const html = renderToStaticMarkup(
       <>
         {renderConversationMenuItems({
@@ -261,7 +263,7 @@ describe("renderConversationMenuItems", () => {
         })}
       </>,
     );
-    expect(html).toContain("Unarchive");
+    expect(html).toContain("Reopen");
   });
 
   test("hides Mark as unread when isReadonly", () => {
@@ -277,7 +279,7 @@ describe("renderConversationMenuItems", () => {
         })}
       </>,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
     expect(html).not.toContain("Mark as unread");
   });
 
@@ -344,7 +346,7 @@ describe("renderConversationMenuItems", () => {
       "Refresh",
       "Pin",
       "Rename",
-      "Archive",
+      "Mark as done",
       "Delete",
     ];
     const positions = order.map((label) => html.indexOf(label));
@@ -526,12 +528,12 @@ describe("ConversationActionsMenu — mobile branch", () => {
     expect(html).toContain("Rename");
   });
 
-  test("renders Archive on mobile when provided", () => {
+  test("renders Mark as done on mobile when provided", () => {
     mockIsTouchMobile = true;
     const html = renderToStaticMarkup(
       <ConversationActionsMenu onArchive={() => {}} />,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
   });
 });
 
@@ -757,7 +759,7 @@ describe("ConversationActionsMenu — mobile panel details", () => {
       "Refresh",
       "Pin",
       "Rename",
-      "Archive",
+      "Mark as done",
     ];
     const positions = order.map((label) => html.indexOf(label));
     expect(positions).not.toContain(-1);
@@ -825,7 +827,7 @@ describe("ConversationActionsSheet", () => {
       />,
     );
     expect(html).toContain('aria-label="Conversation actions"');
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
   });
 
   test("omits a trigger when none is provided (row long-press path)", () => {
@@ -839,7 +841,7 @@ describe("ConversationActionsSheet", () => {
     // The header always carries a close button, so absence of a trigger is
     // asserted against the trigger's own marker rather than `<button`.
     expect(html).not.toContain('data-testid="trigger"');
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
   });
 
   test("hides Open in New Window on native iOS", () => {
@@ -875,7 +877,7 @@ describe("renderConversationMenuItemsAsPanelItems", () => {
     );
     expect(html).toContain("Pin");
     expect(html).toContain("Rename");
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
     expect(html).toContain("Delete");
   });
 
@@ -900,7 +902,7 @@ describe("renderConversationMenuItemsAsPanelItems", () => {
 });
 
 describe("ConversationActionsMenu — read-only conversations", () => {
-  test("Archive renders when read-only (organizational action)", () => {
+  test("Mark as done renders when read-only (organizational action)", () => {
     mockIsTouchMobile = false;
     const html = renderToStaticMarkup(
       <ConversationActionsMenu
@@ -909,15 +911,15 @@ describe("ConversationActionsMenu — read-only conversations", () => {
         onMarkUnread={() => {}}
       />,
     );
-    expect(html).toContain("Archive");
+    expect(html).toContain("Mark as done");
     expect(html).not.toContain("Mark as unread");
   });
 
-  test("Unarchive renders when archived and read-only", () => {
+  test("Reopen renders when archived and read-only", () => {
     mockIsTouchMobile = false;
     const html = renderToStaticMarkup(
       <ConversationActionsMenu isReadonly isArchived onUnarchive={() => {}} />,
     );
-    expect(html).toContain("Unarchive");
+    expect(html).toContain("Reopen");
   });
 });
