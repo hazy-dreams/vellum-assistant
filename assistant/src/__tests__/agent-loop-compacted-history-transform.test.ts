@@ -192,6 +192,7 @@ describe("AgentLoop post-compaction history transform", () => {
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -228,6 +229,7 @@ describe("AgentLoop post-compaction history transform", () => {
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -258,6 +260,7 @@ describe("AgentLoop post-compaction history transform", () => {
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -288,6 +291,7 @@ describe("AgentLoop post-compaction history transform", () => {
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),

@@ -38,6 +38,8 @@ mock.module("../persistence/conversation-crud.js", () => ({
 }));
 
 import type { AgentLoopRunOptions } from "../agent/loop.js";
+import { selectWinningProfile } from "../config/llm-resolver.js";
+import { getConfig } from "../config/loader.js";
 import type { Conversation } from "../daemon/conversation.js";
 import { RetryProvider } from "../providers/retry.js";
 import type {
@@ -209,6 +211,49 @@ describe("wakeAgentForOpportunity — overrideProfile forwarding", () => {
     expect(runArgs[0]!.options?.resolveContextWindow?.().maxInputTokens).toBe(
       120000,
     );
+  });
+
+  test("a mix profile sends the image setting of the arm that runs", async () => {
+    setLlmConfig({
+      profiles: {
+        sees: {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          inputModalities: { image: { enabled: true, supported: true } },
+        },
+        blind: {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          inputModalities: { image: { enabled: false } },
+        },
+        blend: {
+          mix: [
+            { profile: "sees", weight: 1 },
+            { profile: "blind", weight: 1 },
+          ],
+        },
+      },
+      callSites: { mainAgent: { profile: "blend" } },
+    });
+
+    // An unseeded pick is random, so repeated wakes would disagree.
+    for (let i = 0; i < 20; i++) {
+      const { target, runArgs } = makeTarget();
+      await wakeAgentForOpportunity(
+        {
+          conversationId: target.conversationId,
+          hint: "test hint",
+          source: "scheduler",
+        },
+        { resolveTarget: async () => target },
+      );
+      const arm = selectWinningProfile("mainAgent", getConfig().llm, {
+        selectionSeed: target.conversationId,
+      });
+      expect(
+        runArgs[0]!.options?.resolveContextWindow?.().inputModalities,
+      ).toEqual(arm.entry?.inputModalities ?? undefined);
+    }
   });
 
   test("without forceOverrideProfile the wake never sets the force flag", async () => {

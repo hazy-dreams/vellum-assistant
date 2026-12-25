@@ -468,7 +468,11 @@ describe("AgentLoop Claude SDK dispatch", () => {
         overrideProfile: "subscription-profile",
         modelProfileKey: "subscription-profile",
         compactInPlace: true,
-        resolveContextWindow: () => ({ ...window, harness: "claude" }),
+        resolveContextWindow: () => ({
+          ...window,
+          provider: "claude-agent-sdk",
+          harness: "claude",
+        }),
       });
       return {
         summaryPrompts,

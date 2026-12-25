@@ -901,6 +901,7 @@ export async function wakeAgentForOpportunity(
       callSite,
       overrideProfile,
       forceOverrideProfile,
+      selectionSeed: conversationId,
     });
     // Same winner-selection sourcing as the agent loop's key: a hand-mirrored
     // chain would disagree with dispatch (a non-forced override wins on every
@@ -1811,6 +1812,8 @@ export async function wakeAgentForOpportunity(
             // in-loop compaction rebase would invalidate. `maxInputTokens` is
             // still supplied for tool-result truncation.
             resolveContextWindow: () => ({
+              provider: effectiveContextWindow.provider,
+              inputModalities: effectiveContextWindow.inputModalities,
               maxInputTokens: effectiveContextWindow.maxInputTokens,
               overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
             }),

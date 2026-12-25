@@ -57,6 +57,26 @@ describe("resolveEffectiveContextWindow", () => {
     expect(resolved.isLongContextEnabled).toBe(false);
   });
 
+  test("carries the winning profile's input policy", () => {
+    const inputModalities = { image: { enabled: false } };
+    const llm = LLMSchema.parse({
+      profiles: {
+        sees: { provider: "openai", model: "gpt-5.5" },
+        blind: { provider: "openai", model: "gpt-5.5", inputModalities },
+      },
+      activeProfile: "sees",
+    });
+    const policyFor = (overrideProfile?: string) =>
+      resolveEffectiveContextWindow({
+        llm,
+        callSite: "mainAgent",
+        overrideProfile,
+      }).inputModalities;
+
+    expect(policyFor()).toBeUndefined();
+    expect(policyFor("blind")).toEqual(inputModalities);
+  });
+
   test("active profile context override beats the code-default window", () => {
     const llm = LLMSchema.parse({
       profiles: {

@@ -29,7 +29,6 @@ import {
 } from "../config/input-modalities.js";
 import { getConfig } from "../config/loader.js";
 import { resolveEntryProviderKind } from "../providers/connection-resolution.js";
-import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import {
   getCatalogProviderForModel,
   PROVIDER_CATALOG,
@@ -167,13 +166,7 @@ function resolveEntryVision(entry: {
   model?: string;
   inputModalities?: InputModalities | null;
 }): boolean | undefined {
-  // Routing identities ("vellum"/"chatgpt") are not catalog providers; the
-  // model's catalog owner is the capability source for them.
-  const declared =
-    entry.provider != null && ROUTING_IDENTITY_PROVIDERS.has(entry.provider)
-      ? undefined
-      : entry.provider;
-  const model = entry.model;
+  const { provider: declared, model } = entry;
 
   // A provider naming a connection entry row (e.g. a "<vendor>-personal"
   // binding) translates to the row's dispatchable kind, the same translation
