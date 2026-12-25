@@ -220,6 +220,7 @@ function makeToolCtx(
     messages: [],
     additionalContext: null,
     model: "text-only-model",
+    provider: null,
     maxInputTokens: 100_000,
     logger,
     ...overrides,

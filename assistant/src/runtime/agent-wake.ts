@@ -1812,6 +1812,7 @@ export async function wakeAgentForOpportunity(
             // still supplied for tool-result truncation.
             resolveContextWindow: () => ({
               provider: effectiveContextWindow.provider,
+              inputModalities: effectiveContextWindow.inputModalities,
               maxInputTokens: effectiveContextWindow.maxInputTokens,
               overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
             }),

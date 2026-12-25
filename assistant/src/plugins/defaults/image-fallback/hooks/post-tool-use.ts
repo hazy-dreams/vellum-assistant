@@ -9,9 +9,9 @@
  * rather than the message-level sweep the `user-prompt-submit` and
  * `post-compact` hooks run. All three share {@link captionImageBlocks}.
  *
- * Capability is read off `ctx.model` and `ctx.provider` for the turn that
- * issued this tool call, so the decision tracks the model that actually ran,
- * including a text-only override. The hook receives a deep
+ * Capability is read off the model, provider and profile policy of the turn
+ * that issued this tool call, so the decision tracks the model that actually
+ * ran, including a text-only override. The hook receives a deep
  * clone of the tool result, so the caption reaches the provider-bound history
  * only — the persisted/displayed tool result keeps the original image, and
  * later rebuild-from-persistence sweeps re-caption it from the cache.
@@ -35,10 +35,11 @@ const postToolUse: HookFunction<PostToolUseContext> = async (ctx) => {
   }
 
   // If the model that ran already supports vision, leave the image in place.
-  const { provider, model } = ctx;
+  const { provider, model, inputModalities } = ctx;
   if (
-    doesSupportVision(model) ||
-    (provider !== null && doesSupportVision({ provider, model }))
+    doesSupportVision(
+      provider === null ? model : { provider, model, inputModalities },
+    )
   ) {
     return;
   }

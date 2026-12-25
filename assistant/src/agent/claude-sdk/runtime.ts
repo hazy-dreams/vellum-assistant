@@ -439,6 +439,7 @@ export async function runClaudeSdkAgent(
       additionalContext: null,
       model,
       provider: "claude-agent-sdk",
+      inputModalities: run.resolveContextWindow?.().inputModalities,
       maxInputTokens: run.resolveContextWindow?.().maxInputTokens ?? 200000,
       callSite: run.callSite ?? null,
       supportsDynamicUi: run.supportsDynamicUi ?? true,

@@ -1,5 +1,6 @@
 import type { AnsweredQuestion } from "../api/events/question-answered.js";
 import type { ToolActivityMetadata } from "../api/events/tool-result.js";
+import type { InputModalities } from "../config/input-modalities.js";
 import type { AgentHarness } from "../config/llm-context-resolution.js";
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
@@ -664,6 +665,8 @@ function assistantTextOf(content: ReadonlyArray<ContentBlock>): string {
 type AgentLoopContextWindowResolver = () => {
   /** Provider the run's profile names. */
   provider: string;
+  /** The profile's input policy, when it sets one. */
+  inputModalities?: InputModalities;
   maxInputTokens: number;
   overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
   /**
@@ -1737,6 +1740,7 @@ export class AgentLoop {
           additionalContext: null,
           model,
           provider: options.resolveContextWindow?.().provider ?? null,
+          inputModalities: options.resolveContextWindow?.().inputModalities,
           maxInputTokens: resolveMaxInputTokens(),
           callSite: callSite ?? null,
           supportsDynamicUi,

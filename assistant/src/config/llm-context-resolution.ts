@@ -7,7 +7,8 @@ import {
   getCatalogProviderForModel,
   PROVIDER_CATALOG,
 } from "../providers/model-catalog.js";
-import { resolveCallSiteConfig } from "./llm-resolver.js";
+import { type InputModalities, modalitiesOf } from "./input-modalities.js";
+import { resolveCallSiteConfig, selectWinningProfile } from "./llm-resolver.js";
 import {
   type ContextWindow,
   DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS,
@@ -38,6 +39,8 @@ export interface EffectiveContextWindow {
   /** The agent harness the route's conversations run in, if any. */
   harness: AgentHarness | null;
   model: string;
+  /** The winning profile's input policy, when it sets one. */
+  inputModalities?: InputModalities;
   enabled: boolean;
   maxInputTokens: number;
   modelMaxInputTokens: number;
@@ -72,11 +75,9 @@ export function resolveEffectiveContextWindow({
    */
   selectionSeed?: string;
 }): EffectiveContextWindow {
-  const resolved = resolveCallSiteConfig(callSite, llm, {
-    overrideProfile,
-    forceOverrideProfile,
-    selectionSeed,
-  });
+  const selection = { overrideProfile, forceOverrideProfile, selectionSeed };
+  const resolved = resolveCallSiteConfig(callSite, llm, selection);
+  const winner = selectWinningProfile(callSite, llm, selection).entry;
   // Routing identities dispatch built-in catalog models, so the model's
   // catalog owner carries their limits. An entry-name provider resolves
   // through its row's kind instead: a custom-endpoint kind has no catalog
@@ -108,6 +109,7 @@ export function resolveEffectiveContextWindow({
     provider: resolved.provider,
     harness: resolveHarness(resolved),
     model: resolved.model,
+    inputModalities: modalitiesOf(winner ?? undefined),
     enabled: resolved.contextWindow.enabled,
     maxInputTokens,
     modelMaxInputTokens,
