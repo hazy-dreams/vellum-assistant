@@ -1,3 +1,4 @@
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 
 import { resolveUpdateFeedUrl } from "./private-build-config";
@@ -41,6 +42,14 @@ describe("private source packaging", () => {
       ),
     ).toBe(false);
     expect(config.directories.output).toBe("dist-private");
+  });
+  test("app code never reaches the macOS Keychain", () => {
+    const users = [...new Glob("src/**/*.ts").scanSync(root)].filter((file) =>
+      /safeStorage|electron-desktop\/(session-token-store|native-auth)/.test(
+        source(file),
+      ),
+    );
+    expect(users).toEqual([]);
   });
 });
 

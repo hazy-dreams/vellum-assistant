@@ -22,7 +22,6 @@ import {
 } from "./cli-installer";
 import { handle } from "./ipc";
 import { refreshLockfileNow } from "./lockfile-watcher.client";
-import { getSessionToken } from "./session-token-store.client";
 
 export const resolveCliInvocation = async (): Promise<CliInvocation> => {
   if (PRIVATE_CANDIDATE) {
@@ -53,7 +52,7 @@ configureLocalMode({
     lockfilePaths: resolveLockfilePaths(process.env),
   },
   refreshLockfile: refreshLockfileNow,
-  session: { getToken: getSessionToken },
+  session: { getToken: () => null },
 });
 
 export { getPairedGuardianAccessToken, installLocalMode };

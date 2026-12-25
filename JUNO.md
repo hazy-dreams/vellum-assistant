@@ -10,7 +10,7 @@ This page describes what the fork changes and how to build and check it. It avoi
 - **Your own model profiles.** Vellum's managed inference presets and platform connection are removed from the assistant. You pick a main profile, and optional Smart and Fast helper profiles cover background jobs that don't set their own.
 - **Claude turn handling.** Parallel tool results are grouped, expected interruptions are handled, native sessions are reused conservatively, and history and background wakes stay continuous ([details](docs/juno-history-wake-continuity.md)).
 - **iMessage.** One direct chat with the guardian, including approvals and alerts ([design](docs/juno-imessage-home-channel.md), [setup](FORKING.md)).
-- **A private macOS app.** The desktop app runs a fixed CLI and bundled Bun. It doesn't fall back to a public CLI, move itself, or add login items. The updater stays off unless a build sets its own feed (`VELLUM_UPDATE_FEED_URL`), and it never uses Vellum's.
+- **A private macOS app.** The desktop app runs a fixed CLI and bundled Bun. It doesn't fall back to a public CLI, move itself, or add login items. It has no Vellum cloud sign-in and never uses the macOS Keychain. The updater stays off unless a build sets its own feed (`VELLUM_UPDATE_FEED_URL`), and it never uses Vellum's.
 
 No third-party binary, assistant state, credentials or dependency bundle is checked in. The Claude Agent SDK and Claude Code keep their own licenses.
 
