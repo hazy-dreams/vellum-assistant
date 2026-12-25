@@ -71,7 +71,6 @@ export const installHostProxyBridge = (
       }
       return result;
     },
-    getSessionToken: () => null,
     getLockfile: getWatchedLockfile,
     onLockfileChange,
     installPresenceMonitor,

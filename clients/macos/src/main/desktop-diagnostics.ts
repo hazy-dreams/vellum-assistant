@@ -41,7 +41,6 @@ configureFeedback({
   getVersionInfo: () => ({ ...getVersionInfo(), releaseChannel }),
   getLogFilePaths,
   getFeatureFlags: () => readSetting("featureFlags"),
-  hasSession: () => false,
 });
 
 configureSentryMain({

@@ -44,11 +44,9 @@ describe("private source packaging", () => {
     expect(config.directories.output).toBe("dist-private");
   });
   test("app code never reaches the macOS Keychain", () => {
-    const users = [...new Glob("src/**/*.ts").scanSync(root)].filter((file) =>
-      /safeStorage|electron-desktop\/(session-token-store|native-auth)/.test(
-        source(file),
-      ),
-    );
+    const users = ["src", "../../packages/electron-desktop/src"]
+      .flatMap((dir) => [...new Glob(`${dir}/**/*.ts`).scanSync(root)])
+      .filter((file) => source(file).includes("safeStorage"));
     expect(users).toEqual([]);
   });
 });

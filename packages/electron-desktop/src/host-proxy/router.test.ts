@@ -11,7 +11,6 @@ const mockGetGuardianAccessToken = mock(
 
 type Lockfile = import("@vellumai/local-mode/contract").Lockfile;
 let lockfileListener: ((lockfile: Lockfile) => void) | null = null;
-let sessionTokenListener: (() => void) | null = null;
 let mockCurrentLockfile: Lockfile = {
   assistants: [],
   activeAssistant: null,
@@ -21,9 +20,6 @@ let mockCurrentLockfile: Lockfile = {
 // router doesn't log for expected firehose traffic.
 const mockLogWarn = mock((..._args: unknown[]) => {});
 const noopLog = (..._args: unknown[]): void => undefined;
-
-// Stub session-token-store
-let mockSessionToken: string | null = "test-session-token";
 
 // Stub the presence monitor, capturing the reporter the router installs so
 // tests can drive reports without a real powerMonitor or poll interval.
@@ -62,18 +58,11 @@ const testRuntime: HostProxyRuntime = {
   acquireGuardianToken: async (assistantId) => {
     return mockGetGuardianAccessToken(assistantId);
   },
-  getSessionToken: () => mockSessionToken,
   getLockfile: () => mockCurrentLockfile,
   onLockfileChange: (listener) => {
     lockfileListener = listener;
     return () => {
       lockfileListener = null;
-    };
-  },
-  onSessionTokenChange: (listener) => {
-    sessionTokenListener = listener;
-    return () => {
-      sessionTokenListener = null;
     };
   },
   installPresenceMonitor: mockInstallPresenceMonitor,
@@ -153,9 +142,7 @@ function releaseEventStreams(): void {
   open?.();
 }
 
-// Mock globalThis.fetch for the /auth/token exchange (local gateway) and the
-// event streams. Cloud connections resolve their org from the lockfile, so
-// they make no token fetch here.
+// Mock globalThis.fetch for the /auth/token exchange and the event streams.
 const originalFetch = globalThis.fetch;
 const mockGatewayTokenFetch = async (input: string | URL | Request) => {
   const url = String(input);
@@ -314,11 +301,11 @@ function capturePresencePosts(): { url: string; body: string }[] {
   return posts;
 }
 
-/** A lockfile with one local and one cloud assistant. */
-const MIXED_LOCKFILE: Lockfile = {
+/** A lockfile with two local assistants. */
+const TWO_LOCAL_LOCKFILE: Lockfile = {
   assistants: [
     { assistantId: "local-1", cloud: "local", resources: { gatewayPort: 9001, daemonPort: 9002 } },
-    { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://platform.vellum.ai" },
+    { assistantId: "local-2", cloud: "local", resources: { gatewayPort: 9003, daemonPort: 9004 } },
   ],
   activeAssistant: "local-1",
 };
@@ -350,13 +337,11 @@ describe("host-proxy-router", () => {
     releaseEventStreams();
     closeEventStreams();
     lockfileListener = null;
-    sessionTokenListener = null;
     mockCurrentLockfile = { assistants: [], activeAssistant: null };
     mockGetGuardianAccessToken.mockReset();
     mockGetGuardianAccessToken.mockImplementation(
       async () => ({ ok: true, accessToken: "test-token" }),
     );
-    mockSessionToken = "test-session-token";
     globalThis.fetch = mockGatewayTokenFetch as typeof globalThis.fetch;
     presenceReporter = null;
     mockInstallPresenceMonitor.mockClear();
@@ -664,253 +649,49 @@ describe("host-proxy-router", () => {
         LOCAL_GATEWAY_TOKEN_RETRY.attempts = originalAttempts;
       }
     });
+
+    test("reconnects when the gatewayPort changes", async () => {
+      installHostProxyBridge(testRuntime);
+      const lockfileOnPort = (gatewayPort: number): Lockfile => ({
+        assistants: [
+          { assistantId: "a1", cloud: "local", resources: { gatewayPort, daemonPort: 9002 } },
+        ],
+        activeAssistant: "a1",
+      });
+
+      lockfileListener?.(lockfileOnPort(9001));
+      await flush();
+      const firstSse = __testing.connections.get("a1")!.sse;
+
+      lockfileListener?.(lockfileOnPort(9003));
+      await flush();
+
+      expect(__testing.connections.get("a1")!.sse).not.toBe(firstSse);
+      expect(__testing.connections.get("a1")!.fingerprint).toBe("local:9003");
+    });
   });
 
-  // -- Cloud lifecycle ----------------------------------------------------
+  // -- Non-local entries ---------------------------------------------------
 
-  describe("cloud lifecycle", () => {
-    test("connects when a cloud assistant with runtimeUrl appears", async () => {
-      installHostProxyBridge(testRuntime);
+  test("never connects a non-local entry, even with a stale gatewayPort", async () => {
+    installHostProxyBridge(testRuntime);
 
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.has("cloud-1")).toBe(true);
-      const conn = __testing.connections.get("cloud-1")!;
-      expect(conn.sse).toBeInstanceOf(HostProxySseClient);
-      expect(conn.poster).toBeInstanceOf(HostProxyPoster);
-      expect(conn.fingerprint).toBe("cloud:https://platform.vellum.ai:");
+    lockfileListener?.({
+      assistants: [
+        {
+          assistantId: "cloud-1",
+          cloud: "vellum",
+          runtimeUrl: "https://platform.example.com",
+          resources: { gatewayPort: 9001, daemonPort: 9002 },
+        },
+        { assistantId: "custom-1", cloud: "custom", runtimeUrl: "https://my-server.example.com" },
+      ],
+      activeAssistant: "cloud-1",
     });
+    await flush();
 
-    test("stamps organizationId from the lockfile into the fingerprint", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-            organizationId: "org-from-lockfile",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe(
-        "cloud:https://platform.vellum.ai:org-from-lockfile",
-      );
-    });
-
-    test("reconnects cloud assistant when organizationId changes", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-            organizationId: "org-a",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-      const firstSse = __testing.connections.get("cloud-1")!.sse;
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-            organizationId: "org-b",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.get("cloud-1")!.sse).not.toBe(firstSse);
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe(
-        "cloud:https://platform.vellum.ai:org-b",
-      );
-    });
-
-    test("skips cloud assistant when no session token is available", async () => {
-      mockSessionToken = null;
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.has("cloud-1")).toBe(false);
-    });
-
-    test("tracks cloud connections when the session token changes", async () => {
-      mockSessionToken = null;
-      mockCurrentLockfile = {
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      };
-      installHostProxyBridge(testRuntime);
-
-      expect(__testing.connections.has("cloud-1")).toBe(false);
-
-      mockSessionToken = "test-session-token";
-      sessionTokenListener?.();
-      await flush();
-      expect(__testing.connections.has("cloud-1")).toBe(true);
-
-      mockSessionToken = null;
-      sessionTokenListener?.();
-      await flush();
-      expect(__testing.connections.has("cloud-1")).toBe(false);
-    });
-
-    test("disconnects cloud assistant when removed from lockfile", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-      expect(__testing.connections.has("cloud-1")).toBe(true);
-
-      lockfileListener?.({ assistants: [], activeAssistant: null });
-      await flush();
-      expect(__testing.connections.has("cloud-1")).toBe(false);
-    });
-
-    test("handles mixed local and cloud assistants", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          { assistantId: "local-1", cloud: "local", resources: { gatewayPort: 9001, daemonPort: 9002 } },
-          { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://platform.vellum.ai" },
-        ],
-        activeAssistant: "local-1",
-      });
-      await flush();
-
-      expect(__testing.connections.has("local-1")).toBe(true);
-      expect(__testing.connections.has("cloud-1")).toBe(true);
-      expect(__testing.connections.get("local-1")!.fingerprint).toBe("local:9001");
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe("cloud:https://platform.vellum.ai:");
-    });
-
-    test("reconnects cloud assistant when runtimeUrl changes", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://old.vellum.ai" },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-      const firstSse = __testing.connections.get("cloud-1")!.sse;
-
-      lockfileListener?.({
-        assistants: [
-          { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://new.vellum.ai" },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.has("cloud-1")).toBe(true);
-      expect(__testing.connections.get("cloud-1")!.sse).not.toBe(firstSse);
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe("cloud:https://new.vellum.ai:");
-    });
-
-    test("ignores non-vellum cloud assistants without resources", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          { assistantId: "custom-1", cloud: "custom", runtimeUrl: "https://my-server.com" },
-        ],
-        activeAssistant: "custom-1",
-      });
-      await flush();
-
-      expect(__testing.connections.has("custom-1")).toBe(false);
-    });
-
-    test("cloud entry with a stale gatewayPort is classified as cloud, not loopback", async () => {
-      installHostProxyBridge(testRuntime);
-
-      lockfileListener?.({
-        assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-            resources: { gatewayPort: 9001, daemonPort: 9002 },
-          },
-        ],
-        activeAssistant: "cloud-1",
-      });
-      await flush();
-
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe(
-        "cloud:https://platform.vellum.ai:",
-      );
-    });
-
-    test("does not duplicate cloud connections on repeated lockfile updates", async () => {
-      installHostProxyBridge(testRuntime);
-
-      const lockfile: Lockfile = {
-        assistants: [
-          { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://platform.vellum.ai" },
-        ],
-        activeAssistant: "cloud-1",
-      };
-
-      lockfileListener?.(lockfile);
-      await flush();
-      const firstSse = __testing.connections.get("cloud-1")!.sse;
-
-      lockfileListener?.(lockfile);
-      await flush();
-      expect(__testing.connections.get("cloud-1")!.sse).toBe(firstSse);
-    });
+    expect(__testing.connections.size).toBe(0);
+    expect(__testing.pendingConnects.size).toBe(0);
   });
 
   // -- Paired isolation ----------------------------------------------------
@@ -1109,7 +890,7 @@ describe("host-proxy-router", () => {
       const presencePosts = capturePresencePosts();
 
       installHostProxyBridge(testRuntime);
-      lockfileListener?.(MIXED_LOCKFILE);
+      lockfileListener?.(TWO_LOCAL_LOCKFILE);
       await flush();
 
       presenceReporter?.("idle");
@@ -1117,7 +898,7 @@ describe("host-proxy-router", () => {
 
       expect(presencePosts.map((post) => post.url).sort()).toEqual([
         "http://127.0.0.1:9001/v1/clients/presence",
-        "https://platform.vellum.ai/v1/assistants/cloud-1/clients/presence",
+        "http://127.0.0.1:9003/v1/clients/presence",
       ]);
       expect(JSON.parse(presencePosts[0]!.body)).toEqual({ state: "idle" });
     });
@@ -1131,15 +912,15 @@ describe("host-proxy-router", () => {
       // Nothing was connected when the report fired.
       expect(presencePosts).toEqual([]);
 
-      lockfileListener?.(MIXED_LOCKFILE);
+      lockfileListener?.(TWO_LOCAL_LOCKFILE);
       await flush();
 
       // Both are told the cached state as they join rather than waiting out
-      // the next poll tick. The local one connects asynchronously, so it is
-      // the case the install-time report cannot reach.
+      // the next poll tick. They connect asynchronously, so the install-time
+      // report cannot reach them.
       expect(presencePosts.map((post) => post.url).sort()).toEqual([
         "http://127.0.0.1:9001/v1/clients/presence",
-        "https://platform.vellum.ai/v1/assistants/cloud-1/clients/presence",
+        "http://127.0.0.1:9003/v1/clients/presence",
       ]);
       expect(JSON.parse(presencePosts[0]!.body)).toEqual({ state: "idle" });
     });
@@ -1152,7 +933,7 @@ describe("host-proxy-router", () => {
       presenceReporter?.("idle");
       await flush();
 
-      lockfileListener?.(MIXED_LOCKFILE);
+      lockfileListener?.(TWO_LOCAL_LOCKFILE);
       await flush();
 
       // Both connections exist and have called connect(), but no stream is up
@@ -1165,7 +946,7 @@ describe("host-proxy-router", () => {
 
       expect(presencePosts.map((post) => post.url).sort()).toEqual([
         "http://127.0.0.1:9001/v1/clients/presence",
-        "https://platform.vellum.ai/v1/assistants/cloud-1/clients/presence",
+        "http://127.0.0.1:9003/v1/clients/presence",
       ]);
       expect(JSON.parse(presencePosts[0]!.body)).toEqual({ state: "idle" });
     });
@@ -1177,9 +958,9 @@ describe("host-proxy-router", () => {
       presenceReporter?.("idle");
       lockfileListener?.({
         assistants: [
-          { assistantId: "cloud-1", cloud: "vellum", runtimeUrl: "https://platform.vellum.ai" },
+          { assistantId: "a1", cloud: "local", resources: { gatewayPort: 9001, daemonPort: 9002 } },
         ],
-        activeAssistant: "cloud-1",
+        activeAssistant: "a1",
       });
       await flush();
       expect(presencePosts).toHaveLength(1);
@@ -1217,7 +998,7 @@ describe("host-proxy-router", () => {
       const presencePosts = capturePresencePosts();
 
       installHostProxyBridge(testRuntime);
-      lockfileListener?.(MIXED_LOCKFILE);
+      lockfileListener?.(TWO_LOCAL_LOCKFILE);
       await flush();
 
       // No observed state means no claim about presence, which is the
@@ -1241,9 +1022,9 @@ describe("host-proxy-router", () => {
         throw new Error("powerMonitor unavailable");
       });
 
-      // The bridge installs inside app.whenReady() ahead of the tray, native
-      // auth, and the main window, so a throw escaping here would cost the
-      // user the app for the sake of a notification optimization.
+      // The bridge installs inside app.whenReady() ahead of the tray and
+      // the main window, so a throw escaping here would cost the user the app
+      // for the sake of a notification optimization.
       let teardown: (() => void) | undefined;
       expect(() => {
         teardown = installHostProxyBridge(testRuntime);
@@ -1252,10 +1033,10 @@ describe("host-proxy-router", () => {
       expect(__testing.executors.has("host_bash")).toBe(true);
       expect(__testing.executors.has("host_browser")).toBe(true);
 
-      lockfileListener?.(MIXED_LOCKFILE);
+      lockfileListener?.(TWO_LOCAL_LOCKFILE);
       await flush();
       expect(__testing.connections.has("local-1")).toBe(true);
-      expect(__testing.connections.has("cloud-1")).toBe(true);
+      expect(__testing.connections.has("local-2")).toBe(true);
 
       expect(() => teardown?.()).not.toThrow();
       expect(mockPresenceTeardown).not.toHaveBeenCalled();
@@ -1734,40 +1515,30 @@ describe("host-proxy-router", () => {
       const presencePosts = capturePresencePosts();
 
       installHostProxyBridge(testRuntime);
-      const stale = addParkedPresenceConnection(
-        "cloud-1",
-        "cloud:https://platform.vellum.ai:org-a",
-      );
+      const stale = addParkedPresenceConnection("a1", "local:9001");
 
       presenceReporter?.("active");
       await flush();
       expect(stale.started).toEqual(["active"]);
-      const queued = __testing.presencePostQueues.get("cloud-1");
+      const queued = __testing.presencePostQueues.get("a1");
       expect(queued).toBeDefined();
 
-      // Same endpoint, new organizationId: the router rebuilds the connection
-      // while the old post is still out against that very daemon.
+      // Same assistant, new gatewayPort: the router rebuilds the connection
+      // while the old post is still out.
       lockfileListener?.({
         assistants: [
-          {
-            assistantId: "cloud-1",
-            cloud: "vellum",
-            runtimeUrl: "https://platform.vellum.ai",
-            organizationId: "org-b",
-          },
+          { assistantId: "a1", cloud: "local", resources: { gatewayPort: 9003, daemonPort: 9004 } },
         ],
-        activeAssistant: "cloud-1",
+        activeAssistant: "a1",
       });
       await flush();
       presenceReporter?.("away");
       await flush();
 
-      expect(__testing.connections.get("cloud-1")!.fingerprint).toBe(
-        "cloud:https://platform.vellum.ai:org-b",
-      );
+      expect(__testing.connections.get("a1")!.fingerprint).toBe("local:9003");
       // Same queue object, so the fresh connection's seed waited its turn
       // instead of opening a second post.
-      expect(__testing.presencePostQueues.get("cloud-1")).toBe(queued);
+      expect(__testing.presencePostQueues.get("a1")).toBe(queued);
       expect(presencePosts).toEqual([]);
 
       await stale.release();

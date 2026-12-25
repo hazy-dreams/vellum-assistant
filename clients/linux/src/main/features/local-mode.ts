@@ -7,7 +7,6 @@ import {
   installLocalMode,
   LOCAL_MODE_CLI,
   LOCAL_MODE_PATHS,
-  LOCAL_MODE_SESSION,
 } from "@vellumai/electron-desktop/local-mode";
 import { refreshLockfileNow } from "@vellumai/electron-desktop/lockfile-watcher";
 
@@ -20,14 +19,12 @@ const localModeFeature: CapabilityModule<DesktopCapabilityRegistry> = {
     installLinuxLocalModeProviders(capabilities);
     const cli = capabilities.require(LOCAL_MODE_CLI);
     const paths = capabilities.require(LOCAL_MODE_PATHS);
-    const session = capabilities.require(LOCAL_MODE_SESSION);
 
     configureLocalMode({
       cli,
       handle,
       paths,
       refreshLockfile: refreshLockfileNow,
-      session,
     });
     installLocalMode();
   },

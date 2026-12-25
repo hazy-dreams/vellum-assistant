@@ -6,9 +6,7 @@ import type { DesktopCapabilityRegistry } from "@vellumai/electron-desktop/capab
 import {
   LOCAL_MODE_CLI,
   LOCAL_MODE_PATHS,
-  LOCAL_MODE_SESSION,
 } from "@vellumai/electron-desktop/local-mode";
-import { getSessionToken } from "@vellumai/electron-desktop/session-token-store";
 import {
   resolveConfigDir,
   resolveEnvironmentName,
@@ -49,5 +47,4 @@ export const installLinuxLocalModeProviders = (
     environment: resolveEnvironmentName(process.env),
     lockfilePaths: resolveLockfilePaths(process.env),
   });
-  registry.provide(LOCAL_MODE_SESSION, { getToken: getSessionToken });
 };

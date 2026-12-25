@@ -34,12 +34,6 @@ export const PERMISSIONS_OPEN_SETTINGS = "vellum:permissions:openSettings";
 export const PERMISSIONS_QUIT_AND_REOPEN = "vellum:permissions:quitAndReopen";
 export const PERMISSIONS_STATE_EVENT = "vellum:permissions:state";
 
-// Auth
-export const AUTH_START_OAUTH = "vellum:auth:startOAuth";
-export const AUTH_CANCEL_OAUTH = "vellum:auth:cancelOAuth";
-export const AUTH_GET_SESSION_TOKEN = "vellum:auth:getSessionToken";
-export const AUTH_SIGN_OUT = "vellum:auth:signOut";
-
 // Hotkeys
 export const HOTKEYS_GET = "vellum:hotkeys:get";
 export const HOTKEYS_SET = "vellum:hotkeys:set";
