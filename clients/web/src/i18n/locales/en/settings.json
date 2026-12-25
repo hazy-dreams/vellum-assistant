@@ -96,6 +96,7 @@
   "assistantBackups": {
     "columnCreated": "Created",
     "columnReady": "Ready",
+    "columnSize": "Size",
     "columnSnapshotName": "Snapshot Name",
     "columnType": "Type",
     "copyFailed": "Couldn't copy the snapshot name.",
@@ -121,12 +122,32 @@
     "restore": "Restore",
     "restoreFailedToast": "Failed to restore backup.",
     "restoreMessage": "Restore from backup \"{name}\"?\n\nThe assistant will be temporarily unavailable during the restore.",
+    "restoreSuccessRestartToast": "Backup restored. Restart your assistant from the General tab to finish.",
     "restoreSuccessToast": "Backup restored successfully.",
     "restoreTitle": "Restore Backup",
     "typeDoctor": "Doctor",
+    "typeManual": "Manual",
     "typePointInTime": "Point-in-time",
+    "typePreTeleport": "Before teleport",
+    "typePreUpgrade": "Before upgrade",
     "typePreview": "Preview",
     "typeScheduled": "Scheduled"
+  },
+  "backupSchedule": {
+    "lastRun": "Last backup",
+    "loadFailed": "Couldn't load the backup schedule.",
+    "never": "Never",
+    "nextRun": "Next backup",
+    "off": "Off",
+    "saveFailedToast": "Couldn't change automatic backups.",
+    "soon": "In the next few minutes",
+    "toggleHelper": "Backs up {hours, plural, one {every hour} other {every # hours}} and keeps {count, plural, one {the newest one} other {the newest #}}.",
+    "toggleLabel": "Automatic backups"
+  },
+  "backupsPanel": {
+    "loginNotice": "Log in to the Vellum platform to manage backups.",
+    "subtitle": "Saved copies of your assistant's data. You can restore from any of them.",
+    "title": "Backups"
   },
   "assistantLifecyclePanel": {
     "allAssistantsSubtitle": "{count, plural, one {# assistant found.} other {# assistants found.}}",
@@ -661,10 +682,8 @@
     "useDesktopApp": "Export from the Vellum desktop app on the computer running this assistant."
   },
   "debugControlsPanel": {
-    "backups": "Backups",
     "loadFailedToast": "Failed to load assistant info",
     "loading": "Loading assistant info...",
-    "loginNotice": "Log in to the Vellum platform to manage backups.",
     "noAssistant": "No assistant found. Hatch an assistant to access debug controls.",
     "onboardingClearedToast": "Onboarding flags cleared.",
     "replay": "Replay",
@@ -672,7 +691,7 @@
     "replayTitle": "Replay onboarding (Vellum-only)",
     "restartDescription": "Restart the assistant machine. It will be briefly unavailable during the restart.",
     "restartTitle": "Restart Assistant",
-    "subtitle": "Manage backups, restart your assistant, or enter Recovery Mode to connect to the debug terminal.",
+    "subtitle": "Restart your assistant, or enter Recovery Mode to connect to the debug terminal.",
     "title": "General"
   },
   "deleteAccountSection": {
@@ -2438,7 +2457,8 @@
       "doctor": "Doctor",
       "database": "Database",
       "conversations": "Conversations",
-      "tones": "Tone lab"
+      "tones": "Tone lab",
+      "backups": "Backups"
     }
   },
   "debugDatabasePanel": {

@@ -1,4 +1,5 @@
 import packageJson from "../package.json" with { type: "json" };
+import { CLI_BACKUP_KINDS } from "@vellumai/environments/backups-dir";
 import {
   TWILIO_MEDIA_STREAM_WEBHOOK_PATH,
   TWILIO_STATUS_WEBHOOK_PATH,
@@ -4353,47 +4354,44 @@ export function buildSchema(): Record<string, unknown> {
               description: "Backup snapshots listed",
               content: {
                 "application/json": {
-                  schema: {
-                    type: "object",
-                    required: ["local", "offsite"],
-                    properties: {
-                      local: {
-                        type: "object",
-                        required: ["directory", "snapshots"],
-                        properties: {
-                          directory: { type: "string" },
-                          snapshots: {
-                            type: "array",
-                            items: {
-                              $ref: "#/components/schemas/BackupSnapshot",
-                            },
-                          },
-                        },
-                      },
-                      offsite: {
-                        type: "array",
-                        items: {
-                          type: "object",
-                          required: ["directory", "encrypted", "snapshots"],
-                          properties: {
-                            directory: { type: "string" },
-                            encrypted: { type: "boolean" },
-                            snapshots: {
-                              type: "array",
-                              items: {
-                                $ref: "#/components/schemas/BackupSnapshot",
-                              },
-                            },
-                          },
-                        },
-                      },
-                    },
-                  },
+                  schema: { $ref: "#/components/schemas/BackupList" },
                 },
               },
             },
             "401": {
               description: "Unauthorized — missing or invalid bearer token",
+            },
+            "403": { description: "Insufficient scope" },
+            "500": { description: "Internal server error" },
+          },
+        },
+      },
+      "/v1/assistants/{assistantId}/backups": {
+        get: {
+          summary: "List backup snapshots (assistant-scoped)",
+          description:
+            "Same as GET /v1/backups. `assistantId` picks whose CLI backups to list.",
+          operationId: "assistantBackupsList",
+          security: [{ BearerAuth: [] }],
+          parameters: [
+            {
+              name: "assistantId",
+              in: "path",
+              required: true,
+              schema: { type: "string" },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Backup snapshots listed",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/BackupList" },
+                },
+              },
+            },
+            "401": {
+              description: "Unauthorized: missing or invalid bearer token",
             },
             "403": { description: "Insufficient scope" },
             "500": { description: "Internal server error" },
@@ -4438,6 +4436,43 @@ export function buildSchema(): Record<string, unknown> {
               description: "A backup snapshot is already in progress",
             },
             "500": { description: "Internal server error" },
+          },
+        },
+      },
+      "/v1/backups/restore": {
+        post: {
+          summary: "Restore a backup snapshot",
+          description:
+            "Forwards to the daemon, which replaces the workspace with the snapshot at `path`. Stays open until the restore finishes, up to an hour.",
+          operationId: "backupsRestore",
+          security: [{ BearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["path"],
+                  properties: { path: { type: "string" } },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Backup restored",
+              content: {
+                "application/json": {
+                  schema: { type: "object", additionalProperties: true },
+                },
+              },
+            },
+            "400": { description: "Missing path, or not a backup" },
+            "401": {
+              description: "Unauthorized: missing or invalid bearer token",
+            },
+            "403": { description: "Insufficient scope" },
+            "500": { description: "Restore failed" },
           },
         },
       },
@@ -4560,6 +4595,69 @@ export function buildSchema(): Record<string, unknown> {
     },
     components: {
       schemas: {
+        BackupList: {
+          type: "object",
+          required: ["local", "offsite", "cli"],
+          properties: {
+            local: {
+              type: "object",
+              required: ["directory", "snapshots"],
+              properties: {
+                directory: { type: "string" },
+                snapshots: {
+                  type: "array",
+                  items: {
+                    $ref: "#/components/schemas/BackupSnapshot",
+                  },
+                },
+              },
+            },
+            cli: {
+              type: "object",
+              description:
+                "Backups the vellum CLI made of this assistant, such as the one before each upgrade.",
+              required: ["directory", "snapshots"],
+              properties: {
+                directory: { type: "string" },
+                snapshots: {
+                  type: "array",
+                  items: {
+                    allOf: [
+                      { $ref: "#/components/schemas/BackupSnapshot" },
+                      {
+                        type: "object",
+                        required: ["kind"],
+                        properties: {
+                          kind: {
+                            type: "string",
+                            enum: [...CLI_BACKUP_KINDS],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            offsite: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["directory", "encrypted", "snapshots"],
+                properties: {
+                  directory: { type: "string" },
+                  encrypted: { type: "boolean" },
+                  snapshots: {
+                    type: "array",
+                    items: {
+                      $ref: "#/components/schemas/BackupSnapshot",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         BackupSnapshot: {
           type: "object",
           required: [

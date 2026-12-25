@@ -3687,8 +3687,8 @@ paths:
       operationId: backup_status_get
       summary: Show backup status and next-run timing
       description:
-        Reports enabled/disabled state, interval and retention, last-run and next-run timing from the
-        backup:last_run_at checkpoint, local snapshot count, and per-destination reachability and snapshot counts. When
+        Reports enabled/disabled state, interval and retention, last-run and next-run timing from the newest local
+        snapshot, local snapshot count, and per-destination reachability and snapshot counts. When
         `backup.offsite.enabled` is false the `offsite` array is empty and `offsiteEnabled` is false.
       tags:
         - backups
@@ -3840,8 +3840,9 @@ paths:
       summary: Restore from a backup snapshot
       description:
         "Restores a snapshot into the workspace. Destructive: the underlying commit flow backs up existing files
-        before overwriting. The daemon closes the live SQLite handle before writing and invalidates its config/trust
-        caches afterwards. Credentials are NOT included — users re-authenticate integrations after a restore."
+        before overwriting. The daemon closes the live SQLite handle before writing and invalidates its config cache
+        afterwards. Restart the assistant after restoring a backup from an older version, because its database is only
+        updated at startup. Credentials are NOT included, so users re-authenticate integrations after a restore."
       tags:
         - backups
       requestBody:

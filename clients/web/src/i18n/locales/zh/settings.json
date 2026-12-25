@@ -96,6 +96,7 @@
   "assistantBackups": {
     "columnCreated": "创建时间",
     "columnReady": "就绪",
+    "columnSize": "大小",
     "columnSnapshotName": "快照名称",
     "columnType": "类型",
     "copyFailed": "无法复制快照名称。",
@@ -121,12 +122,32 @@
     "restore": "恢复",
     "restoreFailedToast": "恢复备份失败。",
     "restoreMessage": "从备份“{name}”恢复吗？\n\n恢复期间助手将暂时不可用。",
+    "restoreSuccessRestartToast": "备份已恢复。请在“常规”标签页中重启您的助手以完成操作。",
     "restoreSuccessToast": "备份恢复成功。",
     "restoreTitle": "恢复备份",
     "typeDoctor": "诊断",
+    "typeManual": "手动",
     "typePointInTime": "时间点",
+    "typePreTeleport": "迁移前",
+    "typePreUpgrade": "升级前",
     "typePreview": "预览",
     "typeScheduled": "计划"
+  },
+  "backupSchedule": {
+    "lastRun": "上次备份",
+    "loadFailed": "无法加载备份计划。",
+    "never": "从未",
+    "nextRun": "下次备份",
+    "off": "已关闭",
+    "saveFailedToast": "无法更改自动备份。",
+    "soon": "几分钟内",
+    "toggleHelper": "每 {hours, plural, other {# 小时}}备份一次，保留最新的 {count, plural, other {# 个}}。",
+    "toggleLabel": "自动备份"
+  },
+  "backupsPanel": {
+    "loginNotice": "登录 Vellum 平台以管理备份。",
+    "subtitle": "助手数据的已保存副本。您可以从任意一个恢复。",
+    "title": "备份"
   },
   "assistantLifecyclePanel": {
     "allAssistantsSubtitle": "{count, plural, other {# 个助手已找到。}}",
@@ -654,10 +675,8 @@
     "useDesktopApp": "请在运行此助手的电脑上，通过 Vellum 桌面应用导出。"
   },
   "debugControlsPanel": {
-    "backups": "备份",
     "loadFailedToast": "加载助手信息失败",
     "loading": "正在加载助手信息...",
-    "loginNotice": "登录 Vellum 平台以管理备份。",
     "noAssistant": "未找到助手。孵化一个助手以访问调试控制。",
     "onboardingClearedToast": "新手引导标记已清除。",
     "replay": "重播",
@@ -665,7 +684,7 @@
     "replayTitle": "重播新手引导（仅限 Vellum）",
     "restartDescription": "重启助手机器。重启期间它将暂时不可用。",
     "restartTitle": "重启助手",
-    "subtitle": "管理备份、重启您的助手，或进入恢复模式以连接到调试终端。",
+    "subtitle": "重启您的助手，或进入恢复模式以连接到调试终端。",
     "title": "通用"
   },
   "deleteAccountSection": {
@@ -2333,7 +2352,8 @@
       "doctor": "诊断",
       "database": "数据库",
       "conversations": "会话",
-      "tones": "音效实验室"
+      "tones": "音效实验室",
+      "backups": "备份"
     }
   },
   "debugDatabasePanel": {

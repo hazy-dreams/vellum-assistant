@@ -333,6 +333,7 @@ export interface AssistantBackup {
   created_at: string;
   ready_to_use: boolean;
   backup_type: string;
+  size_bytes?: number;
   /** Full path to the snapshot file — used by daemon SDK restore. */
   path?: string;
 }
@@ -347,6 +348,8 @@ interface DaemonSnapshot {
   created_at: string;
   size_bytes: number;
   encrypted: boolean;
+  /** Set on backups the `vellum` CLI made, such as the one before an upgrade. */
+  kind?: string;
 }
 
 function parseDaemonBackups(data: unknown): AssistantBackup[] {
@@ -365,42 +368,27 @@ function parseDaemonBackups(data: unknown): AssistantBackup[] {
   const body = raw as {
     local?: { snapshots?: DaemonSnapshot[] };
     offsite?: Array<{ snapshots?: DaemonSnapshot[] }>;
+    cli?: { snapshots?: DaemonSnapshot[] };
   };
 
-  const snapshots: AssistantBackup[] = [];
+  const pools = [
+    body.local,
+    body.cli,
+    ...(Array.isArray(body.offsite) ? body.offsite : []),
+  ];
 
-  const localSnapshots = body.local?.snapshots;
-  if (Array.isArray(localSnapshots)) {
-    for (const s of localSnapshots) {
-      snapshots.push({
-        snapshot_name: s.filename,
-        pvc: "",
-        created_at: s.created_at,
-        ready_to_use: true,
-        backup_type: "scheduled",
-        path: s.path,
-      });
-    }
-  }
-
-  if (Array.isArray(body.offsite)) {
-    for (const dest of body.offsite) {
-      if (Array.isArray(dest.snapshots)) {
-        for (const s of dest.snapshots) {
-          snapshots.push({
-            snapshot_name: s.filename,
-            pvc: "",
-            created_at: s.created_at,
-            ready_to_use: !s.encrypted,
-            backup_type: "scheduled",
-            path: s.path,
-          });
-        }
-      }
-    }
-  }
-
-  return snapshots;
+  return pools
+    .flatMap((pool) => (Array.isArray(pool?.snapshots) ? pool.snapshots : []))
+    .map((s) => ({
+      snapshot_name: s.filename,
+      pvc: "",
+      created_at: s.created_at,
+      ready_to_use: !s.encrypted,
+      backup_type: s.kind ?? "scheduled",
+      size_bytes: s.size_bytes,
+      path: s.path,
+    }))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
 function parsePlatformBackups(data: unknown): AssistantBackup[] {

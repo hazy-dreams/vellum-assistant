@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 
+import { lockBackup } from "@vellumai/environments/backup-lock";
 import { getBackupsDir } from "@vellumai/environments/backups-dir";
 
 import type { AssistantEntry } from "../lib/assistant-config.js";
@@ -221,6 +222,9 @@ export async function backup(): Promise<void> {
 
   // Write the archive to disk
   writeFileSync(outputPath, data);
+  if (!outputArg) {
+    lockBackup(outputPath);
+  }
 
   // Print success
   const manifestSha = response.headers.get("X-Vbundle-Manifest-Sha256");
@@ -391,6 +395,9 @@ async function backupPlatform(
     outputArg || join(getBackupsDir(), `${name}-${isoTimestamp}.vbundle`);
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, data);
+  if (!outputArg) {
+    lockBackup(outputPath);
+  }
 
   // Step 6 — Print success. Manifest SHA is included only if the runtime
   // surfaced it via the unified job result; the export-to-gcs runtime

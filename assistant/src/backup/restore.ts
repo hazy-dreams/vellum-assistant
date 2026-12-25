@@ -5,42 +5,32 @@
  * `.vbundle.enc` files must be restored through the gateway, which owns the
  * backup encryption key (ATL-397).
  *
- * Restore is a thin wrapper around `commitImport` in
- * `runtime/migrations/vbundle-importer.ts`, which handles bundle validation,
- * workspace clearing, per-file backup-before-overwrite, and writing files.
- *
- * `restoreFromSnapshot` closes the live SQLite singleton via `resetDb()`
- * before the commit step so the daemon's DB handle is released before
- * `assistant.db` is overwritten on disk.
+ * Restore is a thin wrapper around `streamCommitImport` in
+ * `runtime/migrations/vbundle-streaming-importer.ts`, which validates the
+ * bundle, stages it beside the live files, closes the live SQLite singleton and
+ * swaps the workspace. It reads the snapshot as a stream, so a multi-gigabyte
+ * backup never has to fit in memory.
  *
  * Credentials are intentionally excluded from backups — they live in the OS
  * keychain / CES and are not restored by this path.
  */
 
+import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-import { resetDb } from "../persistence/db-connection.js";
 import type { PathResolver } from "../runtime/migrations/vbundle-import-analyzer.js";
-import {
-  evaluateRuntimeCompatibility,
-  formatRuntimeCompatibilityMessage,
-} from "../runtime/migrations/vbundle-import-policy.js";
-import { commitImport } from "../runtime/migrations/vbundle-importer.js";
+import { formatRuntimeCompatibilityMessage } from "../runtime/migrations/vbundle-import-policy.js";
+import { streamCommitImport } from "../runtime/migrations/vbundle-streaming-importer.js";
 import type { ManifestType } from "../runtime/migrations/vbundle-validator.js";
 import { validateVBundle } from "../runtime/migrations/vbundle-validator.js";
-import { APP_VERSION } from "../version.js";
 
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
 
-type CommitImpl = typeof commitImport;
-
 interface RestoreOptions {
   pathResolver: PathResolver;
-  workspaceDir?: string;
-  commitImpl?: CommitImpl;
-  resetDbImpl?: () => void;
+  workspaceDir: string;
 }
 
 export interface RestoreResult {
@@ -83,75 +73,34 @@ export async function restoreFromSnapshot(
     );
   }
 
-  const {
-    pathResolver,
-    workspaceDir,
-    commitImpl = commitImport,
-    resetDbImpl = resetDb,
-  } = opts;
-
-  const fileData = await readFile(snapshotPath);
-
-  const validation = validateVBundle(fileData);
-  if (!validation.is_valid || !validation.manifest || !validation.entries) {
-    const summary = validation.errors
-      .map((e) => `${e.code}: ${e.message}`)
-      .join("; ");
-    throw new Error(`Snapshot failed validation: ${summary}`);
-  }
-
-  // Pre-check runtime-version compat before the DB close/reopen cycle.
-  // commitImport runs the same gate as defense-in-depth for callers that
-  // don't pre-check; we run it here too so an incompatible bundle short-
-  // circuits before resetDbImpl().
-  const compatResult = evaluateRuntimeCompatibility(
-    validation.manifest.compatibility,
-    APP_VERSION,
+  const source = createReadStream(snapshotPath);
+  const result = await streamCommitImport({ source, ...opts }).finally(() =>
+    source.destroy(),
   );
-  if (!compatResult.ok) {
-    throw new Error(
-      `Snapshot restore failed: ${formatRuntimeCompatibilityMessage(
-        compatResult.bundle_compat,
-        compatResult.runtime_version,
-      )}`,
-    );
-  }
 
-  resetDbImpl();
-
-  const commitResult = commitImpl({
-    archiveData: fileData,
-    pathResolver,
-    preValidatedManifest: validation.manifest,
-    preValidatedEntries: validation.entries,
-    workspaceDir,
-  });
-
-  if (!commitResult.ok) {
-    let message: string;
-    switch (commitResult.reason) {
+  if (!result.ok) {
+    switch (result.reason) {
       case "validation_failed":
-        message = commitResult.errors
-          .map((e) => `${e.code}: ${e.message}`)
-          .join("; ");
-        break;
-      case "extraction_failed":
-      case "write_failed":
-        message = commitResult.message;
-        break;
-      case "version_incompatible":
-        message = formatRuntimeCompatibilityMessage(
-          commitResult.bundle_compat,
-          commitResult.runtime_version,
+        throw new Error(
+          `Snapshot failed validation: ${result.errors
+            .map((e) => `${e.code}: ${e.message}`)
+            .join("; ")}`,
         );
-        break;
+      case "version_incompatible":
+        throw new Error(
+          `Snapshot restore failed: ${formatRuntimeCompatibilityMessage(
+            result.bundle_compat,
+            result.runtime_version,
+          )}`,
+        );
+      default:
+        throw new Error(`Snapshot restore failed: ${result.message}`);
     }
-    throw new Error(`Snapshot restore failed: ${message}`);
   }
 
   return {
-    manifest: commitResult.report.manifest,
-    restoredFiles: commitResult.report.summary.total_files,
+    manifest: result.report.manifest,
+    restoredFiles: result.report.summary.total_files,
   };
 }
 

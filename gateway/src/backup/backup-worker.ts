@@ -22,6 +22,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
+import { lockBackup } from "@vellumai/environments/backup-lock";
+
 import { mintServiceToken } from "../auth/token-exchange.js";
 import { readConfigFileOrEmpty } from "../config-file-utils.js";
 import { fetchImpl } from "../fetch.js";
@@ -278,8 +280,15 @@ async function performBackup(
       now,
     );
 
-    // Apply retention
-    await pruneLocalSnapshots(localDir, config.retention);
+    // Apply retention, then lock what is left. Locking comes after the offsite
+    // copies because a copy of a locked file is locked too. Locking every kept
+    // snapshot also covers any that an earlier run left unlocked.
+    const { kept } = await pruneLocalSnapshots(localDir, config.retention);
+    for (const entry of kept) {
+      if (!lockBackup(entry.path) && process.platform === "darwin") {
+        log.warn({ path: entry.path }, "Could not lock backup snapshot");
+      }
+    }
     await pruneOffsiteSnapshotsInAll(destinations, config.retention);
 
     log.info(

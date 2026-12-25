@@ -1,13 +1,10 @@
-import { HardDrive, Loader2, RotateCw, Wrench } from "lucide-react";
+import { Loader2, RotateCw, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { type Assistant, getAssistant } from "@/assistant/api";
-import { PlatformLoginNotice } from "@/components/platform-login-notice";
-import { AssistantBackups } from "@/domains/settings/components/assistant-backups";
 import { RecoveryModeControls } from "@/domains/settings/components/recovery-mode-controls";
 import { RestartAssistant } from "@/domains/settings/components/restart-assistant";
-import { usePlatformGate } from "@/hooks/use-platform-gate";
 import { useTranslation } from "@/i18n";
 import { isVellumStaff } from "@/lib/auth/staff";
 import { captureError } from "@/lib/sentry/capture-error";
@@ -21,7 +18,6 @@ export function DebugControlsPanel() {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const user = useAuthStore.use.user();
-  const platformGate = usePlatformGate();
   const showInternalControls = isVellumStaff(user);
 
   const [assistant, setAssistant] = useState<Assistant | null>(null);
@@ -129,23 +125,6 @@ export function DebugControlsPanel() {
                   {t("debugControlsPanel.replay")}
                 </Button>
               </div>
-            </div>
-          )}
-
-          {platformGate === "disabled" && (
-            <PlatformLoginNotice>
-              {t("debugControlsPanel.loginNotice")}
-            </PlatformLoginNotice>
-          )}
-          {platformGate !== "disabled" && (
-            <div className="rounded-lg border border-[var(--border-base)] px-4 py-3 dark:border-[var(--border-base)]">
-              <div className="mb-3 flex items-center gap-2">
-                <HardDrive className="h-4 w-4 text-[var(--content-secondary)]" />
-                <h3 className="text-body-medium-default text-[var(--content-default)]">
-                  {t("debugControlsPanel.backups")}
-                </h3>
-              </div>
-              <AssistantBackups assistantId={assistant.id} />
             </div>
           )}
         </div>

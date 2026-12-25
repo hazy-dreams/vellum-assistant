@@ -157,7 +157,7 @@ Examples:
       description: "Show backup status and next-run timing",
       helpText: `
 Reports enabled/disabled state, interval and retention, last-run and next-run
-timing (from the backup:last_run_at memory checkpoint), and a per-destination
+timing (from the newest local snapshot), and a per-destination
 reachability probe. Unreachable destinations (parent directory missing, e.g.
 iCloud Drive not enabled or external volume unplugged) are flagged
 [unreachable] and skipped by the worker.

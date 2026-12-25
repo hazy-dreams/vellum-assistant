@@ -22,6 +22,7 @@ import {
 } from "@/domains/settings/teleport/managed-export";
 import { requestSignedDownloadUrl } from "@/domains/settings/teleport/platform-migration-client";
 import { TeleportError } from "@/domains/settings/teleport/teleport-types";
+import { formatBackupTime } from "@/domains/settings/utils/format-backup-time";
 import {
   useActiveAssistantIsPlatformHosted,
   usePlatformGate,
@@ -30,6 +31,7 @@ import { useTranslation } from "@/i18n";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { captureError } from "@/lib/sentry/capture-error";
 import { saveFile } from "@/runtime/native-file";
+import { formatFileSize } from "@/utils/format-file-size";
 import { Button } from "@vellumai/design-library/components/button";
 import { ConfirmDialog } from "@vellumai/design-library/components/confirm-dialog";
 import { type TagTone, Tag } from "@vellumai/design-library/components/tag";
@@ -57,32 +59,23 @@ function BackupTypeBadge({ type }: { type: string }) {
     label = t("assistantBackups.typePreview");
   } else if (type === "doctor") {
     label = t("assistantBackups.typeDoctor");
+  } else if (type === "pre-upgrade") {
+    label = t("assistantBackups.typePreUpgrade");
+  } else if (type === "pre-teleport") {
+    label = t("assistantBackups.typePreTeleport");
+  } else if (type === "manual") {
+    label = t("assistantBackups.typeManual");
   }
   return <Tag tone={BACKUP_TYPE_TONE[type] ?? "neutral"}>{label}</Tag>;
 }
 
-function formatTimestamp(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "—";
-  }
-  let str = String(value);
-  if (!/Z|[+-]\d{2}:?\d{2}$/.test(str)) {
-    str = str + "Z";
-  }
-  const d = new Date(str);
-  if (Number.isNaN(d.getTime())) {
-    return "—";
-  }
-  return d.toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-export function AssistantBackups({ assistantId }: { assistantId: string }) {
+export function AssistantBackups({
+  assistantId,
+  onBackupCreated,
+}: {
+  assistantId: string;
+  onBackupCreated?: () => void;
+}) {
   const { t } = useTranslation("settings");
   const [resolvedId, setResolvedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -168,7 +161,11 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
     try {
       const result = await restoreAssistantBackup(assistantId, backup);
       if (result.ok) {
-        toast.success(t("assistantBackups.restoreSuccessToast"));
+        toast.success(
+          isPlatformHosted
+            ? t("assistantBackups.restoreSuccessToast")
+            : t("assistantBackups.restoreSuccessRestartToast"),
+        );
         setRefreshKey((k) => k + 1);
       } else {
         const detail =
@@ -182,7 +179,7 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
     } finally {
       setRestoringSnapshot(null);
     }
-  }, [assistantId, pendingBackup, t]);
+  }, [assistantId, isPlatformHosted, pendingBackup, t]);
 
   const handleCreateBackup = useCallback(async () => {
     setCreatingBackup(true);
@@ -191,6 +188,7 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
       if (result.ok) {
         toast.success(t("assistantBackups.createSuccessToast"));
         setRefreshKey((k) => k + 1);
+        onBackupCreated?.();
       } else {
         const detail =
           typeof result.error?.detail === "string"
@@ -203,7 +201,7 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
     } finally {
       setCreatingBackup(false);
     }
-  }, [assistantId, t]);
+  }, [assistantId, onBackupCreated, t]);
 
   const handleExportConfirm = useCallback(async () => {
     const target = exportTarget;
@@ -334,11 +332,12 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
           <table className="w-full table-fixed text-body-medium-lighter">
             <thead>
               <tr className="border-b border-[var(--border-base)] text-left text-body-small-default text-[var(--content-secondary)]">
-                <th className="w-[35%] pb-2 pr-4">{t("assistantBackups.columnSnapshotName")}</th>
-                <th className="w-[13%] pb-2 pr-4">{t("assistantBackups.columnType")}</th>
-                <th className="w-[12%] pb-2 pr-4">{t("assistantBackups.columnReady")}</th>
+                <th className="w-[29%] pb-2 pr-4">{t("assistantBackups.columnSnapshotName")}</th>
+                <th className="w-[16%] pb-2 pr-4">{t("assistantBackups.columnType")}</th>
+                <th className="w-[10%] pb-2 pr-4">{t("assistantBackups.columnReady")}</th>
+                <th className="w-[10%] pb-2 pr-4">{t("assistantBackups.columnSize")}</th>
                 <th className="w-[20%] pb-2 pr-4">{t("assistantBackups.columnCreated")}</th>
-                <th className="w-[20%] pb-2" />
+                <th className="w-[15%] pb-2" />
               </tr>
             </thead>
             <tbody>
@@ -386,8 +385,11 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
                         : t("assistantBackups.pending")}
                     </Tag>
                   </td>
+                  <td className="overflow-hidden whitespace-nowrap py-2.5 pr-4">
+                    {formatFileSize(backup.size_bytes, "—")}
+                  </td>
                   <td className="overflow-hidden whitespace-nowrap py-2.5 pr-4 text-body-medium-default text-[var(--content-default)]">
-                    {formatTimestamp(backup.created_at)}
+                    {formatBackupTime(backup.created_at)}
                   </td>
                   <td className="py-2.5 text-right">
                     <Button
@@ -454,7 +456,10 @@ export function AssistantBackups({ assistantId }: { assistantId: string }) {
                         : t("assistantBackups.pending")}
                 </Tag>
                 <span className="text-body-small-default text-[var(--content-secondary)]">
-                  {formatTimestamp(backup.created_at)}
+                  {formatBackupTime(backup.created_at)}
+                </span>
+                <span className="text-body-small-default text-[var(--content-secondary)]">
+                  {formatFileSize(backup.size_bytes)}
                 </span>
               </div>
               <Button
