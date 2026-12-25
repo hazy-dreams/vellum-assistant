@@ -12,6 +12,7 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { createMockLoggerModule } from "../../../__tests__/helpers/mock-logger.js";
+import type { BrowserOperationContext } from "../../../browser/types.js";
 import { parseExternalContentEnvelope } from "../../../security/untrusted-content.js";
 import type { ToolContext } from "../../types.js";
 import type { CdpClientKind } from "../cdp-client/types.js";
@@ -28,6 +29,7 @@ interface FakePage {
   axNodes: unknown[];
   /** Value returned for the auth-detector's DOM probe. */
   authChallenge: { type: string; fields: Array<Record<string, string>> } | null;
+  needsHumanVerification?: boolean;
   /**
    * What `document.location.href` reports, when it differs from the URL
    * navigation settles on — an SPA login redirect that moves the page
@@ -75,7 +77,9 @@ function makeFakeCdpClient(kind: CdpClientKind, conversationId: string) {
         // CAPTCHA probe — matched before the innerText branch because it
         // reads innerText itself.
         if (expression.includes("just a moment")) {
-          return { result: { value: false } };
+          return {
+            result: { value: currentPage.needsHumanVerification ?? false },
+          };
         }
         // Auth-challenge DOM probe.
         if (expression.includes("#identifierId")) {
@@ -485,6 +489,45 @@ describe("browser_navigate fences page-derived content", () => {
       result.content.indexOf("Handle this by interacting with the login form:"),
     ).toBeGreaterThan(result.content.indexOf("</external_content>"));
   });
+
+  test("asks the user to complete verification when desktop takeover is unavailable", async () => {
+    currentPage = makeFakePage({ needsHumanVerification: true });
+
+    const result = await executeBrowserNavigate(
+      NAV_INPUT,
+      makeContext("nav-human-verification"),
+    );
+
+    expect(result.isError).toBe(false);
+    const toolText = result.content.split("</external_content>").at(-1);
+    expect(toolText).toContain(
+      "If a step requires human input, pause and hand the browser to the user so they can complete it.",
+    );
+    expect(toolText).toContain("Wait for confirmation before resuming.");
+    expect(toolText).not.toContain("Step In");
+  }, 15_000);
+
+  test("offers desktop takeover and leaves the request unresolved on Skip", async () => {
+    currentPage = makeFakePage({ needsHumanVerification: true });
+    const context: BrowserOperationContext = {
+      ...makeContext("nav-desktop-verification"),
+      cdpClient: makeFakeCdpClient(
+        "cdp-inspect",
+        "nav-desktop-verification",
+      ) as BrowserOperationContext["cdpClient"],
+    };
+
+    const result = await executeBrowserNavigate(NAV_INPUT, context);
+
+    expect(result.isError).toBe(false);
+    const toolText = result.content.split("</external_content>").at(-1);
+    expect(toolText).toContain(
+      "If a step requires human input, pause and hand the browser to the user so they can complete it.",
+    );
+    expect(toolText).toContain("Step In, Done and Skip");
+    expect(toolText).toContain("After Done, inspect a fresh snapshot.");
+    expect(toolText).toContain("Skip leaves the request unresolved.");
+  }, 15_000);
 
   test("attributes the auth challenge to the URL the detector inspected", async () => {
     // The page moves after navigation settles (SPA login redirect), so

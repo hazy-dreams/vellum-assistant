@@ -1320,7 +1320,7 @@ export async function executeBrowserNavigate(
             lines.push(
               context.cdpClient
                 ? DESKTOP_HELP_GUIDANCE
-                : HUMAN_VERIFICATION_GUIDANCE,
+                : `${HUMAN_VERIFICATION_GUIDANCE} Wait for confirmation before resuming.`,
             );
             if (cdp.kind === "local") {
               lines.push("");
