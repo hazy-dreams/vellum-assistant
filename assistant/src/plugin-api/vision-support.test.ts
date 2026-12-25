@@ -379,6 +379,29 @@ describe("doesSupportVision with a bare string", () => {
   });
 });
 
+describe("doesSupportVision with a subscription provider", () => {
+  test.each([
+    ["claude-agent-sdk", "claude-opus-99"],
+    ["claude-agent-sdk", "fable"],
+    ["chatgpt", "gpt-99-astra"],
+  ])("%s sees images with a model the catalog lacks", (provider, model) => {
+    setMockConfig({ subscription: { provider, model } });
+    expect(doesSupportVision(profile("subscription"))).toBe(true);
+    expect(doesSupportVision({ provider, model })).toBe(true);
+  });
+
+  test("a profile can still turn images off", () => {
+    setMockConfig({
+      subscription: {
+        provider: "chatgpt",
+        model: "gpt-99-astra",
+        inputModalities: { image: { enabled: false } },
+      },
+    });
+    expect(doesSupportVision(profile("subscription"))).toBe(false);
+  });
+});
+
 describe("doesSupportVision with a resolved target", () => {
   test("profile policy can enable images for a catalog text model", () => {
     expect(

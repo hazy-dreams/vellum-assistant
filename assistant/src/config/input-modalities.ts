@@ -42,10 +42,12 @@ export type InputModalities = z.infer<typeof InputModalitiesSchema>;
  */
 export function catalogSupportsModality(
   modality: InputModality,
-  catalog: {
-    supportsVision?: boolean;
-    supportsAudioInput?: boolean;
-  } | undefined,
+  catalog:
+    | {
+        supportsVision?: boolean;
+        supportsAudioInput?: boolean;
+      }
+    | undefined,
 ): boolean {
   if (modality === "text") {
     return true;
@@ -59,10 +61,22 @@ export function catalogSupportsModality(
   return false;
 }
 
+/**
+ * Claude Code and Codex pick up new models on their own, and every model they
+ * run reads images, so a missing catalog row says nothing about vision.
+ */
+const SUBSCRIPTION_PROVIDERS: ReadonlySet<string> = new Set([
+  "claude-agent-sdk",
+  "chatgpt",
+]);
+
 export function catalogEntryFor(
   provider: string,
   model: string,
 ): { supportsVision?: boolean; supportsAudioInput?: boolean } | undefined {
+  if (SUBSCRIPTION_PROVIDERS.has(provider)) {
+    return { supportsVision: true };
+  }
   const catalogProvider = PROVIDER_CATALOG.find((p) => p.id === provider);
   return catalogProvider?.models.find((m) => m.id === model);
 }

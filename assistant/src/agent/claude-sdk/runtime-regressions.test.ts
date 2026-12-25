@@ -44,6 +44,7 @@ import type {
   PostToolUseContext,
 } from "../../hooks/types.js";
 import * as compactModule from "../../plugins/defaults/compaction/compact.js";
+import imageFallbackPostToolUse from "../../plugins/defaults/image-fallback/hooks/post-tool-use.js";
 import type { PluginHooks } from "../../plugins/types.js";
 import type { Message, ToolDefinition } from "../../providers/types.js";
 import type { AgentEvent, LoopToolExecutor } from "../loop.js";
@@ -999,6 +1000,38 @@ describe("Claude SDK root runtime regressions", () => {
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
 
+  test("a tool's image reaches Claude when Claude reports a model the catalog lacks", async () => {
+    registerHooks({ "post-tool-use": imageFallbackPostToolUse });
+    const image = {
+      type: "image" as const,
+      source: {
+        type: "base64" as const,
+        media_type: "image/png",
+        data: Buffer.from("screenshot").toString("base64"),
+      },
+    };
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("screenshot");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "screenshot");
+      const delivered = await invoke(client, "screenshot");
+      expect(delivered.content).toContainEqual({
+        type: "image",
+        data: image.source.data,
+        mimeType: "image/png",
+      });
+      yield* textBlocks("after-screenshot", ["Seen"]);
+      yield result();
+    });
+    f.execute.mockImplementation(async () => ({
+      content: "Screenshot captured",
+      isError: false,
+      contentBlocks: [image],
+    }));
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+  });
+
   test("a failed oversized-result spool preserves the completed result without repeating the tool", async () => {
     const directory = await mkdtemp(join(tmpdir(), "sdk-runtime-spool-"));
     cleanups.push(async () => {
@@ -1283,6 +1316,7 @@ describe("Claude SDK root runtime regressions", () => {
       ],
     };
     const claudeWindow = () => ({
+      provider: "claude-agent-sdk",
       maxInputTokens: 300_000,
       overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
       harness: "claude" as const,

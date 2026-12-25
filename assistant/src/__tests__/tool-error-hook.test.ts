@@ -80,6 +80,7 @@ function makeCtx(
     messages,
     additionalContext: null,
     model: "claude-test-model",
+    provider: null,
     maxInputTokens: 10_000,
     callSite: "mainAgent",
     supportsDynamicUi: true,

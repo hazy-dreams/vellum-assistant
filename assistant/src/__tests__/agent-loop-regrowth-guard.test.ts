@@ -147,6 +147,7 @@ async function runTurn(loop: AgentLoop): Promise<AgentEvent[]> {
     },
     modelProfileKey: "balanced",
     resolveContextWindow: () => ({
+      provider: "mock",
       maxInputTokens: 10,
       overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
     }),
@@ -268,6 +269,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -330,6 +332,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -348,6 +351,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -405,6 +409,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),

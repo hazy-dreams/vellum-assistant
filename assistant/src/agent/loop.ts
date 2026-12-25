@@ -662,6 +662,8 @@ function assistantTextOf(content: ReadonlyArray<ContentBlock>): string {
 }
 
 type AgentLoopContextWindowResolver = () => {
+  /** Provider the run's profile names. */
+  provider: string;
   maxInputTokens: number;
   overflowRecovery: { enabled: boolean; safetyMarginRatio: number };
   /**
@@ -1734,6 +1736,7 @@ export class AgentLoop {
           messages,
           additionalContext: null,
           model,
+          provider: options.resolveContextWindow?.().provider ?? null,
           maxInputTokens: resolveMaxInputTokens(),
           callSite: callSite ?? null,
           supportsDynamicUi,

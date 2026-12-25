@@ -462,6 +462,7 @@ describe("AgentLoop exit-reason instrumentation", () => {
       trust: { sourceChannel: "vellum", trustClass: "unknown" },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
       }),
@@ -503,6 +504,7 @@ describe("AgentLoop exit-reason instrumentation", () => {
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),

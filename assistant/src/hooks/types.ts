@@ -325,6 +325,12 @@ export interface PostToolUseInputContext {
    */
   readonly model: string;
   /**
+   * Provider the turn's profile names (e.g. `claude-agent-sdk`, `chatgpt`), or
+   * `null` when the run has no resolved profile. Pair it with {@link model} for
+   * capability checks: a subscription can report a model the catalog lacks.
+   */
+  readonly provider: string | null;
+  /**
    * The LLM call site driving this turn — `mainAgent` for a live user-facing
    * turn, `subagentSpawn` for a subagent, or a background site (e.g.
    * `heartbeatAgent`, `titleGenerate`). `null` when the run tagged none. A hook

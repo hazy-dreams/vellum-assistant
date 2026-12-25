@@ -211,6 +211,7 @@ describe("AgentLoop", () => {
       callSite: "mainAgent",
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens,
         overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
       }),
@@ -868,6 +869,42 @@ describe("AgentLoop", () => {
     expect(
       (block as { contentBlocks?: ContentBlock[] }).contentBlocks,
     ).toHaveLength(1);
+  });
+
+  test("the post-tool-use pipeline is told the run's provider", async () => {
+    const seen: Array<string | null> = [];
+    registerPlugin({
+      manifest: { name: "provider-probe", version: "0.0.1" },
+      hooks: {
+        "post-tool-use": async (ctx: PostToolUseContext) => {
+          seen.push(ctx.provider);
+        },
+      },
+    });
+    const { provider } = createMockProvider([
+      toolUseResponse("t1", "read_file", { path: "/a.txt" }),
+      textResponse("Done"),
+    ]);
+    const loop = new AgentLoop({
+      provider,
+      systemPrompt: "system",
+      conversationId: "test-conversation",
+      tools: dummyTools,
+      toolExecutor: async () => ({ content: "ok", isError: false }),
+    });
+    await loop.run({
+      requestId: "test-request",
+      messages: [userMessage],
+      onEvent: () => {},
+      trust: { sourceChannel: "vellum", trustClass: "unknown" },
+      modelProfileKey: "gpt",
+      resolveContextWindow: () => ({
+        provider: "chatgpt",
+        maxInputTokens: 200_000,
+        overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
+      }),
+    });
+    expect(seen).toEqual(["chatgpt"]);
   });
 
   // 6c-ii. Grace-settled output is truncated like any other tool result

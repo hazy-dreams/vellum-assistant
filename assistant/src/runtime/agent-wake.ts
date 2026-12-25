@@ -1811,6 +1811,7 @@ export async function wakeAgentForOpportunity(
             // in-loop compaction rebase would invalidate. `maxInputTokens` is
             // still supplied for tool-result truncation.
             resolveContextWindow: () => ({
+              provider: effectiveContextWindow.provider,
               maxInputTokens: effectiveContextWindow.maxInputTokens,
               overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
             }),

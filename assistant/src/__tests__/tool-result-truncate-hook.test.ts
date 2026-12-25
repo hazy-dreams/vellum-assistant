@@ -49,6 +49,7 @@ function makeCtx(content: string): PostToolUseContext {
     messages: [],
     additionalContext: null,
     model: "claude-test-model",
+    provider: null,
     maxInputTokens: MAX_INPUT_TOKENS,
     callSite: "mainAgent",
     supportsDynamicUi: true,
