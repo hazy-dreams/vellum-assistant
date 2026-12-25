@@ -19,10 +19,6 @@
 import { getDb } from "../../persistence/db-connection.js";
 import { getSecureKeyResultAsync } from "../../security/secure-keys.js";
 import {
-  describeSubscriptionModelIncompatibility,
-  isConnectionCompatibleWithModel,
-} from "../connection-model-compat.js";
-import {
   connectionProviderKind,
   resolveEntryConnectionName,
 } from "../connection-resolution.js";
@@ -203,7 +199,7 @@ export function isUnavailable(
  *     and derived upstream;
  *   - a pinned `provider_connection` is judged directly;
  *   - a provider with no pinned connection is judged against the connection
- *     dispatch would auto-resolve (an active, model-compatible row for that
+ *     dispatch would auto-resolve (the first row for that
  *     provider) — with no such row, the profile cannot serve requests.
  *
  * Returns null when there is nothing to judge: a mix carries no provider or
@@ -282,7 +278,7 @@ export async function computeProfileAvailability(
   }
 
   // Mirror the dispatch-time auto-resolve (`resolveConfiguredProvider`): with
-  // no pinned connection, the first active model-compatible row for the
+  // no pinned connection, the first row for the
   // provider serves the request, and none means dispatch returns no provider.
   let candidates;
   try {
@@ -293,16 +289,12 @@ export async function computeProfileAvailability(
       message: `Connections for provider "${provider}" could not be looked up. Try again shortly.`,
     };
   }
-  const active = candidates.find((candidate) =>
-    isConnectionCompatibleWithModel(candidate, model),
-  );
+  const [active] = candidates;
   if (active) {
     return computeConnectionAvailability(provider, active.name);
   }
   return {
     status: "missing_connection",
-    message:
-      describeSubscriptionModelIncompatibility(candidates, model) ??
-      `Provider "${provider}" is a valid provider id, but no ${provider} connection/API key is configured, so this profile cannot serve requests.`,
+    message: `Provider "${provider}" is a valid provider id, but no ${provider} connection/API key is configured, so this profile cannot serve requests.`,
   };
 }

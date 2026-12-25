@@ -17,12 +17,9 @@ import {
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
 
 import {
-  codexServableModels,
-  restrictsToSubscriptionModels,
-} from "@/domains/settings/ai/codex-subscription-models";
-import {
   CHATGPT_CONNECTION_PROVIDER,
   CLAUDE_AGENT_SDK_PROVIDER,
+  isSubscriptionProvider,
   OPENAI_COMPATIBLE_PROVIDER,
 } from "@/domains/settings/ai/constants";
 import {
@@ -129,8 +126,7 @@ export function ProfileEditorProviderSection({
   // pass-through provider (e.g. OpenRouter) accepts, so the Model field offers
   // an explicit escape hatch: picking the sentinel option swaps the dropdown
   // for a text input whose value is sent to the connection verbatim. It's
-  // withheld from subscription-restricted connections, which only accept a
-  // fixed model set.
+  // withheld from subscriptions, which only accept the models they list.
   const { t } = useTranslation("settings");
   const [isEnteringCustomModel, setIsEnteringCustomModel] = useState(false);
   const hostedInference =
@@ -139,17 +135,9 @@ export function ProfileEditorProviderSection({
     hostedInference,
   });
 
-  const subscriptionRestricted = restrictsToSubscriptionModels(
-    provider,
-    providerConnection,
-    availableConnectionsForProvider,
-  );
   // Subscription providers offer the models their account lists.
   const allowsCustomModel =
-    provider !== "" &&
-    provider !== CHATGPT_CONNECTION_PROVIDER &&
-    provider !== CLAUDE_AGENT_SDK_PROVIDER &&
-    !subscriptionRestricted;
+    provider !== "" && !isSubscriptionProvider(provider);
 
   // Switching providers reopens the field on the new provider's model list;
   // a connection that bars custom ids also closes the free-text input.
@@ -225,15 +213,6 @@ export function ProfileEditorProviderSection({
       }
       const catalogModels = getVisibleModelsForProvider(provider, catalogFlags);
       if (catalogModels.length > 0) {
-        if (
-          restrictsToSubscriptionModels(
-            provider,
-            providerConnection,
-            availableConnectionsForProvider,
-          )
-        ) {
-          return codexServableModels(provider);
-        }
         return catalogModels;
       }
       // Static catalog is empty (openai-compatible) — derive from connections.
@@ -275,10 +254,7 @@ export function ProfileEditorProviderSection({
       if (!model || availableModels.some((m) => m.id === model)) {
         return availableModels;
       }
-      if (
-        provider === CLAUDE_AGENT_SDK_PROVIDER ||
-        provider === CHATGPT_CONNECTION_PROVIDER
-      ) {
+      if (isSubscriptionProvider(provider)) {
         return claudeModelOptions(availableModels, {
           id: model,
           displayName: model,
@@ -300,8 +276,7 @@ export function ProfileEditorProviderSection({
   // drift apart.
   const modelEmptyState = !provider
     ? "no-provider"
-    : provider === CLAUDE_AGENT_SDK_PROVIDER ||
-        provider === CHATGPT_CONNECTION_PROVIDER
+    : isSubscriptionProvider(provider)
       ? null
       : availableModels.length === 0
         ? provider === OPENAI_COMPATIBLE_PROVIDER
@@ -337,57 +312,6 @@ export function ProfileEditorProviderSection({
         return null;
     }
   }, [modelEmptyState, t]);
-
-  // Clear only a catalog model the current connection has filtered out
-  // (e.g. a non-Codex model under a ChatGPT subscription). Pass-through ids
-  // stay: connection lists are advisory (gateway aliases, unrefreshed models),
-  // and a catalog-backed id this build doesn't list is a newer/cloaked model.
-  // `modelOptions` already offers those ids. The parent's handleProviderChange
-  // resets the model on provider switch, so this never strands a
-  // cross-provider binding.
-  useEffect(() => {
-    // Subscription lists are live: a refresh or outage must never clear a
-    // saved model.
-    if (
-      !provider ||
-      provider === CLAUDE_AGENT_SDK_PROVIDER ||
-      provider === CHATGPT_CONNECTION_PROVIDER
-    ) {
-      return;
-    }
-    // While the user is typing a custom id it won't match the catalog or
-    // connection lists, so leave it untouched instead of clearing every keystroke.
-    if (isEnteringCustomModel) {
-      return;
-    }
-    const catalogModels = getVisibleModelsForProvider(provider, catalogFlags);
-    // Connection-derived providers (openai-compatible) have an empty catalog.
-    // An id the connection does not list is still a valid bound model.
-    if (catalogModels.length === 0) {
-      return;
-    }
-    if (!catalogModels.some((m) => m.id === model)) {
-      return;
-    }
-    if (
-      model &&
-      availableModels.length > 0 &&
-      !availableModels.some((m) => m.id === model)
-    ) {
-      const bound = getModelsForProvider(provider).find((m) => m.id === model);
-      if (bound && bound.supportsText === false) {
-        return;
-      }
-      onModelChange("");
-    }
-  }, [
-    model,
-    availableModels,
-    onModelChange,
-    provider,
-    isEnteringCustomModel,
-    catalogFlags,
-  ]);
 
   const defaultEntryMetaLabel = t("aiProviderPicker.defaultEntryMeta");
 

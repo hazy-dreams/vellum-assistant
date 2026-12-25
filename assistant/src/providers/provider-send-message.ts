@@ -14,10 +14,6 @@ import { getDb } from "../persistence/db-connection.js";
 import type { ProviderRouteAttribution } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import {
-  describeSubscriptionModelIncompatibility,
-  isConnectionCompatibleWithModel,
-} from "./connection-model-compat.js";
-import {
   connectionProviderKind,
   dispatchProviderResolvable,
   expectedVendorProvider,
@@ -197,26 +193,10 @@ export async function resolveConfiguredProvider(
   if (!connectionName) {
     if (inferenceProvider) {
       try {
-        const candidates = listConnections(getDb(), {
+        const [active] = listConnections(getDb(), {
           provider: inferenceProvider,
         });
-        const active = candidates.find((c) =>
-          isConnectionCompatibleWithModel(c, resolved.model),
-        );
-        if (active) {
-          connectionName = active.name;
-        } else {
-          const incompatMsg = describeSubscriptionModelIncompatibility(
-            candidates,
-            resolved.model,
-          );
-          if (incompatMsg) {
-            log.warn(
-              { callSite, inferenceProvider, model: resolved.model },
-              incompatMsg,
-            );
-          }
-        }
+        connectionName = active?.name;
       } catch {
         // DB not available — fall through to the existing null-return path.
       }

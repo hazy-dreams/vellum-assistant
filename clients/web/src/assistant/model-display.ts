@@ -4,7 +4,8 @@ import type { ProviderConnection } from "@/generated/daemon/types.gen";
 /**
  * Resolve a model id to its human-facing display name.
  *
- * The static catalog covers first-party providers; openai-compatible models
+ * The static catalog covers first-party providers, and OpenAI's names also
+ * label the same models on a ChatGPT subscription. openai-compatible models
  * live on the connection rows, so fall back to those. Unknown ids degrade to
  * the id itself with common path prefixes stripped (`accounts/../llama-x` →
  * `llama-x`) so raw routing ids stay readable in lists.
@@ -15,9 +16,9 @@ export function resolveModelDisplayName(
   connections?: ProviderConnection[],
 ): string {
   if (provider) {
-    const catalogMatch = getModelsForProvider(provider).find(
-      (m) => m.id === modelId,
-    );
+    const catalogMatch = getModelsForProvider(
+      provider === "chatgpt" ? "openai" : provider,
+    ).find((m) => m.id === modelId);
     if (catalogMatch) {
       return catalogMatch.displayName;
     }

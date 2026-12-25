@@ -502,6 +502,7 @@ export function OverridesDetailPanel({
         {/* Call site list grouped by domain */}
         {!isLoading && !isError && catalog && (
           <OverridesCallSiteList
+            assistantId={assistantId}
             groups={groupedCallSites}
             drafts={drafts}
             buildProfileOptionsForRow={buildProfileOptionsForRow}

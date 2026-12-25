@@ -19,6 +19,38 @@ mock.module("@/hooks/use-platform-gate", () => ({
   useActiveAssistantIsSelfHosted: () => selfHosted,
 }));
 
+const discovery = (models: { id: string; displayName: string }[]) => ({
+  models,
+  status: "ready",
+  isRefreshing: false,
+  isStale: false,
+  fetchedAt: "2026-01-01T00:00:00.000Z",
+  error: null,
+  refresh: async () => {},
+});
+const lookups: string[] = [];
+
+mock.module("./use-chatgpt-models", () => ({
+  useChatgptModels: (_assistantId: string, enabled: boolean) => {
+    if (enabled) {
+      lookups.push("chatgpt");
+    }
+    return discovery(
+      enabled ? [{ id: "gpt-future", displayName: "GPT Future" }] : [],
+    );
+  },
+}));
+mock.module("./use-claude-models", () => ({
+  useClaudeModels: (_assistantId: string, enabled: boolean) => {
+    if (enabled) {
+      lookups.push("claude");
+    }
+    return discovery(
+      enabled ? [{ id: "claude-future", displayName: "Claude Future" }] : [],
+    );
+  },
+}));
+
 const { CallSiteOverrideRow } =
   await import("@/domains/settings/ai/call-site-overrides-row");
 
@@ -30,6 +62,7 @@ function renderRow(
 ) {
   return render(
     <CallSiteOverrideRow
+      assistantId="assistant-1"
       id="workflowLeaf"
       displayName="Workflow Leaf"
       defaultProfileLabel="Balanced"
@@ -76,6 +109,7 @@ function optionLabels(): string[] {
 afterEach(() => {
   cleanup();
   drafts.length = 0;
+  lookups.length = 0;
   selfHosted = false;
 });
 
@@ -156,46 +190,24 @@ function modelTrigger(): HTMLElement {
   return el;
 }
 
-const SUBSCRIPTION_CONNECTION = {
-  name: "chatgpt-subscription",
-  provider: "openai",
-  auth: { type: "oauth_subscription", credential: "credential/chatgpt" },
-};
-
 const API_KEY_CONNECTION = {
   name: "openai-personal",
   provider: "openai",
   auth: { type: "api_key", credential: "credential/openai" },
 };
 
-// The row identity daemon migration 366 stamps on the subscription row.
-const SUBSCRIPTION_CONNECTION_366 = {
+const SUBSCRIPTION_CONNECTION = {
   name: "chatgpt-subscription",
   provider: "chatgpt",
   auth: { type: "oauth_subscription", credential: "credential/chatgpt" },
 };
 
 describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => {
-  test("only Codex-servable models are offered when every openai connection is a subscription", () => {
+  test("the subscription does not limit the openai picker", () => {
+    // Dispatch matches connections by exact provider, so the subscription
+    // never serves an openai override.
     renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
       SUBSCRIPTION_CONNECTION,
-    ]);
-
-    fireEvent.click(modelTrigger());
-
-    const labels = optionLabels();
-    expect(labels.some((l) => l.includes("GPT-5.6 Luna"))).toBe(true);
-    // The Codex endpoint rejects gpt-5.4-nano; offering it saves a pin that
-    // fails on every request.
-    expect(labels.some((l) => l.includes("Nano"))).toBe(false);
-  });
-
-  test("a migrated subscription row (provider chatgpt) does not gate the openai picker", () => {
-    // Post-366 semantics: dispatch matches connections by exact provider, so
-    // the subscription cannot serve an openai override. The subscription is
-    // offered as its own ChatGPT provider entry instead.
-    renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
-      SUBSCRIPTION_CONNECTION_366,
     ]);
 
     fireEvent.click(modelTrigger());
@@ -205,7 +217,7 @@ describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => 
 
   test("the subscription row adds ChatGPT to the provider picker", () => {
     renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
-      SUBSCRIPTION_CONNECTION_366,
+      SUBSCRIPTION_CONNECTION,
     ]);
 
     fireEvent.click(providerTrigger());
@@ -227,19 +239,45 @@ describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => 
     );
   });
 
-  test("a chatgpt draft renders as itself with the Codex model list", () => {
-    renderRow({ provider: "chatgpt", model: "gpt-5.6-terra" }, [
-      SUBSCRIPTION_CONNECTION_366,
+  test("a chatgpt draft offers the subscription's own models and keeps a saved one", () => {
+    renderRow({ provider: "chatgpt", model: "gpt-saved" }, [
+      SUBSCRIPTION_CONNECTION,
     ]);
 
-    expect(
-      triggerLabels().some((l) => l.includes("ChatGPT Subscription")),
-    ).toBe(true);
+    expect(triggerLabels().slice(1)).toEqual([
+      "ChatGPT Subscription",
+      "gpt-saved",
+    ]);
+    fireEvent.click(modelTrigger());
+    expect(optionLabels()).toEqual(["GPT Future", "gpt-saved"]);
+    expect(lookups).not.toContain("claude");
+  });
+
+  test("a claude subscription draft offers the models Claude Code lists", () => {
+    renderRow({ provider: "claude-agent-sdk", model: "claude-future" });
 
     fireEvent.click(modelTrigger());
-    const labels = optionLabels();
-    expect(labels.some((l) => l.includes("GPT-5.6 Terra"))).toBe(true);
-    expect(labels.some((l) => l.includes("Nano"))).toBe(false);
+    expect(optionLabels()).toEqual(["Claude Future"]);
+    expect(lookups).not.toContain("chatgpt");
+  });
+
+  test("picking ChatGPT asks for a model instead of assuming one", () => {
+    renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
+      SUBSCRIPTION_CONNECTION,
+    ]);
+
+    fireEvent.click(providerTrigger());
+    const chatgpt = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ).find((o) => o.textContent?.includes("ChatGPT Subscription"));
+    fireEvent.click(chatgpt!);
+
+    expect(drafts.at(-1)).toMatchObject({ provider: "chatgpt", model: "" });
+  });
+
+  test("other providers never look up a subscription's models", () => {
+    renderRow({ provider: "openai", model: "gpt-5.6-luna" });
+    expect(lookups).toEqual([]);
   });
 
   test("a chatgpt draft without the subscription renders as an unavailable pin", () => {
@@ -256,18 +294,7 @@ describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => 
     ).toBe(true);
   });
 
-  test("an api-key connection restores the full catalog", () => {
-    renderRow({ provider: "openai", model: "gpt-5.6-luna" }, [
-      SUBSCRIPTION_CONNECTION,
-      API_KEY_CONNECTION,
-    ]);
-
-    fireEvent.click(modelTrigger());
-
-    expect(optionLabels().some((l) => l.includes("Nano"))).toBe(true);
-  });
-
-  test("absent connection data leaves the catalog unfiltered", () => {
+  test("without connection data openai offers its catalog", () => {
     renderRow({ provider: "openai", model: "gpt-5.6-luna" });
 
     fireEvent.click(modelTrigger());
@@ -275,20 +302,11 @@ describe("CallSiteOverrideRow model picker under a ChatGPT subscription", () => 
     expect(optionLabels().some((l) => l.includes("Nano"))).toBe(true);
   });
 
-  test("a stored pin outside the filtered set stays visible as unavailable", () => {
-    renderRow({ provider: "openai", model: "gpt-5.4-nano" }, [
-      SUBSCRIPTION_CONNECTION,
-    ]);
+  test("a stored pin the catalog lacks stays visible as unavailable", () => {
+    renderRow({ provider: "openai", model: "gpt-gone" });
 
-    // The trigger shows the stored pin instead of rendering blank while the
-    // incompatible value is still saved.
-    expect(
-      triggerLabels().some((l) => l.includes("GPT-5.4 Nano (unavailable)")),
-    ).toBe(true);
-
+    expect(triggerLabels()).toContain("gpt-gone (unavailable)");
     fireEvent.click(modelTrigger());
-    expect(
-      optionLabels().some((l) => l.includes("GPT-5.4 Nano (unavailable)")),
-    ).toBe(true);
+    expect(optionLabels()).toContain("gpt-gone (unavailable)");
   });
 });

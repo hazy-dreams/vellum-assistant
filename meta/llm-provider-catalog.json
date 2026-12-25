@@ -13,38 +13,7 @@
         "linkLabel": "Claude Code authentication"
       },
       "defaultModel": "sonnet",
-      "models": [
-        {
-          "id": "opus",
-          "displayName": "Claude Opus (subscription)",
-          "contextWindowTokens": 1000000,
-          "defaultContextWindowTokens": 200000,
-          "longContextMode": "native-model",
-          "supportsThinking": true,
-          "supportsVision": true,
-          "supportsToolUse": true
-        },
-        {
-          "id": "sonnet",
-          "displayName": "Claude Sonnet (subscription)",
-          "contextWindowTokens": 1000000,
-          "defaultContextWindowTokens": 200000,
-          "longContextMode": "native-model",
-          "supportsThinking": true,
-          "supportsVision": true,
-          "supportsToolUse": true
-        },
-        {
-          "id": "haiku",
-          "displayName": "Claude Haiku (subscription)",
-          "contextWindowTokens": 1000000,
-          "defaultContextWindowTokens": 200000,
-          "longContextMode": "native-model",
-          "supportsThinking": true,
-          "supportsVision": true,
-          "supportsToolUse": true
-        }
-      ]
+      "models": []
     },
     {
       "id": "anthropic",

@@ -51,6 +51,14 @@ export function isInferenceProvider(
  */
 export const CHATGPT_CONNECTION_PROVIDER = "chatgpt";
 
+/** Subscriptions list their own models live, so no catalog describes them. */
+export function isSubscriptionProvider(provider: string): boolean {
+  return (
+    provider === CLAUDE_AGENT_SDK_PROVIDER ||
+    provider === CHATGPT_CONNECTION_PROVIDER
+  );
+}
+
 export const TOKEN_SLIDER_MIN_TOKENS = 1_000;
 export const TOKEN_SLIDER_STEP_TOKENS = 1_000;
 export const DEFAULT_CONTEXT_WINDOW_BUDGET_TOKENS = 200_000;

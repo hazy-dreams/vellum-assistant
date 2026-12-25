@@ -12,6 +12,7 @@ describe("ProfileModalitiesSection", () => {
     const changes: unknown[] = [];
     render(
       <ProfileModalitiesSection
+        provider="openrouter"
         value={{}}
         onChange={(next) => changes.push(next)}
         expanded
@@ -30,9 +31,28 @@ describe("ProfileModalitiesSection", () => {
     });
   });
 
+  test("turning images off on a subscription records it", () => {
+    const changes: unknown[] = [];
+    render(
+      <ProfileModalitiesSection
+        provider="claude-agent-sdk"
+        value={{}}
+        onChange={(next) => changes.push(next)}
+        expanded
+        collapsible={false}
+      />,
+    );
+
+    const enableImage = screen.getByRole("switch", { name: "Enable Image" });
+    expect(enableImage.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(enableImage);
+    expect(changes[0]).toEqual({ image: { enabled: false } });
+  });
+
   test("collapsible trigger starts closed", () => {
     render(
       <ProfileModalitiesSection
+        provider="openrouter"
         value={{}}
         onChange={() => {}}
         expanded={false}

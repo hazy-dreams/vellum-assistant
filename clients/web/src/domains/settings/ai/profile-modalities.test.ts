@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup } from "@testing-library/react";
 
 import {
-  catalogSupportedForFreeText,
+  defaultModality,
   modalityEnabled,
   modalitySupported,
   parseInputModalities,
@@ -41,12 +41,12 @@ describe("profileUsesFreeTextModel", () => {
 
 describe("serializeInputModalities", () => {
   test("omits the free-text defaults", () => {
-    expect(serializeInputModalities({})).toBeNull();
+    expect(serializeInputModalities("openrouter", {})).toBeNull();
   });
 
   test("persists an enabled image that declares support", () => {
     expect(
-      serializeInputModalities({
+      serializeInputModalities("openrouter", {
         image: { enabled: true, supported: true },
       }),
     ).toEqual({
@@ -55,15 +55,41 @@ describe("serializeInputModalities", () => {
   });
 });
 
+describe("subscription models", () => {
+  for (const provider of ["claude-agent-sdk", "chatgpt"]) {
+    test(`${provider} starts with images on and saves only turning them off`, () => {
+      expect(profileUsesFreeTextModel(provider, "any-model")).toBe(true);
+      expect(modalityEnabled(provider, "image", undefined)).toBe(true);
+      expect(modalityEnabled(provider, "audio", undefined)).toBe(false);
+      expect(serializeInputModalities(provider, {})).toBeNull();
+      expect(
+        serializeInputModalities(provider, {
+          image: { enabled: true, supported: true },
+        }),
+      ).toBeNull();
+      expect(
+        serializeInputModalities(provider, { image: { enabled: false } }),
+      ).toEqual({ image: { enabled: false } });
+    });
+  }
+});
+
 describe("display helpers", () => {
   test("image and audio start off and unsupported", () => {
-    expect(catalogSupportedForFreeText("image")).toBe(false);
-    expect(catalogSupportedForFreeText("audio")).toBe(false);
-    expect(modalityEnabled("image", undefined)).toBe(false);
-    expect(modalityEnabled("audio", undefined)).toBe(false);
-    expect(modalitySupported("image", undefined, false)).toBe(false);
+    expect(defaultModality("openrouter", "image")).toBe(false);
+    expect(defaultModality("openrouter", "audio")).toBe(false);
+    expect(modalityEnabled("openrouter", "image", undefined)).toBe(false);
+    expect(modalityEnabled("openrouter", "audio", undefined)).toBe(false);
+    expect(modalitySupported("openrouter", "image", undefined, false)).toBe(
+      false,
+    );
     expect(
-      modalitySupported("image", { enabled: true, supported: true }, true),
+      modalitySupported(
+        "openrouter",
+        "image",
+        { enabled: true, supported: true },
+        true,
+      ),
     ).toBe(true);
   });
 });
