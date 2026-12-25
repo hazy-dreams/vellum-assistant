@@ -213,7 +213,11 @@ const postModelCall: HookFunction<PostModelCallContext> = async (ctx) => {
     // real result (see vellum-ai/vellum-assistant#43327). The refusal-rewrite
     // above is a user-facing terminal fallback, not a re-query, so it stays
     // ungated.
-    if (ctx.callSite !== "mainAgent" && ctx.callSite !== "subagentSpawn") {
+    if (
+      ctx.callSite !== "mainAgent" &&
+      ctx.callSite !== "subagentSpawn" &&
+      ctx.callSite !== "browsing"
+    ) {
       return;
     }
 

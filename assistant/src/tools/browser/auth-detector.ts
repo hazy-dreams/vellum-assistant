@@ -121,109 +121,78 @@ interface DomDetectionResult {
  * JavaScript expression evaluated inside the page to detect auth-related
  * DOM elements. Returns a serialisable result or null.
  *
- * The expression is a self-contained IIFE so it can be passed as a string
- * to `Runtime.evaluate()` via {@link evaluateExpression}.
+ * Only fields a person can see count, since pages keep sign-in forms hidden
+ * behind a menu. Wording that also shows up on ordinary pages ("one-time
+ * code" in an article, "Accept" on a cookie banner) counts only when the
+ * address is a sign-in page or a matching field backs it up.
  */
-const DOM_DETECT_EXPRESSION = `(() => {
-  const fields = [];
+function buildDomDetectExpression(isSignInUrl: boolean): string {
+  return `((isSignInUrl) => {
+  const visible = (el) => {
+    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 1 && rect.height > 1;
+  };
+  const all = (selector, root) => Array.from((root || document).querySelectorAll(selector)).filter(visible);
+  const labelOf = (el, fallback) => el.getAttribute('aria-label') || el.getAttribute('placeholder') || fallback;
+  const textOf = (el) => (el.value && el.tagName === 'INPUT' ? el.value : el.textContent || '').trim();
+  const buttonSelector = 'button, input[type="submit"], [role="button"]';
 
-  // ── Google-specific selectors ──────────────────────────────────
-  const googleEmail = document.querySelector('#identifierId');
-  if (googleEmail) {
-    fields.push({ type: 'email', selector: '#identifierId', label: 'Google email' });
-  }
-  const googlePw = document.querySelector('input[type="password"][name="Passwd"]');
-  if (googlePw) {
-    fields.push({ type: 'password', selector: 'input[type="password"][name="Passwd"]', label: 'Google password' });
-  }
+  const passwords = all('input[type="password"]').map((el) =>
+    el.getAttribute('name') === 'Passwd'
+      ? { type: 'password', selector: 'input[type="password"][name="Passwd"]', label: 'Google password' }
+      : { type: 'password', selector: 'input[type="password"]', label: labelOf(el, 'password') });
 
-  // ── Generic password inputs ────────────────────────────────────
-  const pwInputs = document.querySelectorAll('input[type="password"]');
-  for (const el of pwInputs) {
-    const sel = 'input[type="password"]';
-    // Avoid duplicating Google password already added
-    if (el.getAttribute('name') === 'Passwd') continue;
-    const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || 'password';
-    fields.push({ type: 'password', selector: sel, label });
-  }
-
-  // ── Email / username inputs ────────────────────────────────────
-  const emailInputs = document.querySelectorAll(
-    'input[type="email"], input[name="email"], input[name="username"], input[autocomplete="username"]'
-  );
-  for (const el of emailInputs) {
-    if (el.id === 'identifierId') continue; // already handled
-    const sel = el.id ? '#' + el.id : 'input[type="email"]';
-    const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || 'email';
-    fields.push({ type: 'email', selector: sel, label });
-  }
+  const emailInputs = all('#identifierId, input[type="email"], input[name="email"], input[name="username"], input[autocomplete="username"]');
+  const emails = emailInputs.map((el) =>
+    el.id === 'identifierId'
+      ? { type: 'email', selector: '#identifierId', label: 'Google email' }
+      : { type: 'email', selector: el.id ? '#' + el.id : 'input[type="email"]', label: labelOf(el, 'email') });
 
   // ── 2FA / verification code inputs ─────────────────────────────
   const bodyText = (document.body && document.body.innerText) || '';
-  const is2FAText = /verification code|two.?factor|2fa|authenticator|one.?time/i.test(bodyText);
-  const codeInputs = document.querySelectorAll(
-    'input[autocomplete="one-time-code"], input[name*="code"], input[name*="otp"], input[name*="token"], input[id*="code"], input[id*="otp"]'
-  );
+  const mentionsCode = /verification code|two.?factor|2fa|authenticator|one.?time (?:pass)?(?:code|word)|security code/i.test(bodyText);
+  const codes = all('input[autocomplete="one-time-code"], input[name*="code" i], input[name*="otp" i], input[name*="token" i], input[id*="code" i], input[id*="otp" i]')
+    .filter((el) => {
+      if (el.autocomplete === 'one-time-code') return true;
+      const name = (el.name || '') + ' ' + (el.id || '');
+      return mentionsCode && !/zip|post|promo|coupon|country|area|discount|gift|voucher|card|cvc|cvv/i.test(name);
+    })
+    .map((el) => ({
+      type: 'code',
+      selector: el.id ? '#' + el.id : el.name ? 'input[name="' + el.name + '"]' : 'input[autocomplete="one-time-code"]',
+      label: labelOf(el, 'verification code'),
+    }));
 
-  if (is2FAText || codeInputs.length > 0) {
-    for (const el of codeInputs) {
-      const sel = el.id ? '#' + el.id : (el.getAttribute('name') ? 'input[name="' + el.getAttribute('name') + '"]' : 'input[autocomplete="one-time-code"]');
-      const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || 'verification code';
-      fields.push({ type: 'code', selector: sel, label });
-    }
-    // If we detected 2FA text but no specific code input, still report
-    if (codeInputs.length === 0 && is2FAText) {
-      fields.push({ type: 'code', selector: '', label: 'verification code (text detected)' });
-    }
-  }
-
-  // ── OAuth consent buttons ──────────────────────────────────────
-  const buttons = document.querySelectorAll('button, input[type="submit"], [role="button"]');
-  const consentPatterns = /^(allow|approve|grant access|authorize|accept|consent)$/i;
-  let hasConsentButton = false;
-  for (const btn of buttons) {
-    const text = (btn.textContent || '').trim();
-    if (consentPatterns.test(text)) {
-      hasConsentButton = true;
-      const sel = btn.id ? '#' + btn.id : 'button';
-      fields.push({ type: 'approval', selector: sel, label: text });
+  if (isSignInUrl) {
+    const approvals = all(buttonSelector)
+      .filter((el) => /^(allow|approve|grant access|authorize|accept|consent)$/i.test(textOf(el)))
+      .map((el) => ({ type: 'approval', selector: el.id ? '#' + el.id : 'button', label: textOf(el) }));
+    if (approvals.length > 0) {
+      return { type: 'oauth_consent', fields: [...passwords, ...emails, ...codes, ...approvals] };
     }
   }
-
-  // ── Sign in / Log in buttons (to support login detection) ──────
-  const signInPatterns = /^(sign in|log in|login|sign up|continue)$/i;
-  let hasSignInButton = false;
-  for (const btn of buttons) {
-    const text = (btn.textContent || '').trim();
-    if (signInPatterns.test(text)) {
-      hasSignInButton = true;
-      break;
-    }
+  if (codes.length > 0 && passwords.length === 0) {
+    return { type: '2fa', fields: codes };
   }
-
-  // ── Classify ───────────────────────────────────────────────────
-  const hasPassword = fields.some(f => f.type === 'password');
-  const hasEmail = fields.some(f => f.type === 'email');
-  const hasCode = fields.some(f => f.type === 'code');
-  const hasApproval = fields.some(f => f.type === 'approval');
-
-  if (hasApproval) {
-    return { type: 'oauth_consent', fields };
+  const signInForm = emailInputs.some((el) => {
+    const root = el.form || (isSignInUrl ? document : null);
+    const wording = isSignInUrl ? /^(sign in|log in|login|sign up|continue|next)$/i : /^(sign in|log in|login)$/i;
+    return root && all(buttonSelector, root).some((button) => wording.test(textOf(button)));
+  });
+  if (passwords.length > 0 || signInForm) {
+    return { type: 'login', fields: [...emails, ...passwords] };
   }
-  if (hasCode && !hasPassword) {
-    return { type: '2fa', fields: fields.filter(f => f.type === 'code') };
+  if (isSignInUrl && mentionsCode) {
+    return { type: '2fa', fields: [{ type: 'code', selector: '', label: 'verification code (text detected)' }] };
   }
-  if (hasPassword || (hasEmail && hasSignInButton)) {
-    return { type: 'login', fields: fields.filter(f => f.type === 'email' || f.type === 'password') };
-  }
-  if (is2FAText) {
-    return { type: '2fa', fields: fields.filter(f => f.type === 'code') };
-  }
-
   return null;
-})()`;
+})(${isSignInUrl})`;
+}
 
 // ── CAPTCHA / Cloudflare detection ───────────────────────────────────
+
+const READABLE_PAGE_CHARS = 1_000;
 
 const CAPTCHA_DETECT_EXPRESSION = `(() => {
   // Cloudflare Turnstile / interstitial
@@ -231,7 +200,7 @@ const CAPTCHA_DETECT_EXPRESSION = `(() => {
   if (/just a moment/i.test(title)) return true;
 
   const bodyText = (document.body && document.body.innerText) || '';
-  if (/verify you are human|performing security verification/i.test(bodyText)) return true;
+  if (/verify (?:that )?you are (?:a )?human|performing security verification|checking your browser|checking if the site connection is secure|press (?:&|and) hold/i.test(bodyText)) return true;
 
   // Cloudflare-specific DOM elements
   const cfSelectors = [
@@ -239,6 +208,8 @@ const CAPTCHA_DETECT_EXPRESSION = `(() => {
     '#challenge-stage',
     '.cf-turnstile',
     'iframe[src*="challenges.cloudflare.com"]',
+    '#px-captcha',
+    'iframe[src*="captcha-delivery.com"]',
   ];
   for (const sel of cfSelectors) {
     if (document.querySelector(sel)) return true;
@@ -312,6 +283,28 @@ export async function detectCaptchaChallenge(
 }
 
 /**
+ * True when a page shows enough text to be its real content. Human check
+ * screens hold only a few sentences, while plenty of ordinary pages carry a
+ * check for one form.
+ */
+export async function isPageReadable(
+  cdp: CdpClient,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    const length = await evaluateExpression<unknown>(
+      cdp,
+      "(document.body?.innerText ?? '').trim().length",
+      {},
+      signal,
+    );
+    return typeof length === "number" && length >= READABLE_PAGE_CHARS;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Detect whether the current page presents an authentication challenge
  * (login form, 2FA prompt, or OAuth consent screen).
  *
@@ -322,7 +315,7 @@ export async function detectCaptchaChallenge(
  * Returns an {@link AuthChallenge} if a challenge is detected, or `null`
  * if the page does not appear to be an auth page.
  *
- * Migrated to CDP: runs {@link DOM_DETECT_EXPRESSION} via
+ * Migrated to CDP: runs {@link buildDomDetectExpression} via
  * `Runtime.evaluate` and reads the current URL via
  * {@link getCurrentUrl}. Errors (including {@link CdpError}) are
  * swallowed and reported as "no challenge" so the caller can treat
@@ -340,7 +333,7 @@ export async function detectAuthChallenge(
     // DOM-based detection via Runtime.evaluate
     const domResult = await evaluateExpression<DomDetectionResult | null>(
       cdp,
-      DOM_DETECT_EXPRESSION,
+      buildDomDetectExpression(urlIsAuth),
       {},
       signal,
     );

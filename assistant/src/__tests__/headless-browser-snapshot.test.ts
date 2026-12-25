@@ -117,7 +117,7 @@ const ctx: ToolContext = {
  * references via `childIds`. Roles are chosen from the snapshot
  * transformer's interactive-role allowlist so the output contains
  * exactly three elements. The root `WebArea` node owns all three as
- * children so document-order traversal yields e1/e2/e3.
+ * children so document-order traversal yields e42/e99/e101.
  */
 function buildAxTreeFixture(): { nodes: Record<string, unknown>[] } {
   return {
@@ -238,10 +238,10 @@ describe("executeBrowserSnapshot (CDP Accessibility.getFullAXTree)", () => {
     expect(result.isError).toBe(false);
     expect(result.content).toContain("URL: https://example.com/");
     expect(result.content).toContain("Title: Example Page");
-    expect(result.content).toContain("[e1] <link");
+    expect(result.content).toContain("[e42] <link");
     expect(result.content).toContain("About Us");
-    expect(result.content).toContain("[e2] <button> Submit");
-    expect(result.content).toContain("[e3] <textbox");
+    expect(result.content).toContain("[e99] <button> Submit");
+    expect(result.content).toContain("[e101] <textbox");
     expect(result.content).toContain("Email");
     expect(result.content).toContain("3 interactive elements found.");
   });
@@ -266,9 +266,9 @@ describe("executeBrowserSnapshot (CDP Accessibility.getFullAXTree)", () => {
     expect(storeSnapshotBackendNodeMapMock).toHaveBeenCalledTimes(1);
     const backendMap = storedBackendNodeMaps.get("test-conversation");
     expect(backendMap).toBeDefined();
-    expect(backendMap!.get("e1")).toBe(42);
-    expect(backendMap!.get("e2")).toBe(99);
-    expect(backendMap!.get("e3")).toBe(101);
+    expect(backendMap!.get("e42")).toBe(42);
+    expect(backendMap!.get("e99")).toBe(99);
+    expect(backendMap!.get("e101")).toBe(101);
   });
 
   test("does not invoke the legacy DOM tagging bridge", async () => {

@@ -107,7 +107,8 @@ export const browserHelp: CliCommandHelp = {
     },
     {
       flags: "--session <id>",
-      description: "Session ID to preserve browser state across invocations.",
+      description:
+        "Name of the page to work on. It stays open for later commands.",
       defaultValue: "default",
     },
     {
@@ -163,9 +164,8 @@ with assistant credentials prompt, then fill the login form yourself.
 Each subcommand maps to a browser operation and communicates
 with the assistant process.
 
-The --session flag groups sequential commands so they share browser
-state (same page, cookies, etc.). Different session IDs create
-independent browser contexts.
+Commands from one conversation share one page. --session <id> keeps
+another page open under that name, for later commands and conversations.
 
 The --browser-mode flag pins the browser backend for all operations
 in the invocation. Valid modes: auto (default), extension, cdp-inspect,

@@ -7,40 +7,10 @@ import { authSessionCache } from "./auth-cache.js";
 import type { CdpClientKind } from "./cdp-client/types.js";
 import type { ExtractedCredential } from "./network-recording-types.js";
 import { importPlaywright } from "./runtime-check.js";
+import { forgetAllSavedPages, forgetSavedPage } from "./saved-pages.js";
+import { findSystemChrome } from "./system-chrome.js";
 
 const log = getLogger("browser-manager");
-
-/**
- * Well-known paths where Google Chrome is installed on each platform.
- * Returns the first path that exists on disk, or null if none found.
- */
-function findSystemChrome(): string | null {
-  const candidates: string[] = [];
-
-  if (process.platform === "darwin") {
-    candidates.push(
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    );
-  } else if (process.platform === "win32") {
-    const programFiles = process.env.PROGRAMFILES || "C:\\Program Files";
-    const programFilesX86 =
-      process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)";
-    candidates.push(
-      join(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
-      join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
-    );
-  } else {
-    // Linux
-    candidates.push("/usr/bin/google-chrome", "/usr/bin/google-chrome-stable");
-  }
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
 
 /**
  * Returns true when the host has a GUI capable of displaying a browser window.
@@ -195,6 +165,18 @@ export function setLaunchFn(fn: LaunchFn | null): void {
   launchPersistentContext = fn;
 }
 
+/** What the last look at a session's page showed. */
+export interface PageSnapshot {
+  /** Element id to the browser's node id. */
+  nodes: Map<string, number>;
+  /** The loaded document those ids belong to, when the browser reports it. */
+  documentId?: string;
+  /** The element and text lines shown, for spotting what changed since. */
+  lines?: ReadonlySet<string>;
+  /** The page address at the time. */
+  url?: string;
+}
+
 function getProfileDir(): string {
   return join(getDataDir(), "browser-profile");
 }
@@ -207,12 +189,11 @@ class BrowserManager {
   private rawPages = new Map<string, unknown>();
   private cdpSessions = new Map<string, CDPSession>();
   /**
-   * CDP backendNodeId lookup per conversation, populated by the
-   * AX-tree-based `executeBrowserSnapshot`. Click/type/hover/etc. tools
-   * resolve an element_id against this map and talk to CDP with the
+   * The last page snapshot per conversation. Click/type/hover/etc. tools
+   * resolve an element_id against its `nodes` and talk to CDP with the
    * resulting backendNodeId.
    */
-  private snapshotBackendNodeMaps = new Map<string, Map<string, number>>();
+  private snapshots = new Map<string, PageSnapshot>();
   /**
    * The CDP backend kind that a conversation resolved to on an earlier
    * tool call. When a subsequent browser_* call arrives with
@@ -386,7 +367,7 @@ class BrowserManager {
           this.rawPages.clear();
           this.cdpSessions.clear();
 
-          this.snapshotBackendNodeMaps.clear();
+          this.snapshots.clear();
           this.downloads.clear();
           for (const pending of this.pendingDownloads.values()) {
             for (const waiter of pending) {
@@ -413,7 +394,7 @@ class BrowserManager {
     }
 
     // Clear stale snapshot mappings and CDP state when replacing a closed page
-    this.snapshotBackendNodeMaps.delete(conversationId);
+    this.snapshots.delete(conversationId);
     await this.stopScreencast(conversationId);
 
     const page = await context.newPage();
@@ -451,6 +432,11 @@ class BrowserManager {
     return page;
   }
 
+  hasPage(conversationId: string): boolean {
+    const page = this.pages.get(conversationId);
+    return page !== undefined && !page.isClosed();
+  }
+
   async closeSessionPage(conversationId: string): Promise<void> {
     await this.stopScreencast(conversationId);
     // Clean up any pending handoff for this session
@@ -466,7 +452,8 @@ class BrowserManager {
     }
     this.pages.delete(conversationId);
     this.rawPages.delete(conversationId);
-    this.snapshotBackendNodeMaps.delete(conversationId);
+    this.snapshots.delete(conversationId);
+    forgetSavedPage(conversationId);
     this.preferredBackendKinds.delete(conversationId);
     this.downloads.delete(conversationId);
     // Reject any pending download waiters
@@ -501,7 +488,8 @@ class BrowserManager {
     }
     this.pages.clear();
     this.rawPages.clear();
-    this.snapshotBackendNodeMaps.clear();
+    this.snapshots.clear();
+    forgetAllSavedPages();
     this.preferredBackendKinds.clear();
     this.downloads.clear();
     for (const pending of this.pendingDownloads.values()) {
@@ -596,9 +584,14 @@ class BrowserManager {
    */
   storeSnapshotBackendNodeMap(
     conversationId: string,
-    map: Map<string, number>,
+    nodes: Map<string, number>,
+    page: Omit<PageSnapshot, "nodes"> = {},
   ): void {
-    this.snapshotBackendNodeMaps.set(conversationId, map);
+    this.snapshots.set(conversationId, { nodes, ...page });
+  }
+
+  getSnapshot(conversationId: string): PageSnapshot | undefined {
+    return this.snapshots.get(conversationId);
   }
 
   /**
@@ -607,7 +600,7 @@ class BrowserManager {
    * page close.
    */
   clearSnapshotBackendNodeMap(conversationId: string): void {
-    this.snapshotBackendNodeMaps.delete(conversationId);
+    this.snapshots.delete(conversationId);
   }
 
   /**
@@ -619,11 +612,7 @@ class BrowserManager {
     conversationId: string,
     elementId: string,
   ): number | null {
-    const map = this.snapshotBackendNodeMaps.get(conversationId);
-    if (!map) {
-      return null;
-    }
-    return map.get(elementId) ?? null;
+    return this.snapshots.get(conversationId)?.nodes.get(elementId) ?? null;
   }
 
   private async ensureBrowserWindowId(): Promise<number | null> {

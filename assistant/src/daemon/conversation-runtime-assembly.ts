@@ -2438,6 +2438,12 @@ export async function applyRuntimeInjections(
   // field below from it rather than from orchestrator-computed options.
   const liveConversation = findConversationOrSubagent(conversationId);
 
+  // A browsing helper reads pages anyone could have written and can open any
+  // address, so it gets none of the owner's notes, memory or workspace.
+  if ((options.callSite ?? liveConversation?.currentCallSite) === "browsing") {
+    return { messages: runMessages, blocks: {} };
+  }
+
   const channelCapabilities = liveConversation?.channelCapabilities ?? null;
   const slackConversation = channelCapabilities?.channel === "slack";
 

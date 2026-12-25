@@ -407,6 +407,19 @@ describe("empty-response post-model-call hook — default decisions", () => {
     expect(ctx.messages).toEqual([priorToolUseTurn]);
   });
 
+  test.each(["subagentSpawn", "browsing"] as const)(
+    "empty turn after tools in a %s conversation is nudged for its report",
+    async (callSite) => {
+      const ctx = makeCtx({
+        callSite,
+        messages: [priorToolUseTurn],
+        content: [],
+      });
+      await postModelCall(ctx);
+      expect(ctx.decision).toBe("continue");
+    },
+  );
+
   test("refusal on a non-mainAgent call site is still rewritten to the fallback", async () => {
     // GIVEN a refusal with no visible text on a background call site. The
     // call-site gate scopes only the re-query nudge; the refusal-rewrite is a

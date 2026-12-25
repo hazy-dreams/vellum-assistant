@@ -55,7 +55,7 @@
     },
     "subagent": {
       "docsSlug": "subagent",
-      "sha256": "099293c722a13d35f99bb92b03ff73acdd7e7ac3c3e5e6d7c28b48aa3cc18099"
+      "sha256": "76a05d2b93da4fcc902f2790ddd0a78e7f2dc35b85c3eede5b68049cde038e13"
     },
     "transcribe": {
       "docsSlug": "transcribe",

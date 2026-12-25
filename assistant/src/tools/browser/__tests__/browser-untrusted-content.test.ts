@@ -9,7 +9,15 @@
  * assert the fence holds: the payload is wrapped, injected close tags are
  * escaped, and the wrapper parses back to a well-formed envelope.
  */
-import { describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { createMockLoggerModule } from "../../../__tests__/helpers/mock-logger.js";
 import type { BrowserOperationContext } from "../../../browser/types.js";
@@ -85,6 +93,9 @@ function makeFakeCdpClient(kind: CdpClientKind, conversationId: string) {
         if (expression.includes("#identifierId")) {
           return { result: { value: currentPage.authChallenge } };
         }
+        if (expression.endsWith(".trim().length")) {
+          return { result: { value: currentPage.bodyText.length } };
+        }
         if (expression.includes("innerText")) {
           return { result: { value: currentPage.bodyText } };
         }
@@ -120,6 +131,7 @@ mock.module("../browser-manager.js", () => ({
     clearPreferredBackendKind: () => {},
     storeSnapshotBackendNodeMap: () => {},
     clearSnapshotBackendNodeMap: () => {},
+    getSnapshot: () => undefined,
     resolveSnapshotBackendNodeId: () => undefined,
     isInteractive: () => false,
     supportsRouteInterception: false,
@@ -248,11 +260,9 @@ describe("browser_snapshot fences page-derived content", () => {
     expect(result.content).toContain("&lt;/external_content");
   });
 
-  test("a hostile page cannot push the element list past the fence budget", async () => {
-    // Element count alone does not bound a snapshot — `url` and
-    // `placeholder` carry arbitrary-length page strings. If they were
-    // unbounded, a page like this would blow past the fence budget and
-    // the trailing element ids would be silently truncated away.
+  test("a long element list comes in pieces that fit the fence", async () => {
+    // `url` and `placeholder` carry arbitrary-length page strings, so one
+    // unbounded element could otherwise spend a whole piece.
     const hostileHref = `https://evil.example.com/${"x".repeat(50_000)}`;
     currentPage = makeFakePage({
       axNodes: Array.from({ length: 150 }, (_, i) => ({
@@ -268,16 +278,32 @@ describe("browser_snapshot fences page-derived content", () => {
       })),
     });
 
-    const result = await executeBrowserSnapshot({}, makeContext("snap-flood"));
+    const seen = new Set<string>();
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const { content } = await executeBrowserSnapshot(
+        { offset },
+        makeContext("snap-flood"),
+      );
+      const envelopes = extractEnvelopes(content);
+      expect(envelopes).toHaveLength(1);
+      expect(envelopes[0]).toContain("150 interactive elements found.");
+      expect(envelopes[0]).not.toContain("[... truncated at");
+      expect(content.length).toBeLessThan(15_000);
+      for (const [, id] of envelopes[0]!.matchAll(/^\[(e\d+)\] <link/gm)) {
+        seen.add(id!);
+      }
+      const next = /Continue with offset (\d+)/.exec(content)?.[1];
+      offset = next === undefined ? undefined : Number(next);
+    }
+    expect(seen.size).toBe(150);
 
-    const envelope = expectSingleEnvelope(result.content);
-    // Nothing was dropped: every element id and the footer survive.
-    expect(envelope.content).toContain("[e1] ");
-    expect(envelope.content).toContain("[e150] ");
-    expect(envelope.content).toContain("150 interactive elements found.");
-    expect(envelope.content).not.toContain("[... truncated at");
-    // ...and the page still could not flood context.
-    expect(result.content.length).toBeLessThan(100_000);
+    const found = await executeBrowserSnapshot(
+      { query: "link 149" },
+      makeContext("snap-flood"),
+    );
+    expect(found.content).toContain("[e149] ");
+    expect(found.content).not.toContain("[e148] ");
   });
 
   test("a hostile header cannot squeeze out the element list", async () => {
@@ -401,17 +427,18 @@ describe("browser_extract fences page-derived content", () => {
     expect(envelope.content).not.toContain("[... truncated at");
   });
 
-  test("keeps the innerText cap as the effective body-text limit", async () => {
-    // The fence budget sits above MAX_EXTRACT_LENGTH so fencing does not
-    // shrink how much page text the tool can return.
-    currentPage = makeFakePage({ bodyText: "a".repeat(60_000) });
+  test("fencing never cuts a full piece of text short", async () => {
+    currentPage = makeFakePage({
+      url: `https://evil.example.com/${"u".repeat(200_000)}`,
+      title: "T".repeat(200_000),
+      bodyText: "a".repeat(60_000),
+    });
 
     const result = await executeBrowserExtract({}, makeContext("ext-budget"));
 
-    const envelope = expectSingleEnvelope(result.content);
-    expect(envelope.content).toContain("... (truncated)");
-    expect(envelope.content).not.toContain("[... truncated at");
-    expect(envelope.content.length).toBeGreaterThan(50_000);
+    const [envelope] = extractEnvelopes(result.content);
+    expect(envelope).toContain("a".repeat(12_000));
+    expect(envelope).not.toContain("[... truncated at");
   });
 });
 
@@ -437,11 +464,13 @@ describe("browser_navigate fences page-derived content", () => {
     expect(firstLine).toBe("Requested URL: https://evil.example.com/post");
     expect(secondLine).toBe("Final URL: https://evil.example.com/post");
 
+    // The title and the page view each get their own envelope.
     const envelopes = extractEnvelopes(result.content);
-    expect(envelopes).toHaveLength(1);
+    expect(envelopes).toHaveLength(2);
     const envelope = parseExternalContentEnvelope(envelopes[0]);
     expect(envelope?.source).toBe("web");
     expect(envelope?.content).toBe("Title: Totally Benign Blog");
+    expect(envelopes[1]).toContain("Nothing to see here.");
   });
 
   test("escapes a close tag injected via the document title", async () => {
@@ -473,9 +502,9 @@ describe("browser_navigate fences page-derived content", () => {
     );
 
     expect(result.isError).toBe(false);
-    // Title + auth challenge each get their own envelope.
+    // The title, auth challenge and page view each get their own envelope.
     const envelopes = extractEnvelopes(result.content);
-    expect(envelopes).toHaveLength(2);
+    expect(envelopes).toHaveLength(3);
     for (const envelope of envelopes) {
       expect(parseExternalContentEnvelope(envelope)).not.toBeNull();
     }
@@ -490,44 +519,115 @@ describe("browser_navigate fences page-derived content", () => {
     ).toBeGreaterThan(result.content.indexOf("</external_content>"));
   });
 
-  test("asks the user to complete verification when desktop takeover is unavailable", async () => {
-    currentPage = makeFakePage({ needsHumanVerification: true });
+  describe("human checks", () => {
+    let sleeps: number[] = [];
+    let timers: ReturnType<typeof spyOn>;
 
-    const result = await executeBrowserNavigate(
-      NAV_INPUT,
-      makeContext("nav-human-verification"),
-    );
+    beforeEach(() => {
+      sleeps = [];
+      timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+        run: () => void,
+        ms: number,
+      ) => {
+        sleeps.push(ms);
+        queueMicrotask(run);
+        return 0;
+      }) as unknown as typeof setTimeout);
+    });
 
-    expect(result.isError).toBe(false);
-    const toolText = result.content.split("</external_content>").at(-1);
-    expect(toolText).toContain(
-      "If a step requires human input, pause and hand the browser to the user so they can complete it.",
-    );
-    expect(toolText).toContain("Wait for confirmation before resuming.");
-    expect(toolText).not.toContain("Step In");
-  }, 15_000);
+    afterEach(() => {
+      timers.mockRestore();
+    });
 
-  test("offers desktop takeover and leaves the request unresolved on Skip", async () => {
-    currentPage = makeFakePage({ needsHumanVerification: true });
-    const context: BrowserOperationContext = {
-      ...makeContext("nav-desktop-verification"),
-      cdpClient: makeFakeCdpClient(
-        "cdp-inspect",
-        "nav-desktop-verification",
-      ) as BrowserOperationContext["cdpClient"],
-    };
+    test("asks the user to complete verification when desktop takeover is unavailable", async () => {
+      currentPage = makeFakePage({ needsHumanVerification: true });
 
-    const result = await executeBrowserNavigate(NAV_INPUT, context);
+      const result = await executeBrowserNavigate(
+        NAV_INPUT,
+        makeContext("nav-human-verification"),
+      );
 
-    expect(result.isError).toBe(false);
-    const toolText = result.content.split("</external_content>").at(-1);
-    expect(toolText).toContain(
-      "If a step requires human input, pause and hand the browser to the user so they can complete it.",
-    );
-    expect(toolText).toContain("Step In, Done and Skip");
-    expect(toolText).toContain("After Done, inspect a fresh snapshot.");
-    expect(toolText).toContain("Skip leaves the request unresolved.");
-  }, 15_000);
+      expect(result.isError).toBe(false);
+      const toolText = result.content.split("</external_content>").at(-2);
+      expect(toolText).toContain(
+        "If a step requires human input, pause and hand the browser to the user so they can complete it.",
+      );
+      expect(toolText).toContain("Wait for confirmation before resuming.");
+      expect(toolText).not.toContain("Step In");
+    });
+
+    test("offers desktop takeover and leaves the request unresolved on Skip", async () => {
+      currentPage = makeFakePage({ needsHumanVerification: true });
+      const context: BrowserOperationContext = {
+        ...makeContext("nav-desktop-verification"),
+        cdpClient: makeFakeCdpClient(
+          "cdp-inspect",
+          "nav-desktop-verification",
+        ) as BrowserOperationContext["cdpClient"],
+      };
+
+      const result = await executeBrowserNavigate(NAV_INPUT, context);
+
+      expect(result.isError).toBe(false);
+      const toolText = result.content.split("</external_content>").at(-2);
+      expect(toolText).toContain(
+        "If a step requires human input, pause and hand the browser to the user so they can complete it.",
+      );
+      expect(toolText).toContain("Step In, Done and Skip");
+      expect(toolText).toContain("After Done, inspect a fresh snapshot.");
+      expect(toolText).toContain("Skip leaves the request unresolved.");
+    });
+
+    test("waits out a check that clears by itself", async () => {
+      currentPage = makeFakePage({ needsHumanVerification: true });
+      timers.mockImplementation(((run: () => void, ms: number) => {
+        sleeps.push(ms);
+        if (sleeps.length === 10) {
+          currentPage.needsHumanVerification = false;
+        }
+        queueMicrotask(run);
+        return 0;
+      }) as unknown as typeof setTimeout);
+
+      const result = await executeBrowserNavigate(
+        NAV_INPUT,
+        makeContext("nav-check-clears"),
+      );
+
+      expect(result.content).toContain("let it through");
+      expect(result.content).not.toContain("requires human input");
+      expect(result.content).toContain("Nothing to see here.");
+    });
+
+    test("carries on when the page behind a check is readable", async () => {
+      currentPage = makeFakePage({
+        needsHumanVerification: true,
+        bodyText: "A real article. ".repeat(200),
+      });
+
+      const result = await executeBrowserNavigate(
+        NAV_INPUT,
+        makeContext("nav-check-readable"),
+      );
+
+      expect(result.content).toContain("Carry on without solving it.");
+      expect(result.content).not.toContain("requires human input");
+      expect(result.content).toContain("A real article.");
+      expect(sleeps).toEqual([]);
+    });
+
+    test("tells the browsing helper to move on, not to ask the user", async () => {
+      currentPage = makeFakePage({ needsHumanVerification: true });
+
+      const result = await executeBrowserNavigate(NAV_INPUT, {
+        ...makeContext("nav-check-helper"),
+        browsingHelper: true,
+      });
+
+      expect(result.content).toContain("Try another site");
+      expect(result.content).not.toContain("hand the browser to the user");
+    });
+  });
 
   test("attributes the auth challenge to the URL the detector inspected", async () => {
     // The page moves after navigation settles (SPA login redirect), so

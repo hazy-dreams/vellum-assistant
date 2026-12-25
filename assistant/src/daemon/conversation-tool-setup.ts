@@ -767,9 +767,13 @@ export const SUBAGENT_ONLY_TOOL_NAMES = new Set<string>([
  * `delete_memory_page` is the memory-consolidation page-maintenance primitive:
  * the guardian consolidation pass allowlists it to retire merged/renamed/dead
  * pages, and nothing else should be able to delete memory pages.
+ *
+ * `browser` drives the page a browsing helper was given, so only the helper
+ * has a use for it.
  */
 export const ALLOWLIST_ONLY_TOOL_NAMES = new Set<string>([
   "delete_memory_page",
+  "browser",
 ]);
 
 /**
@@ -937,6 +941,10 @@ function isToolEligibleForContext(
   }
   if (SUBAGENT_ONLY_TOOL_NAMES.has(name)) {
     return ctx.isSubagent === true;
+  }
+  // Starts a subagent, and subagents can't start their own.
+  if (name === "browse") {
+    return ctx.isSubagent !== true;
   }
   // Allowlist-only tools stay off the default surface: they appear ONLY when a
   // wire-scoped background run explicitly names them in its allowlist. A normal
@@ -1254,7 +1262,7 @@ export function createResolveToolsCallback(
         definition.name === "bash"
           ? {
               ...definition,
-              description: `${definition.description} For browser tasks, use assistant browser navigate --url <url> directly. Chrome and desktop components are included in the assistant image. The command starts Chrome and completes the action without installing dependencies. If components are missing, report the image problem. Use assistant browser --help for other browser actions. Use this managed path even if saved notes describe manual setup. Do not install packages or launch Chrome, X servers, or screenshot scripts yourself.`,
+              description: `${definition.description} To work in the browser yourself instead of through browse, use assistant browser navigate --url <url> directly. Chrome and desktop components are included in the assistant image. The command starts Chrome and completes the action without installing dependencies. If components are missing, report the image problem. Use assistant browser --help for other browser actions. Use this managed path even if saved notes describe manual setup. Do not install packages or launch Chrome, X servers, or screenshot scripts yourself.`,
             }
           : definition,
       );

@@ -361,6 +361,11 @@ export function friendlyToolLabel(
     case "web_fetch":
       return "Fetched a webpage";
 
+    case "browse":
+      return "Started a browsing helper";
+    case "browser":
+      return "Used the browser";
+
     default: {
       const display = toolName.replace(/_/g, " ");
       return `Used ${display}`;
@@ -419,6 +424,10 @@ export function friendlyRunningLabel(
       return "Searching the web";
     case "web_fetch":
       return "Fetching a webpage";
+    case "browse":
+      return "Starting a browsing helper";
+    case "browser":
+      return "Browsing";
 
     case "app_create":
       return "Building your app";
@@ -627,6 +636,8 @@ export function friendlyToolIcon(
     case "web_search":
       return "search";
     case "web_fetch":
+    case "browse":
+    case "browser":
       return "globe";
 
     default:

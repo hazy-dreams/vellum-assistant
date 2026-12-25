@@ -53,7 +53,12 @@ const UNNAMED_TOOL_NAMES = new Set([
 ]);
 
 const MEMORY_TOOL_NAMES = new Set(["remember", "recall", "delete_memory_page"]);
-const WEB_TOOL_NAMES = new Set(["web_search", "web_fetch"]);
+const WEB_TOOL_NAMES = new Set([
+  "web_search",
+  "web_fetch",
+  "browse",
+  "browser",
+]);
 const READ_ONLY_TOOL_NAMES = new Set([
   "recall",
   "web_search",

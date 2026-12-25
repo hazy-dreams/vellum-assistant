@@ -12,6 +12,8 @@ import {
   rememberTool,
 } from "../plugins/defaults/memory/tools.js";
 import { askQuestionTool } from "./ask-question/ask-question-tool.js";
+import { browseTool } from "./browser/helper/browse-tool.js";
+import { browserTool } from "./browser/helper/browser-tool.js";
 import { reactToMessageTool } from "./channel/react-to-message.js";
 import { fileEditTool } from "./filesystem/edit.js";
 import { fileListTool } from "./filesystem/list.js";
@@ -60,6 +62,8 @@ export const explicitTools: ToolDefinition[] = [
   codeSearchTool,
   webFetchTool,
   webSearchTool,
+  browseTool,
+  browserTool,
   skillExecuteTool,
   skillLoadTool,
   requestSystemPermissionTool,

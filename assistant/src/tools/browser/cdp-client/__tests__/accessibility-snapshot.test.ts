@@ -24,7 +24,7 @@ describe("transformAxTree", () => {
     ];
 
     // e1: the button (trimmed + focusable prop not surfaced as attr).
-    expect(e1.eid).toBe("e1");
+    expect(e1.eid).toBe("e101");
     expect(e1.role).toBe("button");
     expect(e1.name).toBe("Submit Form");
     expect(e1.backendNodeId).toBe(101);
@@ -32,14 +32,14 @@ describe("transformAxTree", () => {
     expect(e1.value).toBeUndefined();
 
     // e2: the link carries its url property in attrs.
-    expect(e2.eid).toBe("e2");
+    expect(e2.eid).toBe("e102");
     expect(e2.role).toBe("link");
     expect(e2.name).toBe("About Us");
     expect(e2.backendNodeId).toBe(102);
     expect(e2.attrs).toEqual({ url: "https://example.com/about" });
 
     // e3: the textbox carries placeholder + required + a `value` field.
-    expect(e3.eid).toBe("e3");
+    expect(e3.eid).toBe("e103");
     expect(e3.role).toBe("textbox");
     expect(e3.name).toBe("Email address");
     expect(e3.backendNodeId).toBe(103);
@@ -64,24 +64,38 @@ describe("transformAxTree", () => {
     }
   });
 
-  it("truncates to opts.maxElements", () => {
-    const result = transformAxTree(simpleFixture, { maxElements: 2 });
-    expect(result.elements).toHaveLength(2);
-    expect(result.elements[0]?.eid).toBe("e1");
-    expect(result.elements[1]?.eid).toBe("e2");
-    // selectorMap only contains the kept elements.
-    expect(result.selectorMap.size).toBe(2);
-    expect(result.selectorMap.get("e1")).toBe(101);
-    expect(result.selectorMap.get("e2")).toBe(102);
-    expect(result.selectorMap.has("e3")).toBe(false);
+  it("keeps every element on a long page", () => {
+    const nodes = Array.from({ length: 1_000 }, (_, i) => ({
+      nodeId: String(i),
+      role: { value: "button" },
+      name: { value: `Button ${i}` },
+      backendDOMNodeId: i + 10,
+    }));
+    const result = transformAxTree({ nodes });
+    expect(result.elements).toHaveLength(1_000);
+    expect(result.selectorMap.get("e1009")).toBe(1_009);
+  });
+
+  it("keeps an element's id when others appear above it", () => {
+    const button = {
+      nodeId: "1",
+      role: { value: "button" },
+      name: { value: "Pay" },
+      backendDOMNodeId: 40,
+    };
+    const banner = { ...button, nodeId: "2", backendDOMNodeId: 90 };
+    const before = transformAxTree({ nodes: [button] });
+    const after = transformAxTree({ nodes: [banner, button] });
+    expect(before.elements[0]!.eid).toBe("e40");
+    expect(after.elements[1]!.eid).toBe("e40");
   });
 
   it("selectorMap.get() returns the backendNodeId for each eid", () => {
     const result = transformAxTree(simpleFixture);
     expect(result.selectorMap.size).toBe(3);
-    expect(result.selectorMap.get("e1")).toBe(101);
-    expect(result.selectorMap.get("e2")).toBe(102);
-    expect(result.selectorMap.get("e3")).toBe(103);
+    expect(result.selectorMap.get("e101")).toBe(101);
+    expect(result.selectorMap.get("e102")).toBe(102);
+    expect(result.selectorMap.get("e103")).toBe(103);
   });
 
   it("filters out non-interactive roles (StaticText, generic, RootWebArea)", () => {
@@ -178,10 +192,10 @@ describe("transformAxTree", () => {
       201, 203, 204, 205,
     ]);
     expect(result.elements.map((el) => el.eid)).toEqual([
-      "e1",
-      "e2",
-      "e3",
-      "e4",
+      "e201",
+      "e203",
+      "e204",
+      "e205",
     ]);
   });
 
@@ -254,7 +268,7 @@ describe("transformAxTree", () => {
 // ── formatAxSnapshot ──────────────────────────────────────────────────
 
 describe("formatAxSnapshot", () => {
-  it("byte-matches the legacy executeBrowserSnapshot format for the simple fixture", () => {
+  it("lists the page header, the elements and a count", () => {
     const result = transformAxTree(simpleFixture);
     const formatted = formatAxSnapshot(result, {
       url: "https://example.com/",
@@ -265,9 +279,9 @@ describe("formatAxSnapshot", () => {
       "URL: https://example.com/",
       "Title: Example",
       "",
-      `[e1] <button disabled="false"> Submit Form`,
-      `[e2] <link url="https://example.com/about"> About Us`,
-      `[e3] <textbox placeholder="you@example.com" required="true" value="user@example.com"> Email address`,
+      `[e101] <button disabled="false"> Submit Form`,
+      `[e102] <link url="https://example.com/about"> About Us`,
+      `[e103] <textbox placeholder="you@example.com" required="true" value="user@example.com"> Email address`,
       "",
       "3 interactive elements found.",
     ].join("\n");

@@ -1,6 +1,10 @@
 import type { z } from "zod";
 
 import { askQuestionInputSchema } from "./ask-question/ask-question-tool.js";
+import {
+  browseInputSchema,
+  browserInputSchema,
+} from "./browser/helper/input-schemas.js";
 import { reactToMessageInputSchema } from "./channel/react-to-message.js";
 import { fileEditInputSchema } from "./filesystem/edit.js";
 import { fileListInputSchema } from "./filesystem/list.js";
@@ -51,6 +55,8 @@ import { watchRetroReportInputSchema } from "./watch/watch-retro-report.js";
 export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   ask_question: askQuestionInputSchema,
   bash: shellInputSchema,
+  browse: browseInputSchema,
+  browser: browserInputSchema,
   file_edit: fileEditInputSchema,
   file_list: fileListInputSchema,
   file_read: fileReadInputSchema,

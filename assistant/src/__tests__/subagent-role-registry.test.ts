@@ -10,7 +10,12 @@ import { buildSubagentSystemPrompt } from "../subagent/manager.js";
 import type { SubagentConfig } from "../subagent/types.js";
 
 /** All roles defined in the SubagentRole union. */
-const ALL_ROLES: SubagentRole[] = ["researcher", "builder", "advisor"];
+const ALL_ROLES: SubagentRole[] = [
+  "researcher",
+  "builder",
+  "advisor",
+  "browser",
+];
 
 describe("SUBAGENT_ROLE_REGISTRY", () => {
   test("covers all values in the SubagentRole union", () => {
@@ -49,6 +54,13 @@ describe("SUBAGENT_ROLE_REGISTRY", () => {
       "file_list",
       "code_search",
     ]);
+  });
+
+  test("a browsing helper has the browser, its own model job, and nothing else", () => {
+    const { allowedTools, skillIds, callSite } = SUBAGENT_ROLE_REGISTRY.browser;
+    expect(allowedTools).toEqual(["browser"]);
+    expect(skillIds).toEqual([]);
+    expect(callSite).toBe("browsing");
   });
 
   test("advisor cannot search memory or other conversations", () => {

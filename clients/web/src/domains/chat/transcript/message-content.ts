@@ -418,7 +418,8 @@ export function isSuppressedUiTool(tc: ChatMessageToolCall): boolean {
 }
 
 /**
- * Detect whether a tool call is a `subagent_spawn` invocation. The daemon
+ * Detect whether a tool call starts a subagent: `browse`, or a
+ * `subagent_spawn` invocation. The daemon
  * exposes `subagent_spawn` as a bundled-skill tool, which means the LLM
  * actually emits a `skill_execute` call with `input.tool === "subagent_spawn"`
  * — the daemon's `skill_execute` interceptor (see
@@ -428,7 +429,7 @@ export function isSuppressedUiTool(tc: ChatMessageToolCall): boolean {
  * miss every spawn and leave inline subagent cards unrendered.
  */
 export function isSubagentSpawnCall(toolCall: ChatMessageToolCall): boolean {
-  if (toolCall.name === "subagent_spawn") {
+  if (toolCall.name === "subagent_spawn" || toolCall.name === "browse") {
     return true;
   }
   if (toolCall.name !== "skill_execute") {

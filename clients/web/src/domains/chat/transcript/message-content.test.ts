@@ -344,6 +344,9 @@ describe("isSubagentSpawnCall", () => {
     expect(
       isSubagentSpawnCall(toolCall({ id: "x", name: "subagent_spawn" })),
     ).toBe(true);
+    expect(isSubagentSpawnCall(toolCall({ id: "x", name: "browse" }))).toBe(
+      true,
+    );
   });
 
   test("matches skill_execute with input.tool === subagent_spawn", () => {

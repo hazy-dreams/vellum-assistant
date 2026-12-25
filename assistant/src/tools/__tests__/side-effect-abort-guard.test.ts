@@ -332,6 +332,11 @@ const REGISTERED_TOOLS: GuardedTool[] = [
   { name: "ui_update", input: { surface_id: "s-1", data: { title: "T" } } },
   { name: "remember", input: { content: "a fact" }, context: GUARDIAN },
   {
+    name: "browse",
+    input: { task: "find a mug" },
+    context: { ...GUARDIAN, sendToClient: () => {} },
+  },
+  {
     name: "delete_memory_page",
     input: { slug: "a-page" },
     context: GUARDIAN,

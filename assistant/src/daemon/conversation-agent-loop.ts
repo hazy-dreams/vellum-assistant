@@ -184,6 +184,7 @@ const TOOL_FRIENDLY_LABEL: Record<string, string> = {
   bash: "Run Command",
   web_search: "Web Search",
   web_fetch: "Web Fetch",
+  browse: "Browse",
   file_read: "Read File",
   file_write: "Write File",
   file_edit: "Edit File",

@@ -291,8 +291,8 @@ const postToolUse: HookFunction<PostToolUseContext> = async (ctx) => {
   }
 
   // Subagent conversations are exempt — see module doc. Subagents run under
-  // the `subagentSpawn` call site.
-  if (ctx.callSite === "subagentSpawn") {
+  // the `subagentSpawn` or `browsing` call site.
+  if (ctx.callSite === "subagentSpawn" || ctx.callSite === "browsing") {
     return;
   }
 

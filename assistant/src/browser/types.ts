@@ -3,6 +3,11 @@ import type { ToolContext } from "../tools/types.js";
 
 export interface BrowserOperationContext extends ToolContext {
   cdpClient?: ScopedCdpClient;
+  /**
+   * True when the browsing helper is driving. It has no other tools, so
+   * results can't send it to a file, a stored password or the user.
+   */
+  browsingHelper?: boolean;
 }
 
 /**

@@ -100,6 +100,15 @@ function browserActionDisplayKey(
   }
 }
 
+/** The `browser` tool names its actions as the CLI does, bar this one. */
+function browserToolActionDisplayKey(
+  action: string,
+): ActionDisplayKey | undefined {
+  return action === "select_option"
+    ? "type"
+    : browserActionDisplayKey(action as BrowserOperation);
+}
+
 function computerActionDisplayKey(
   action: string,
 ): ActionDisplayKey | undefined {
@@ -350,6 +359,32 @@ export function deriveStepLabelFromName(
         info: label,
         activity,
         iconName: "user-plus",
+      };
+    }
+
+    case "browse":
+      return {
+        title: "Starting a browsing helper",
+        info: truncate(
+          readToolInputString(inputBag, "task").replace(/\s+/g, " "),
+          INFO_MAX_LENGTH,
+        ),
+        activity,
+        iconName: "globe",
+      };
+
+    case "browser": {
+      const action = readToolInputString(inputBag, "action");
+      return {
+        title: "Browsing",
+        info: truncate(
+          readToolInputString(inputBag, "url", "text", "query") ||
+            action.replace(/_/g, " "),
+          INFO_MAX_LENGTH,
+        ),
+        activity,
+        actionDisplayKey: browserToolActionDisplayKey(action),
+        iconName: "globe",
       };
     }
 

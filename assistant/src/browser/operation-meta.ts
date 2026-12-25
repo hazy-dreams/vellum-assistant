@@ -17,7 +17,8 @@ import type { BrowserOperationMeta } from "./types.js";
 export const BROWSER_OPERATION_META: readonly BrowserOperationMeta[] = [
   {
     operation: "navigate",
-    description: "Navigate the browser to a URL and return the page title.",
+    description:
+      "Open a URL and return the page's text and interactive elements.",
     fields: [
       {
         name: "url",
@@ -46,8 +47,9 @@ export const BROWSER_OPERATION_META: readonly BrowserOperationMeta[] = [
         required: false,
       },
     ],
-    helpText: `Loads the given URL and waits for the page to reach a stable state.
-Returns the page title on success.
+    helpText: `Loads the given URL, waits for the page to settle, then returns its
+title, text and interactive elements, so no second command is needed to
+read it. Long pages are cut short here; the result says where the rest is.
 
 On the Chrome extension backend, navigate opens a dedicated tab the
 first time it runs in a conversation and pins this session's
@@ -69,13 +71,32 @@ Examples:
     operation: "snapshot",
     description:
       "List interactive elements on the current page with unique IDs.",
-    fields: [],
+    fields: [
+      {
+        name: "query",
+        type: "string",
+        description: "Only list elements containing this text.",
+        required: false,
+      },
+      {
+        name: "offset",
+        type: "number",
+        description:
+          "Character to start from, to read on where the last result stopped.",
+        required: false,
+      },
+    ],
     helpText: `Returns a structured list of interactive elements (buttons, links,
-inputs, etc.) with stable element IDs that can be passed to click,
-type, and other element-targeting commands.
+inputs, etc.) with element IDs that can be passed to click, type, and
+other element-targeting commands. An element keeps its ID until the page
+loads again.
+
+Long lists are returned a piece at a time and saved in full to a file.
+Use --query to find an element, or --offset to read on.
 
 Examples:
   $ assistant browser snapshot
+  $ assistant browser snapshot --query "add to cart"
   $ assistant browser --json snapshot`,
   },
   {
@@ -158,6 +179,9 @@ Examples:
     ],
     helpText: `Clicks an element identified by element ID (from snapshot) or CSS
 selector. Provide at least one of --element-id or --selector.
+
+Radio buttons, checkboxes and switches are checked afterwards: the result
+says whether they ended up selected, and fails if they didn't change.
 
 Examples:
   $ assistant browser click --element-id e14
@@ -397,12 +421,31 @@ Examples:
         description: "Include a list of links found on the page.",
         required: false,
       },
+      {
+        name: "query",
+        type: "string",
+        description:
+          "Only return lines containing this text, with the lines around them.",
+        required: false,
+      },
+      {
+        name: "offset",
+        type: "number",
+        description:
+          "Character to start from, to read on where the last result stopped.",
+        required: false,
+      },
     ],
-    helpText: `Extracts the visible text content of the current page. Optionally
-includes a list of all links found on the page.
+    helpText: `Extracts the visible text of the current page, plus the exact dates it
+keeps in its HTML. Optionally includes a list of links.
+
+Long pages are returned a piece at a time and saved in full to a file.
+Use --query to find a word or phrase, or --offset to read on.
 
 Examples:
   $ assistant browser extract
+  $ assistant browser extract --query "return policy"
+  $ assistant browser extract --offset 12000
   $ assistant browser extract --include-links
   $ assistant browser --json extract`,
   },

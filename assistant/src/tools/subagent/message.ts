@@ -62,6 +62,15 @@ export async function executeSubagentMessage(
     };
   }
 
+  if (result === "one_shot" && state.config.role === "browser") {
+    return {
+      content:
+        `The browsing helper "${state.config.label}" takes no messages while it works. ` +
+        `Let it finish or stop it, then call browse with page "${state.config.browserPage}" and the new task.`,
+      isError: true,
+    };
+  }
+
   if (result === "one_shot") {
     return {
       content:

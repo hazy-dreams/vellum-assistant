@@ -128,6 +128,122 @@ export async function dispatchClickAt(
   );
 }
 
+/**
+ * What a click did: "selected" or "not selected" for radio buttons,
+ * checkboxes and switches, "unchanged" when one of those kept its state, and
+ * "clicked" for everything else.
+ */
+export type ClickOutcome =
+  | "clicked"
+  | "selected"
+  | "not selected"
+  | "unchanged";
+
+const TOGGLE_FUNCTION = `function(press) {
+  const toggles = 'input[type=radio], input[type=checkbox], [role=radio], [role=checkbox], [role=switch]';
+  const control = this.tagName === 'LABEL' ? this.control : this;
+  if (!control || !control.isConnected || !control.matches?.(toggles)) {
+    return null;
+  }
+  if (press) {
+    control.click();
+  }
+  const isInput = control.tagName === 'INPUT';
+  return {
+    radio: isInput ? control.type === 'radio' : control.getAttribute('role') === 'radio',
+    checked: isInput ? control.checked : control.getAttribute('aria-checked') === 'true',
+  };
+}`;
+
+const TOGGLE_SETTLE_ATTEMPTS = 5;
+const TOGGLE_SETTLE_MS = 100;
+
+interface ToggleState {
+  radio: boolean;
+  checked: boolean;
+}
+
+/** Read a toggle's state. Null when the element isn't one or is gone. */
+async function readToggle(
+  cdp: CdpClient,
+  backendNodeId: number,
+  press: boolean,
+  signal?: AbortSignal,
+): Promise<ToggleState | null> {
+  const resolved = await cdp.send<{ object?: { objectId?: string } }>(
+    "DOM.resolveNode",
+    { backendNodeId },
+    signal,
+  );
+  const objectId = resolved.object?.objectId;
+  if (!objectId) {
+    return null;
+  }
+  const { result } = await cdp.send<{
+    result?: { value?: ToggleState | null };
+  }>(
+    "Runtime.callFunctionOn",
+    {
+      objectId,
+      functionDeclaration: TOGGLE_FUNCTION,
+      arguments: [{ value: press }],
+      returnByValue: true,
+      userGesture: true,
+    },
+    signal,
+  );
+  return result?.value ?? null;
+}
+
+/**
+ * Click an element with the mouse. Sites often draw their own control over a
+ * hidden radio button or checkbox, where a mouse click can land on nothing,
+ * so those are checked afterwards and pressed directly if they didn't change.
+ */
+export async function clickElement(
+  cdp: CdpClient,
+  backendNodeId: number,
+  signal?: AbortSignal,
+): Promise<ClickOutcome> {
+  const before = await readToggle(cdp, backendNodeId, false, signal);
+  try {
+    await scrollIntoViewIfNeeded(cdp, backendNodeId, signal);
+    const point = await getCenterPoint(cdp, backendNodeId, signal);
+    await dispatchClickAt(cdp, point, signal);
+  } catch (err) {
+    if (!before || signal?.aborted) {
+      throw err;
+    }
+  }
+  if (!before) {
+    return "clicked";
+  }
+
+  const wanted = before.radio || !before.checked;
+  try {
+    for (const press of [false, true]) {
+      let state = await readToggle(cdp, backendNodeId, press, signal);
+      for (let attempt = 0; attempt < TOGGLE_SETTLE_ATTEMPTS; attempt += 1) {
+        if (!state) {
+          return "clicked";
+        }
+        if (state.checked === wanted) {
+          return wanted ? "selected" : "not selected";
+        }
+        await new Promise((resolve) => setTimeout(resolve, TOGGLE_SETTLE_MS));
+        state = await readToggle(cdp, backendNodeId, false, signal);
+      }
+    }
+  } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
+    // The click loaded another page, taking the control with it.
+    return "clicked";
+  }
+  return "unchanged";
+}
+
 /** Dispatch a single mouseMoved (hover) at the given viewport point. */
 export async function dispatchHoverAt(
   cdp: CdpClient,

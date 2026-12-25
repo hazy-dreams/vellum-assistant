@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ensureBun } from "../../util/bun-runtime.js";
 import { getLogger } from "../../util/logger.js";
 import { getExternalDir } from "../../util/platform.js";
+import { findSystemChrome } from "./system-chrome.js";
 
 const log = getLogger("runtime-check");
 
@@ -223,6 +224,16 @@ export async function checkBrowserRuntime(): Promise<BrowserRuntimeStatus> {
       chromiumInstalled: false,
       chromiumPath: null,
       error: "playwright package not available",
+    };
+  }
+
+  const systemChrome = findSystemChrome();
+  if (systemChrome) {
+    return {
+      playwrightAvailable: true,
+      chromiumInstalled: true,
+      chromiumPath: systemChrome,
+      error: null,
     };
   }
 

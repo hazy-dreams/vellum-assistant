@@ -4,5 +4,9 @@ import type { TurnContext } from "../../types.js";
 export function shouldRetrieveTurnMemory(
   ctx: Pick<TurnContext, "callSite" | "skipMemoryRetrieval">,
 ): boolean {
-  return ctx.callSite !== "voiceFrontDoor" && ctx.skipMemoryRetrieval !== true;
+  return (
+    ctx.callSite !== "voiceFrontDoor" &&
+    ctx.callSite !== "browsing" &&
+    ctx.skipMemoryRetrieval !== true
+  );
 }
