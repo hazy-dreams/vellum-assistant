@@ -4,10 +4,7 @@ import { getConfig } from "../../config/loader.js";
 import { HostBrowserProxy } from "../../daemon/host-browser-proxy.js";
 import type { ImageContent } from "../../providers/types.js";
 import { wrapUntrustedContent } from "../../security/untrusted-content.js";
-import {
-  DESKTOP_HELP_GUIDANCE,
-  HUMAN_VERIFICATION_GUIDANCE,
-} from "../../util/browser-human-verification.js";
+import { DESKTOP_HELP_GUIDANCE } from "../../util/browser-human-verification.js";
 import { getLogger } from "../../util/logger.js";
 import { truncate } from "../../util/truncate.js";
 import { safeStringSlice } from "../../util/unicode.js";
@@ -1320,7 +1317,7 @@ export async function executeBrowserNavigate(
             lines.push(
               context.cdpClient
                 ? DESKTOP_HELP_GUIDANCE
-                : HUMAN_VERIFICATION_GUIDANCE,
+                : "Ask the user to complete verification in their browser and wait for confirmation before resuming.",
             );
             if (cdp.kind === "local") {
               lines.push("");
