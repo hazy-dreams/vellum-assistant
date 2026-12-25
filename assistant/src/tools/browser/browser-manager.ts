@@ -64,6 +64,8 @@ export type DownloadInfo = { path: string; filename: string };
 
 type BrowserContext = {
   newPage(): Promise<Page>;
+  /** Opens pages that share nothing with this context or each other. */
+  browser?(): { newPage(): Promise<Page> } | null;
   pages?(): Page[];
   close(): Promise<void>;
 };
@@ -186,6 +188,7 @@ class BrowserManager {
   private contextCreating: Promise<BrowserContext> | null = null;
   private contextCloseHandler: ((...args: unknown[]) => void) | null = null;
   private pages = new Map<string, Page>();
+  private isolatedSessions = new Set<string>();
   private rawPages = new Map<string, unknown>();
   private cdpSessions = new Map<string, CDPSession>();
   /**
@@ -397,7 +400,7 @@ class BrowserManager {
     this.snapshots.delete(conversationId);
     await this.stopScreencast(conversationId);
 
-    const page = await context.newPage();
+    const page = await this.openPage(context, conversationId);
     this.pages.set(conversationId, page);
     this.rawPages.set(conversationId, page);
 
@@ -430,6 +433,28 @@ class BrowserManager {
 
     log.debug({ conversationId }, "Conversation page created");
     return page;
+  }
+
+  /**
+   * Give a session's pages cookies and storage of their own, so they never see
+   * the logins kept in the browser profile. Stays in force for that session.
+   */
+  isolateSession(conversationId: string): void {
+    this.isolatedSessions.add(conversationId);
+  }
+
+  private async openPage(
+    context: BrowserContext,
+    conversationId: string,
+  ): Promise<Page> {
+    if (!this.isolatedSessions.has(conversationId)) {
+      return context.newPage();
+    }
+    const browser = context.browser?.();
+    if (!browser) {
+      throw new Error("This browser can't open a page without its logins.");
+    }
+    return browser.newPage();
   }
 
   hasPage(conversationId: string): boolean {

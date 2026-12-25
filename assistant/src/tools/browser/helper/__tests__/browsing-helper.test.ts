@@ -112,7 +112,7 @@ function pageInUse(): string {
 describe("helper pages", () => {
   test("a page is busy while its helper runs and open afterwards", () => {
     const page = createHelperPage();
-    expect(helperPageState(page)).toBe("gone");
+    expect(helperPageState(page)).toBe("busy");
 
     assignHelperPage(page, "helper");
     openPages.add(`browser-cli:${page}`);
@@ -198,6 +198,29 @@ describe("browse", () => {
     openPages.clear();
     expect(await again()).toMatchObject({ isError: true });
     expect(spawned).toHaveLength(1);
+  });
+
+  test("two calls at once can't both take the same page", async () => {
+    const page = pageInUse();
+    releaseHelperPage(page);
+    const results = await Promise.all(
+      ["Pick the large one", "Pick the small one"].map((task) =>
+        browseTool.execute({ task, page }, context()),
+      ),
+    );
+    expect(results.map((result) => result.isError)).toEqual([false, true]);
+    expect(spawned).toHaveLength(1);
+  });
+
+  test("gives the page back when no helper could be started", async () => {
+    const page = pageInUse();
+    releaseHelperPage(page);
+    spawn.mockImplementation(async () => {
+      throw new Error("too many helpers");
+    });
+    const result = await browseTool.execute({ task: "Look", page }, context());
+    expect(result.isError).toBe(true);
+    expect(helperPageState(page)).toBe("open");
   });
 
   test("works only for the owner", async () => {

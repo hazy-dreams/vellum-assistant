@@ -17,7 +17,8 @@ import type {
 import {
   closeUnusedHelperPages,
   createHelperPage,
-  helperPageState,
+  holdHelperPage,
+  releaseHelperPage,
 } from "./helper-pages.js";
 import { browseInputSchema } from "./input-schemas.js";
 
@@ -73,7 +74,7 @@ export const browseTool = {
 
     const existing = parsed.data.page?.trim();
     if (existing) {
-      const state = helperPageState(existing);
+      const state = holdHelperPage(existing);
       if (state !== "open") {
         return {
           content:
@@ -84,14 +85,14 @@ export const browseTool = {
         };
       }
     }
-    await closeUnusedHelperPages();
-    const page = existing ?? createHelperPage();
+    const page = existing || createHelperPage();
     const label = truncate(task.replace(/\s+/g, " "), MAX_LABEL_CHARS);
 
     // Loaded here because the subagent manager itself loads the tool list.
     const { getSubagentManager, SubagentSpawnCancelledError } =
       await import("../../../subagent/index.js");
     try {
+      await closeUnusedHelperPages();
       const subagentId = await getSubagentManager().spawn(
         {
           parentConversationId: context.conversationId,
@@ -130,6 +131,7 @@ export const browseTool = {
         isError: false,
       };
     } catch (err) {
+      releaseHelperPage(page);
       if (err instanceof SubagentSpawnCancelledError) {
         return {
           content: "No helper was started: this turn was stopped first.",

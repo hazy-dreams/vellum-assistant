@@ -8,10 +8,10 @@ metadata:
     category: "browsing"
     display-name: "Browser"
     activation-hints:
-      - "Load before working in a browser yourself with `assistant browser`, or checking the page a browsing helper left open"
+      - "Load before working in a browser yourself with `assistant browser`, or checking a page another helper left open"
 ---
 
-How to drive the browser yourself with `assistant browser`, run through `bash`. For most web tasks, hand the work to a browsing helper with the `browse` tool instead, then check its result on the page it leaves open. Do it yourself when the task needs the user's own browser or a saved login, when a helper got stuck, or when it's a single quick look.
+How to drive the browser yourself with `assistant browser`, run through `bash`.
 
 ## The basic loop
 
@@ -48,7 +48,7 @@ Put `--json` right after `assistant browser` for output a script can read. `assi
 - An element keeps its id until the page loads again. If an id is refused as out of date, take a new `snapshot`.
 - If an action fails or its result is unclear, look at the page before repeating it. It may have worked.
 - `--session <name>` keeps a separate page open under that name, so you can come back to it from later commands and conversations. Without it, each conversation has one page.
-- To check a browsing helper's work, use the `--session` command that came with its report.
+- To check a page another helper left open, use the `--session` name that came with its report.
 
 ## Which browser
 

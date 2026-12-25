@@ -1059,12 +1059,12 @@
           "category": "browsing",
           "display-name": "Browser",
           "activation-hints": [
-            "Load before working in a browser yourself with `assistant browser`, or checking the page a browsing helper left open"
+            "Load before working in a browser yourself with `assistant browser`, or checking a page another helper left open"
           ]
         }
       },
       "compatibility": "Designed for Vellum personal assistants",
-      "updatedAt": "2026-12-25T21:42:18.000Z"
+      "updatedAt": "2026-12-25T21:54:50.000Z"
     },
     {
       "id": "vellum-client-capabilities",

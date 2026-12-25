@@ -17,8 +17,11 @@ const FINAL_ORDER_PATTERNS = [
   /\bstart\s+(my\s+|your\s+)?(paid\s+)?(subscription|membership)\b/i,
 ];
 
-export function isFinalOrderButton(name: string): boolean {
-  return FINAL_ORDER_PATTERNS.some((pattern) => pattern.test(name));
+/** Takes a button's names, one per line, and judges each on its own. */
+export function isFinalOrderButton(names: string): boolean {
+  return names
+    .split("\n")
+    .some((name) => FINAL_ORDER_PATTERNS.some((pattern) => pattern.test(name)));
 }
 
 /**
@@ -28,7 +31,7 @@ export function isFinalOrderButton(name: string): boolean {
 const NAME_BUTTON_FUNCTION = `function (element, viaKey) {
   const nameOf = (el) =>
     [el.getAttribute("aria-label"), el.innerText, el.tagName === "INPUT" && /^(submit|button|image)$/i.test(el.type) ? el.value || el.alt : "", el.title]
-      .filter(Boolean).join(" ").replace(/\\s+/g, " ").slice(0, 200);
+      .filter(Boolean).map((name) => name.replace(/\\s+/g, " ").trim().slice(0, 200)).join("\\n");
   const control = element.closest("button, a, input, summary, [role=button], [role=link]");
   const isField = element.matches("textarea, select, [contenteditable]") ||
     (element.tagName === "INPUT" && !/^(submit|button|image|reset)$/i.test(element.type));
@@ -40,7 +43,7 @@ const NAME_BUTTON_FUNCTION = `function (element, viaKey) {
   return control ? nameOf(control) : "";
 }`;
 
-/** The button a click on this element would press, or "" if none. */
+/** The names of the button a click on this element would press, or "". */
 export async function readClickedButton(
   cdp: CdpClient,
   backendNodeId: number,
@@ -50,8 +53,8 @@ export async function readClickedButton(
 }
 
 /**
- * The button Enter or Space would press, on the given element or else on
- * whichever one has the focus.
+ * The names of the button Enter or Space would press, on the given element or
+ * else on whichever one has the focus.
  */
 export async function readPressedButton(
   cdp: CdpClient,
