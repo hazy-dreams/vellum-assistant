@@ -34,8 +34,9 @@ import {
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 import { getLogger } from "../util/logger.js";
-import { isProcessAlive } from "../util/process-liveness.js";
 import { getLocalBackupsDir } from "./paths.js";
 
 const log = getLogger("snapshot-lock");
@@ -334,7 +335,7 @@ export async function acquireSnapshotLock(
       );
     }
 
-    if (isProcessAlive(holder.pid)) {
+    if (isPidAlive(holder.pid)) {
       throw new Error(`snapshot in progress (locked by pid ${holder.pid})`);
     }
 

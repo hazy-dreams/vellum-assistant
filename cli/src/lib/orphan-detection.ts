@@ -96,15 +96,6 @@ export function readPidFile(pidFile: string): string | null {
   return pid || null;
 }
 
-export function isPidAlive(pid: string): boolean {
-  try {
-    process.kill(parseInt(pid, 10), 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export interface OrphanedProcess {
   name: string;
   pid: string;

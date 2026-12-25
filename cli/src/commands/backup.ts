@@ -1,9 +1,12 @@
 import { mkdirSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 
+import { getBackupsDir } from "@vellumai/environments/backups-dir";
+
 import type { AssistantEntry } from "../lib/assistant-config.js";
 import { findAssistantByName } from "../lib/assistant-config.js";
-import { getBackupsDir, formatSize } from "../lib/backup-ops.js";
+import { formatSize } from "../lib/backup-ops.js";
+import { assertOutsideShellGuard } from "../lib/shell-guard.js";
 import { loadGuardianToken, leaseGuardianToken } from "../lib/guardian-token";
 import { pollJobUntilDone } from "../lib/job-polling.js";
 import {
@@ -79,6 +82,9 @@ export async function backup(): Promise<void> {
       }
       exportTimeoutMs = seconds * 1000;
     }
+  }
+  if (!outputArg) {
+    assertOutsideShellGuard();
   }
 
   // Look up the instance

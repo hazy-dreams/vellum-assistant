@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./backups-dir": "./src/backups-dir.ts",
+    "./process-liveness": "./src/process-liveness.ts",
     "./seeds": "./src/seeds.ts",
     "./shell": "./src/shell.ts",
     "./test-path-guard": "./src/test-path-guard.ts"

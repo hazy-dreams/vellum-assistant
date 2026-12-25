@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 export type LockfileLockResult<T> =
   { ok: true; value: T } | { ok: false; error: string };
 
@@ -38,23 +40,13 @@ function readOwnerPid(lockDir: string): number | null {
   }
 }
 
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM means the pid exists but belongs to another user.
-    return (err as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
-
 function tryBreakStaleLock(lockDir: string): void {
   try {
     const age = Date.now() - fs.statSync(lockDir).mtimeMs;
     if (age <= STALE_LOCK_MS) return;
     if (age <= HARD_STALE_LOCK_MS) {
       const ownerPid = readOwnerPid(lockDir);
-      if (ownerPid !== null && isProcessAlive(ownerPid)) return;
+      if (ownerPid !== null && isPidAlive(ownerPid)) return;
     }
     // Rename before removing so exactly one contender wins the break.
     const tombstone = `${lockDir}.stale-${process.pid}-${breakCounter++}`;

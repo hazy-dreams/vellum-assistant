@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isProcessAlive } from "../host-utils.js";
+import { isPidAlive } from "../host-utils.js";
 import { getLogger } from "../logging.js";
 
 const log = getLogger("memory-v2-consolidate");
@@ -46,7 +46,7 @@ export const CONSOLIDATION_TIMEOUT_MS = 30 * 60 * 1000;
  * Age past which a lock held by an apparently-live PID is taken over anyway.
  *
  * The PID-liveness probe alone is not sufficient in containers: the daemon
- * runs as PID 1, so after a container restart `isProcessAlive(1)` reports the
+ * runs as PID 1, so after a container restart `isPidAlive(1)` reports the
  * NEW daemon as alive even though it is not the process that wrote the lock.
  * PID-1 collision means a lock left behind by a crashed/restarted run can
  * never be declared stale by liveness alone, and consolidation wedges
@@ -220,7 +220,7 @@ function holderStaleReason(holder: string): StaleReason | null {
   if (parsed === null) {
     return "unparseable";
   }
-  if (!isProcessAlive(parsed.pid)) {
+  if (!isPidAlive(parsed.pid)) {
     return "pid_dead";
   }
   if (

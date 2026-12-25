@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 import type { Subprocess } from "bun";
 
 import { getIsContainerized } from "../../config/env-registry.js";
@@ -19,7 +20,6 @@ import {
   getEmbeddingModelsDir,
   getEmbedWorkerPidPath,
 } from "../../util/platform.js";
-import { isProcessAlive } from "../../util/process-liveness.js";
 import { PromiseGuard } from "../../util/promise-guard.js";
 import { workerComputeEnv } from "../../util/worker-compute.js";
 import { workerMemoryEnv } from "../../util/worker-memory.js";
@@ -619,7 +619,7 @@ export class LocalEmbeddingBackend implements EmbeddingBackend {
       ? listWorkerProcesses(this.workerPath, this.model).some(
           (w) => w.pid === pid,
         )
-      : isProcessAlive(pid);
+      : isPidAlive(pid);
     if (!stillListed) {
       log.info(
         { pid, model: this.model },
@@ -828,7 +828,7 @@ export class LocalEmbeddingBackend implements EmbeddingBackend {
       const ownership = classifyWorkerOwnership(
         worker,
         process.pid,
-        isProcessAlive,
+        isPidAlive,
         pid1OwnsWorkers(),
       );
       if (ownership === "foreign") {
@@ -888,7 +888,7 @@ export class LocalEmbeddingBackend implements EmbeddingBackend {
     // A PID file naming a process that is gone (or was never ours) is stale;
     // drop it so the worker we are about to spawn can publish cleanly.
     const published = this.readPidFile();
-    if (published != null && !isProcessAlive(published)) {
+    if (published != null && !isPidAlive(published)) {
       this.releasePidFile(published);
     }
   }

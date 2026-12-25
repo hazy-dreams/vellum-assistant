@@ -17,6 +17,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
 import { cloudAssistantHubUrl } from "@vellumai/environments";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 import {
   getAssistantDisplayName,
@@ -498,15 +499,6 @@ function readPidFile(pidPath: string): number | null {
     return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
     return null;
-  }
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 

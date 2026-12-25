@@ -7,8 +7,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "fs";
-import { homedir } from "os";
 import { dirname, join } from "path";
+
+import { getBackupsDir } from "@vellumai/environments/backups-dir";
 
 import {
   importStagedBundle,
@@ -20,13 +21,6 @@ import {
   resolveGuardianAccessToken,
 } from "./guardian-token.js";
 import { loopbackSafeFetch } from "./loopback-fetch.js";
-
-/** Default backup directory following XDG convention */
-export function getBackupsDir(): string {
-  const dataHome =
-    process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share");
-  return join(dataHome, "vellum", "backups");
-}
 
 /** Human-readable file size */
 export function formatSize(bytes: number): string {

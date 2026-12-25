@@ -13,6 +13,8 @@ import {
 import { hostname, platform, userInfo } from "os";
 import { dirname, join } from "path";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 const DEFAULT_TIMEOUT_MS = 240_000;
 const DEFAULT_RETRY_MS = 100;
 const MAX_LOCK_AGE_MS = DEFAULT_TIMEOUT_MS - 60_000;
@@ -50,15 +52,6 @@ export function resolveLocalHatchLockPath(): string {
     machineKey,
     "local-hatch.lock",
   );
-}
-
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function processStartedAt(pid: number): string | undefined {
@@ -150,7 +143,7 @@ function ownerIsActive(
   if (!owner) {
     return ageMs !== undefined && ageMs < MAX_LOCK_AGE_MS;
   }
-  if (!processIsAlive(owner.pid)) {
+  if (!isPidAlive(owner.pid)) {
     return false;
   }
   if (owner.processStartedAt) {

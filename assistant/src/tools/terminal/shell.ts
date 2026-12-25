@@ -47,6 +47,7 @@ import type {
   ToolExecutionResult,
 } from "../types.js";
 import { buildSanitizedEnv } from "./safe-env.js";
+import { guardShellInvocation } from "./shell-guard.js";
 import { shellInputSchema } from "./shell-input.js";
 
 export { shellInputSchema } from "./shell-input.js";
@@ -64,7 +65,8 @@ const log = getLogger("shell-tool");
 
 export const shellTool = {
   name: "bash",
-  description: "Execute a shell command on the local machine",
+  description:
+    "Execute a shell command on the local machine. On macOS it can't stop processes that an earlier command started or that belong to the assistant, and can't change the assistant's database, saved logins, installed versions or backups, or commit to the workspace's git history: use host_bash for those.",
   category: "terminal",
   executionTarget: "sandbox",
   defaultRiskLevel: RiskLevel.Medium,
@@ -256,7 +258,7 @@ export const shellTool = {
       Object.assign(env, proxyEnv);
     }
 
-    const wrapped = buildShellInvocation(command);
+    const wrapped = guardShellInvocation(buildShellInvocation(command));
 
     // -----------------------------------------------------------------------
     // Background mode: spawn and return immediately. The process output is

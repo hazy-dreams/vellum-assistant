@@ -82,7 +82,7 @@ If the user declines, stop the skill immediately — no sentinel commit, no work
 
 ### Step 1 — Open a paper trail
 
-`/workspace` is a git repo. Drop a sentinel commit so the migration is greppable in history:
+`/workspace` is a git repo. Drop a sentinel commit so the migration is greppable in history. If your shell isn't permitted to change the repo's history, run this and the later commits in a terminal on the host machine, or ask the user to:
 
 ```
 cd /workspace

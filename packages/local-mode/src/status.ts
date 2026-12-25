@@ -9,6 +9,7 @@ import { resolveEnvironmentName } from "./environment";
 import type { LockfileAssistant } from "./lockfile-contract";
 import { getLockfileData } from "./lockfile";
 import { assertSafePathSegment } from "./paths";
+import { isPidAlive } from "@vellumai/environments/process-liveness";
 
 const HEALTH_TIMEOUT_MS = 1_500;
 const STARTING_GRACE_MS = 60_000;
@@ -71,12 +72,7 @@ function readPidState(pidFile: string): PidState {
     return { state: "invalid", value, updatedAtMs };
   }
 
-  try {
-    process.kill(pid, 0);
-    return { state: "alive", pid, updatedAtMs };
-  } catch {
-    return { state: "dead", pid, updatedAtMs };
-  }
+  return { state: isPidAlive(pid) ? "alive" : "dead", pid, updatedAtMs };
 }
 
 function isFreshPidState(pidState: PidState, observedAtMs: number): boolean {

@@ -52,6 +52,7 @@ import {
   stopProcess,
   stopProcessByPidFile,
 } from "./process.js";
+import { assertOutsideShellGuard } from "./shell-guard.js";
 import { stripVersionPrefix } from "./version-compat.js";
 import { openLogFile, pipeToLogFile } from "./xdg-log.js";
 
@@ -1049,6 +1050,7 @@ export async function startCes(
   watch: boolean = false,
   resources?: LocalInstanceResources,
 ): Promise<void> {
+  assertOutsideShellGuard();
   const vellumDir = resources
     ? join(resources.instanceDir, ".vellum")
     : join(homedir(), ".vellum");
@@ -1481,6 +1483,7 @@ export async function startLocalDaemon(
   resources: LocalInstanceResources,
   options?: DaemonStartOptions,
 ): Promise<void> {
+  assertOutsideShellGuard();
   warnIfLegacyWorkspaceFallbackDetected(resources);
   writeAssistantWrapper(resources);
 
@@ -1789,6 +1792,7 @@ export async function startGateway(
     requireReady?: boolean;
   },
 ): Promise<string> {
+  assertOutsideShellGuard();
   const effectiveGatewayPort = resources?.gatewayPort ?? GATEWAY_PORT;
 
   // Kill any existing gateway process before spawning a new one.

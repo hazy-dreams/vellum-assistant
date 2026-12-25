@@ -55,6 +55,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 import {
   ACTIVATION_CONVERSATION_ID_MAX_LENGTH,
   ACTIVATION_ID_PATTERN,
@@ -407,17 +409,6 @@ export function getActivationProgressLockPath(): string {
   return `${getActivationProgressPath()}${ACTIVATION_PROGRESS_LOCK_SUFFIX}`;
 }
 
-/** Whether a process id still names a live process. */
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM is a process this user may not signal, which is still a process.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /**
  * One attempt at the lock.
  *
@@ -500,7 +491,7 @@ function progressLockIsStale(lockPath: string): boolean {
   }
   const pid = isRecord(holder) ? holder.pid : undefined;
   if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) {
-    return pid !== process.pid && !processIsAlive(pid);
+    return pid !== process.pid && !isPidAlive(pid);
   }
   const age = progressLockAgeMs(lockPath);
   return age !== null && age >= LOCK_UNREADABLE_STALE_MS;

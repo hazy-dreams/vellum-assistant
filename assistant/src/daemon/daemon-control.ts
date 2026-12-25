@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 
+import { isPidAlive } from "@vellumai/environments/process-liveness";
+
 import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getIsContainerized } from "../config/env-registry.js";
 import { loadOrCreateSigningKey } from "../runtime/auth/token-service.js";
@@ -80,7 +82,7 @@ function killStaleDaemon(): void {
   if (pid == null) {
     return;
   }
-  if (!isProcessRunning(pid)) {
+  if (!isPidAlive(pid)) {
     cleanupPidFile();
     return;
   }
@@ -106,15 +108,6 @@ function killStaleDaemon(): void {
     // Process may have exited between the check and the kill.
   }
   cleanupPidFile();
-}
-
-function isProcessRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -211,7 +204,7 @@ export function isDaemonRunning(): boolean {
   if (pid == null) {
     return false;
   }
-  if (!isProcessRunning(pid)) {
+  if (!isPidAlive(pid)) {
     cleanupPidFile();
     return false;
   }
@@ -229,7 +222,7 @@ async function getDaemonStatus(): Promise<{
   if (pid == null) {
     return { running: false };
   }
-  if (!isProcessRunning(pid)) {
+  if (!isPidAlive(pid)) {
     cleanupPidFile();
     return { running: false };
   }

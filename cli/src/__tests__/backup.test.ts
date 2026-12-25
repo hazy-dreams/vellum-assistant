@@ -25,8 +25,9 @@ process.env.VELLUM_LOCKFILE_DIR = testDir;
 
 import * as fs from "node:fs";
 
+import * as backupsDir from "@vellumai/environments/backups-dir";
+
 import * as assistantConfig from "../lib/assistant-config.js";
-import * as backupOps from "../lib/backup-ops.js";
 import * as guardianToken from "../lib/guardian-token.js";
 import * as localRuntimeClient from "../lib/local-runtime-client.js";
 import { MigrationInProgressError } from "../lib/local-runtime-client.js";
@@ -99,7 +100,7 @@ const leaseGuardianTokenSpy = spyOn(
   accessTokenExpiresAt: new Date(Date.now() + 60_000).toISOString(),
 } as unknown as Awaited<ReturnType<typeof guardianToken.leaseGuardianToken>>);
 
-const getBackupsDirMock = spyOn(backupOps, "getBackupsDir").mockReturnValue(
+const getBackupsDirMock = spyOn(backupsDir, "getBackupsDir").mockReturnValue(
   "/tmp/backups-default",
 );
 
