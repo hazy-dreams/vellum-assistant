@@ -775,8 +775,21 @@ describe("streamCommitImport — runtime-version compat gate", () => {
 // ---------------------------------------------------------------------------
 
 describe("streamCommitImport — reads the bundle as it writes", () => {
+  let workspaceDir: string;
+  beforeEach(() => {
+    workspaceDir = freshWorkspace();
+  });
+  afterEach(() => {
+    // Clean up any sibling temp/backup dirs left under the workspace parent.
+    const parent = join(workspaceDir, "..");
+    try {
+      rmSync(parent, { recursive: true, force: true });
+    } catch {
+      // best-effort
+    }
+  });
+
   test("has not read ahead to later files when each file is written", async () => {
-    const workspaceDir = freshWorkspace();
     const archivePath = join(workspaceDir, "..", "fixture.vbundle");
     const fileSize = 4 * 1024 * 1024;
     // Random bytes, because a compressible archive is small enough to be read

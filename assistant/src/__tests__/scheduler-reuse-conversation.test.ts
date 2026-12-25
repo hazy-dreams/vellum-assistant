@@ -437,8 +437,10 @@ describe("scheduler conversation reuse", () => {
     // THEN the run is recorded as an error (not "ok") and carries the code
     const runs2 = getScheduleRuns(schedule.id);
     expect(runs2.length).toBe(2);
-    expect(runs2[0].status).toBe("error");
-    expect(runs2[0].error).toContain("provider_error");
+    // Matched by id, because runs created in the same millisecond have no order.
+    const failedRun = runs2.find((run) => run.id !== runs1[0].id);
+    expect(failedRun?.status).toBe("error");
+    expect(failedRun?.error).toContain("provider_error");
   });
 });
 
