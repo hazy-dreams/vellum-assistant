@@ -11,7 +11,7 @@
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 
@@ -20,6 +20,7 @@ import type { SidebarSection } from "@/domains/chat/use-sidebar-state";
 import { ASSISTANT_SECTION_LABEL } from "@/domains/chat/utils/sidebar-section-icon";
 import type { Conversation } from "@/types/conversation-types";
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
+import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
 
 /** What the section query answers with, per test. */
 let sectionRows: Conversation[] = [];
@@ -107,6 +108,10 @@ function renderSection(section: SidebarSection, overlayCards = false) {
     </MemoryRouter>,
   );
 }
+
+beforeEach(() => {
+  useClientFeatureFlagStore.setState({ sidebarDone: true });
+});
 
 afterEach(() => {
   cleanup();
@@ -245,7 +250,7 @@ describe("SidebarSectionItem — an empty Chats section", () => {
   test("says so once its own read has answered", () => {
     renderSection(chatsSection());
 
-    expect(screen.getByText("No chats yet.")).toBeTruthy();
+    expect(screen.getByText("All caught up.")).toBeTruthy();
   });
 
   /* Before the section's read answers, its rows are a stand-in derived from
@@ -254,7 +259,6 @@ describe("SidebarSectionItem — an empty Chats section", () => {
     sectionResolved = false;
     renderSection(chatsSection());
 
-    expect(screen.queryByText("No chats yet.")).toBeNull();
     expect(screen.queryByText("All caught up.")).toBeNull();
   });
 });

@@ -1,9 +1,18 @@
+import * as fs from "node:fs";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 type LaunchCall = { kind: "persistent" | "launch"; options: unknown };
 
 const calls: LaunchCall[] = [];
 let failFirstPersistentLaunch = false;
+
+// Report system Chrome as installed on every host, so the fallback from it runs.
+const existsSync = fs.existsSync;
+mock.module("node:fs", () => ({
+  ...fs,
+  existsSync: (path: fs.PathLike) =>
+    /google.chrome/i.test(String(path)) || existsSync(path),
+}));
 
 const page = {
   isClosed: () => false,
@@ -82,8 +91,9 @@ describe("browser launch sandbox", () => {
   test("the fallback launch keeps the sandbox on", async () => {
     failFirstPersistentLaunch = true;
     await browserManager.getOrCreateSessionPage("sandbox-fallback");
-    // Hosts without system Chrome fail on their only launch path instead.
-    expectAllSandboxed("persistent", 1);
+    expectAllSandboxed("persistent", 2);
+    expect(calls[0]?.options).toHaveProperty("executablePath");
+    expect(calls[1]?.options).not.toHaveProperty("executablePath");
   });
 
   test("the injected launcher receives the sandbox option", async () => {

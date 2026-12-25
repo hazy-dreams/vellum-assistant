@@ -294,7 +294,7 @@ describe("persistence-layer secret redaction", () => {
     }>;
     const textBlock = blocks.find((b) => b.type === "text");
     expect(textBlock?.text).not.toContain("sk-ant-api03-");
-    expect(textBlock?.text).toContain("<redacted");
+    expect(textBlock?.text).toContain("〔redacted:Anthropic API Key〕");
   });
 
   test("redacts OpenAI Project Key quoted in assistant text before persistence", async () => {
@@ -316,7 +316,7 @@ describe("persistence-layer secret redaction", () => {
     }>;
     const textBlock = blocks.find((b) => b.type === "text");
     expect(textBlock?.text).not.toContain("sk-proj-");
-    expect(textBlock?.text).toContain("<redacted");
+    expect(textBlock?.text).toContain("〔redacted:OpenAI Project Key〕");
   });
 
   test("does not redact non-secret text in assistant message", async () => {

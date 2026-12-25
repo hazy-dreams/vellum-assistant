@@ -168,7 +168,8 @@ describe("public API surface", () => {
     const forbidden = exportedNames.filter(
       (name) =>
         name.toLowerCase().includes("daemon") ||
-        name.toLowerCase().includes("ces") ||
+        // "ces" as its own word, so names like getStoredAccessToken pass.
+        /^ces(?![a-z])|(?:^|_|[a-z])(?:Ces|CES)(?![a-z])/.test(name) ||
         name.toLowerCase().includes("agentloop") ||
         name.toLowerCase().includes("toolexecutor"),
     );

@@ -7,7 +7,7 @@
  * actions are wired must show up on whichever surface the user reaches for.
  */
 
-import { describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 
@@ -23,12 +23,17 @@ import {
   renderGroupMenuItemsAsPanelItems,
 } from "@/domains/chat/components/group-actions-menu";
 import { fixedT } from "@/i18n";
+import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
 import { conversationDoneLabels } from "@/utils/done-labels";
 
 // The renderers take a namespace-bound `t`, the same thing
 // `useTranslation("chat")` hands their component callers.
 const t = fixedT("chat");
-const doneLabels = conversationDoneLabels(t, false);
+const doneLabels = conversationDoneLabels(t, true);
+
+beforeEach(() => {
+  useClientFeatureFlagStore.setState({ sidebarDone: true });
+});
 
 const allActions = {
   onMarkAllRead: () => {},
@@ -76,7 +81,7 @@ describe("GroupActionsMenu", () => {
       // The "…" menu and the header's right-click menu render from the same
       // item set, so both carry the bulk actions, not just Rename/Delete.
       expect(document.body.textContent).toContain("Mark All as Read");
-      expect(document.body.textContent).toContain("Archive All");
+      expect(document.body.textContent).toContain("Mark all as done");
       expect(document.body.textContent).toContain("Rename");
       expect(document.body.textContent).toContain("Delete group");
       expect(document.body.textContent).toContain("Copy group ID");
@@ -91,7 +96,7 @@ describe("GroupActionsMenu", () => {
     try {
       await openMenu("Work actions");
       expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-      expect(document.body.textContent).toContain("Archive All");
+      expect(document.body.textContent).toContain("Mark all as done");
       expect(document.body.textContent).toContain("Rename");
     } finally {
       mockIsTouchMobile = false;

@@ -510,11 +510,7 @@ describe("delivery + destination IPC schemas", () => {
       ListPendingGuardianRequestsByScopeIpcParamsSchema.parse(scope),
     ).toEqual(scope);
 
-    const inScope = {
-      requestId: "req-1",
-      conversationId: "conv-1",
-      channel: "telegram",
-    };
+    const inScope = { requestId: "req-1", conversationId: "conv-1" };
     expect(GuardianRequestInScopeIpcParamsSchema.parse(inScope)).toEqual(
       inScope,
     );

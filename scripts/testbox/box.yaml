@@ -89,7 +89,7 @@ provision:
     script: |
       #!/bin/bash
       set -eu
-      command -v unzip >/dev/null && command -v zip >/dev/null && command -v rg >/dev/null && command -v g++ >/dev/null && exit 0
+      command -v unzip >/dev/null && command -v zip >/dev/null && command -v rg >/dev/null && command -v g++ >/dev/null && command -v sqlite3 >/dev/null && exit 0
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq
-      apt-get install -y -qq build-essential git python3 ripgrep unzip zip
+      apt-get install -y -qq build-essential git python3 ripgrep sqlite3 unzip zip

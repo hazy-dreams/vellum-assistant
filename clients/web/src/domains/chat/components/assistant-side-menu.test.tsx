@@ -18,7 +18,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import * as reactRouter from "react-router";
+import { MemoryRouter } from "react-router";
 
 // Shortcut hints follow the host OS; pin macOS so the glyph assertions below
 // hold on Linux CI runners too.
@@ -34,15 +34,6 @@ import {
 mock.module("@/hooks/use-is-mobile", () => ({
   useIsMobile: () => false,
   MOBILE_MEDIA_QUERY: "(max-width: 767px)",
-}));
-
-/* `AssistantSwitcher` (inside `SideMenuBuiltInNav`) reads the route and
-   navigates after a successful switch, and its hooks run on every sidebar
-   render; these tests mount no router, so hand it no-ops. */
-mock.module("react-router", () => ({
-  ...reactRouter,
-  useNavigate: () => () => {},
-  useLocation: () => ({ pathname: "/assistant", search: "", hash: "" }),
 }));
 
 // The sidebar owns its Background/Scheduled lazy queries; stub both so static
@@ -172,6 +163,7 @@ import { CONVERSATION_LIST_VIRTUALIZE_THRESHOLD } from "@/domains/chat/component
 import { useSidebarLayoutStore } from "@/domains/chat/sidebar-layout-store";
 import { saveExpandedSections } from "@/domains/chat/utils/sidebar-group-collapse-storage";
 import type * as UsePinnedApps from "@/hooks/use-pinned-apps";
+import { useClientFeatureFlagStore } from "@/stores/client-feature-flag-store";
 import { makeAppSummary } from "@/types/app-summary.test-helper";
 import type { AppSummary } from "@/types/app-types";
 
@@ -191,6 +183,7 @@ beforeEach(() => {
     openCategories: [],
     openCustomGroups: [],
   });
+  useClientFeatureFlagStore.setState({ sidebarDone: true });
 });
 
 function makeConversation(overrides: Partial<Conversation>): Conversation {
@@ -201,7 +194,8 @@ function makeConversation(overrides: Partial<Conversation>): Conversation {
 }
 
 /**
- * The component under test behind a QueryClientProvider.
+ * The component under test behind a router and a QueryClientProvider.
+ * The sidebar reads the route and draws route links, as it does in the app.
  * `useSectionConversations` reads the query client for load-more and the
  * bulk-path drain, so every render needs the context even though the query
  * hooks themselves are mocked; a per-render client keeps tests isolated,
@@ -211,13 +205,17 @@ function SideMenuUnderTest(
   props: Parameters<typeof AssistantSideMenu>[0],
 ): ReturnType<typeof AssistantSideMenu> {
   return createElement(
-    QueryClientProvider,
-    {
-      client: new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      }),
-    },
-    createElement(AssistantSideMenu, props),
+    MemoryRouter,
+    { initialEntries: ["/assistant"] },
+    createElement(
+      QueryClientProvider,
+      {
+        client: new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        }),
+      },
+      createElement(AssistantSideMenu, props),
+    ),
   );
 }
 
@@ -1027,13 +1025,14 @@ describe("AssistantSideMenu · section header menus", () => {
   }
 
   /**
-   * Fire a header's Archive All and return the conversation ids it was handed.
+   * Fire a header's Mark all as done and return the conversation ids it was
+   * handed.
    *
    * Asserting on the payload rather than the menu's text is the point: a
    * presence check passes whether the action covers the right conversations,
-   * none of them, or the entire database. Archive All rather than Mark All as
-   * Read because it is enabled for any non-empty section, so the assertion
-   * turns on scope alone.
+   * none of them, or the entire database. Mark all as done rather than Mark
+   * All as Read because it is enabled for any non-empty section, so the
+   * assertion turns on scope alone.
    */
   async function archiveScopeOf(
     container: HTMLElement,
@@ -1049,7 +1048,7 @@ describe("AssistantSideMenu · section header menus", () => {
     await waitFor(() => {
       item = Array.from(
         document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-      ).find((el) => el.textContent?.includes("Archive All"));
+      ).find((el) => el.textContent?.includes("Mark all as done"));
       expect(item).toBeDefined();
     });
     const before = received.length;
@@ -1064,7 +1063,7 @@ describe("AssistantSideMenu · section header menus", () => {
     });
     const last = received.at(-1);
     if (!last) {
-      throw new Error(`Archive All under "${label}" fired no handler`);
+      throw new Error(`Mark all as done under "${label}" fired no handler`);
     }
     return last[1].map((c) => c.conversationId).sort();
   }
@@ -1101,7 +1100,7 @@ describe("AssistantSideMenu · section header menus", () => {
         await waitFor(() => {
           const menu = document.querySelector('[role="menu"]');
           expect(menu?.textContent).toContain("Mark All as Read");
-          expect(menu?.textContent).toContain("Archive All");
+          expect(menu?.textContent).toContain("Mark all as done");
         });
       } finally {
         cleanup();
@@ -1127,7 +1126,7 @@ describe("AssistantSideMenu · section header menus", () => {
           el.textContent?.includes("Mark All as Read"),
         );
         const archiveAll = items.find((el) =>
-          el.textContent?.includes("Archive All"),
+          el.textContent?.includes("Mark all as done"),
         );
         expect(markAllRead).toBeDefined();
         expect(markAllRead?.getAttribute("aria-disabled")).toBe("true");
@@ -1772,6 +1771,8 @@ describe("AssistantSideMenu · equal section treatment", () => {
   });
 
   test("ungrouped, Chats is bottom-most: rests at the mid height and grows on request", () => {
+    // Only the archive wording's sidebar offers the Expand control.
+    useClientFeatureFlagStore.setState({ sidebarDone: false });
     // No channel sections, so Chats sits last and holds every conversation
     // the curated sections didn't claim.
     localStorage.setItem("vellum:sidebar-view-mode:asst-1", "all");
@@ -1856,6 +1857,8 @@ describe("AssistantSideMenu · equal section treatment", () => {
   });
 
   test("expanded past the virtualize threshold, Chats windows into a bounded, filling box", () => {
+    // Only the archive wording's sidebar offers the Expand control.
+    useClientFeatureFlagStore.setState({ sidebarDone: false });
     // What the Expand control writes.
     localStorage.setItem(
       "vellum:sidebar-expanded-sections:asst-1",
