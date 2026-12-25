@@ -50,3 +50,14 @@ In rare cases a writer can crash after creating the lock file but before writing
 ### Docker mode
 
 In containerized deployments the backup root is controlled by `VELLUM_BACKUP_DIR` (default `/workspace/.backups/`). The lock file lives one level above the local backups directory — adjust the path in the commands above accordingly, e.g. `/workspace/.backups/.snapshot.lock`.
+
+## "Operation not permitted" when deleting a backup
+
+On macOS every backup is locked as soon as it is made (the Finder's "Locked" checkbox, or `chflags uchg`), so nothing can delete, move or overwrite one by accident. Old backups are still pruned automatically. To remove one by hand, unlock it first:
+
+```bash
+chflags nouchg <path-to-backup>
+rm <path-to-backup>
+```
+
+Other systems have no lock an ordinary user can set, so backups there are plain files.
