@@ -12,14 +12,11 @@ import {
   roundedRectCoverage,
 } from "@vellumai/electron-desktop/image-mask";
 import { on } from "./ipc";
+import { onLockfileChange } from "./lockfile-watcher.client";
 import {
   current as currentMainWindow,
   onMainWindowVisibilityChange,
 } from "./main-window";
-import {
-  getSessionToken,
-  onSessionTokenChange,
-} from "./session-token-store.client";
 
 /**
  * Dock integration: avatar icon + unread-count badge + visibility state
@@ -44,13 +41,8 @@ import {
  *      windows (About, future thread pop-outs) deliberately do NOT
  *      drive dock policy — opening About while signed out would
  *      otherwise flicker the dock icon to `regular` and back.
- *   2. **Signed-in flag**, derived from two main-process signals:
- *      a session token (`getSessionToken() !== null`), which covers
- *      platform auth, and active local assistants in the lockfile,
- *      which covers local-mode auth (gateway-only, no platform
- *      token). The dock subscribes to `onSessionTokenChange` and
- *      re-derives on every save/clear; local-assistant presence is
- *      re-checked at the same time.
+ *   2. **Signed-in flag**, true while the lockfile lists an assistant.
+ *      Re-derived on every lockfile change.
  *
  * Policy:
  *
@@ -276,22 +268,12 @@ export const installDock = (): void => {
     applyBadge();
   });
 
-  // Derive signed-in from two main-process signals: the session token
-  // (platform auth) and active local assistants in the lockfile
-  // (local-mode / gateway auth). On a flip to signed-out, clear the
-  // badge synchronously (ahead of the debounced policy refresh) so a
-  // logout can't leave a stale count on the Dock.
-  const lockfilePaths = resolveLockfilePaths(process.env);
-  const deriveSignedIn = (): boolean => {
-    if (getSessionToken() !== null) {
-      return true;
-    }
-    const lockfile = getLockfileData(lockfilePaths);
-    return lockfile.ok && lockfile.data.assistants.length > 0;
-  };
-  state.signedIn = deriveSignedIn();
-  onSessionTokenChange(() => {
-    const signedIn = deriveSignedIn();
+  // On a flip to signed-out, clear the badge synchronously (ahead of the
+  // debounced policy refresh) so a stale count can't linger on the Dock.
+  const lockfile = getLockfileData(resolveLockfilePaths(process.env));
+  state.signedIn = lockfile.ok && lockfile.data.assistants.length > 0;
+  onLockfileChange(({ assistants }) => {
+    const signedIn = assistants.length > 0;
     if (state.signedIn && !signedIn) {
       state.badgeCount = 0;
       applyBadge();

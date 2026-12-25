@@ -164,21 +164,6 @@ const bridge: VellumBridge = {
         "vellum:text:undoInFrontApp",
       ) as Promise<TextInsertionResult>,
   },
-  auth: {
-    startOAuth: (options: {
-      loginHint?: string;
-      intent?: string;
-    }): Promise<{ sessionToken: string }> =>
-      ipcRenderer.invoke("vellum:auth:startOAuth", options) as Promise<{
-        sessionToken: string;
-      }>,
-    cancelOAuth: (): Promise<void> =>
-      ipcRenderer.invoke("vellum:auth:cancelOAuth") as Promise<void>,
-    getSessionToken: (): string | null =>
-      ipcRenderer.sendSync("vellum:auth:getSessionToken") as string | null,
-    signOut: (): Promise<void> =>
-      ipcRenderer.invoke("vellum:auth:signOut") as Promise<void>,
-  },
   hotkeys: createHotkeysBridge(ipcRenderer),
   launchAtLogin: createLaunchAtLoginBridge(ipcRenderer),
   featureFlags: {

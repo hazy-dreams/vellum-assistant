@@ -31,7 +31,6 @@ import {
 } from "./lockfile-watcher.client";
 import log from "./logger";
 import { installPresenceMonitor } from "./presence";
-import { getSessionToken } from "./session-token-store.client";
 import { shutdownSharedCuHelper } from "./sidecar/shared-cu-helper";
 
 export const installHostProxyBridge = (
@@ -72,7 +71,7 @@ export const installHostProxyBridge = (
       }
       return result;
     },
-    getSessionToken,
+    getSessionToken: () => null,
     getLockfile: getWatchedLockfile,
     onLockfileChange,
     installPresenceMonitor,

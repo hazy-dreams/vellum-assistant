@@ -221,7 +221,8 @@ export interface VellumBridge {
     undoInFrontApp?(): Promise<TextInsertionResult>;
     openAutomationSettings(): Promise<void>;
   };
-  auth: {
+  /** Absent on shells without Vellum cloud sign-in. */
+  auth?: {
     startOAuth(options: {
       loginHint?: string;
       intent?: string;
