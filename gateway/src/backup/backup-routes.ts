@@ -211,7 +211,8 @@ export function createRestoreBackupHandler(deps: BackupRouteDeps) {
       path: "/v1/backups/restore",
       serviceToken: mintServiceToken(),
       timeoutMs: RESTORE_TIMEOUT_MS,
-      fetchImpl,
+      // Without this the runtime gives up after 5 minutes regardless.
+      fetchImpl: (input, init) => fetchImpl(input, { ...init, timeout: false }),
     });
   };
 }

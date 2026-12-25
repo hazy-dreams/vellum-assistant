@@ -208,6 +208,29 @@ describe("restoreFromSnapshot", () => {
     expect(readdirSync(workspace.workspaceDir)).toEqual(["live.txt"]);
   });
 
+  test("a second restore is refused while one is running", async () => {
+    const { path } = writeTinyPlaintextBundle("plain.vbundle");
+    const workspace = makeWorkspace();
+
+    const first = restoreFromSnapshot(path, workspace);
+    await expect(restoreFromSnapshot(path, workspace)).rejects.toThrow(
+      /still running/,
+    );
+    expect((await first).restoredFiles).toBe(3);
+
+    expect((await restoreFromSnapshot(path, workspace)).restoredFiles).toBe(3);
+  });
+
+  test("a missing backup is reported, even after an interrupted import", async () => {
+    const workspace = makeWorkspace();
+    writeFileSync(join(workspace.workspaceDir, ".import-marker.json"), "{}");
+
+    await expect(
+      restoreFromSnapshot(join(TEST_DIR, "missing.vbundle"), workspace),
+    ).rejects.toThrow(/ENOENT/);
+    expect(existsSync(join(workspace.workspaceDir, "live.txt"))).toBe(true);
+  });
+
   test("a backup from a newer version leaves the workspace alone", async () => {
     const incompatPath = join(TEST_DIR, "incompat.vbundle");
     const { archive } = buildVBundle({

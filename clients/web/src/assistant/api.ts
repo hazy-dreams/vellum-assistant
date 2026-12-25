@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 
 import {
   type DiskPressureStatusResponse,
@@ -342,15 +342,26 @@ export type ListBackupsResult =
   | { ok: true; status: number; data: AssistantBackup[] }
   | { ok: false; status: number; error: Record<string, unknown> };
 
-interface DaemonSnapshot {
-  path: string;
-  filename: string;
-  created_at: string;
-  size_bytes: number;
-  encrypted: boolean;
-  /** Set on backups the `vellum` CLI made, such as the one before an upgrade. */
-  kind?: string;
-}
+const DaemonBackupPoolSchema = z.object({
+  snapshots: z.array(
+    z.object({
+      path: z.string(),
+      filename: z.string(),
+      created_at: z.string(),
+      size_bytes: z.number(),
+      encrypted: z.boolean(),
+      /** Set on backups the `vellum` CLI made, such as the one before an upgrade. */
+      kind: z.string().optional(),
+    }),
+  ),
+});
+
+const DaemonBackupsSchema = z.object({
+  local: DaemonBackupPoolSchema,
+  offsite: z.array(DaemonBackupPoolSchema),
+  /** Missing from gateways older than the Backups tab. */
+  cli: DaemonBackupPoolSchema.optional(),
+});
 
 function parseDaemonBackups(data: unknown): AssistantBackup[] {
   const raw =
@@ -365,20 +376,14 @@ function parseDaemonBackups(data: unknown): AssistantBackup[] {
     return raw.backups as AssistantBackup[];
   }
 
-  const body = raw as {
-    local?: { snapshots?: DaemonSnapshot[] };
-    offsite?: Array<{ snapshots?: DaemonSnapshot[] }>;
-    cli?: { snapshots?: DaemonSnapshot[] };
-  };
+  const parsed = DaemonBackupsSchema.safeParse(data);
+  if (!parsed.success) {
+    return [];
+  }
+  const { local, offsite, cli } = parsed.data;
 
-  const pools = [
-    body.local,
-    body.cli,
-    ...(Array.isArray(body.offsite) ? body.offsite : []),
-  ];
-
-  return pools
-    .flatMap((pool) => (Array.isArray(pool?.snapshots) ? pool.snapshots : []))
+  return [local, ...(cli ? [cli] : []), ...offsite]
+    .flatMap((pool) => pool.snapshots)
     .map((s) => ({
       snapshot_name: s.filename,
       pvc: "",

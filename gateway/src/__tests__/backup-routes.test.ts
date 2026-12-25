@@ -13,10 +13,12 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { unlockBackup } from "@vellumai/environments/backup-lock";
 import { z } from "zod";
 
+import type { FetchInit } from "../fetch.js";
+
 let root: string;
 let localDir: string;
 let cliDir: string;
-let forwarded: { url: string; body: unknown } | null = null;
+let forwarded: { url: string; body: unknown; timeout: unknown } | null = null;
 const originalDataHome = process.env.XDG_DATA_HOME;
 const deps = { assistantRuntimeBaseUrl: "http://127.0.0.1:7821" };
 
@@ -57,10 +59,14 @@ beforeEach(() => {
     mintServiceToken: () => "test-service-token",
   }));
   mock.module("../fetch.js", () => ({
-    fetchImpl: async (input: string | URL | Request, init?: RequestInit) => {
+    fetchImpl: async (input: string | URL | Request, init?: FetchInit) => {
       const request = new Request(input, init);
       const text = await request.text();
-      forwarded = { url: request.url, body: text && JSON.parse(text) };
+      forwarded = {
+        url: request.url,
+        body: text && JSON.parse(text),
+        timeout: init?.timeout,
+      };
       return new Response("bundle");
     },
   }));
@@ -150,5 +156,6 @@ test("restore is forwarded to the daemon with its path", async () => {
   expect(forwarded).toEqual({
     url: "http://127.0.0.1:7821/v1/backups/restore",
     body: { path: "/backups/one.vbundle" },
+    timeout: false,
   });
 });

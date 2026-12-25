@@ -15,8 +15,7 @@
  * keychain / CES and are not restored by this path.
  */
 
-import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 
 import type { PathResolver } from "../runtime/migrations/vbundle-import-analyzer.js";
 import { formatRuntimeCompatibilityMessage } from "../runtime/migrations/vbundle-import-policy.js";
@@ -73,7 +72,8 @@ export async function restoreFromSnapshot(
     );
   }
 
-  const source = createReadStream(snapshotPath);
+  // A missing file fails here, before the import touches anything.
+  const source = (await open(snapshotPath)).createReadStream();
   const result = await streamCommitImport({ source, ...opts }).finally(() =>
     source.destroy(),
   );

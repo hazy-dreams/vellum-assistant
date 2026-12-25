@@ -332,11 +332,21 @@ export function AssistantBackups({
           <table className="w-full table-fixed text-body-medium-lighter">
             <thead>
               <tr className="border-b border-[var(--border-base)] text-left text-body-small-default text-[var(--content-secondary)]">
-                <th className="w-[29%] pb-2 pr-4">{t("assistantBackups.columnSnapshotName")}</th>
-                <th className="w-[16%] pb-2 pr-4">{t("assistantBackups.columnType")}</th>
-                <th className="w-[10%] pb-2 pr-4">{t("assistantBackups.columnReady")}</th>
-                <th className="w-[10%] pb-2 pr-4">{t("assistantBackups.columnSize")}</th>
-                <th className="w-[20%] pb-2 pr-4">{t("assistantBackups.columnCreated")}</th>
+                <th className="w-[29%] pb-2 pr-4">
+                  {t("assistantBackups.columnSnapshotName")}
+                </th>
+                <th className="w-[16%] pb-2 pr-4">
+                  {t("assistantBackups.columnType")}
+                </th>
+                <th className="w-[10%] pb-2 pr-4">
+                  {t("assistantBackups.columnReady")}
+                </th>
+                <th className="w-[10%] pb-2 pr-4">
+                  {t("assistantBackups.columnSize")}
+                </th>
+                <th className="w-[20%] pb-2 pr-4">
+                  {t("assistantBackups.columnCreated")}
+                </th>
                 <th className="w-[15%] pb-2" />
               </tr>
             </thead>
@@ -386,7 +396,7 @@ export function AssistantBackups({
                     </Tag>
                   </td>
                   <td className="overflow-hidden whitespace-nowrap py-2.5 pr-4">
-                    {formatFileSize(backup.size_bytes, "—")}
+                    {formatFileSize(backup.size_bytes, "-")}
                   </td>
                   <td className="overflow-hidden whitespace-nowrap py-2.5 pr-4 text-body-medium-default text-[var(--content-default)]">
                     {formatBackupTime(backup.created_at)}
@@ -452,8 +462,8 @@ export function AssistantBackups({
                 <BackupTypeBadge type={backup.backup_type} />
                 <Tag tone={backup.ready_to_use ? "positive" : "warning"}>
                   {backup.ready_to_use
-                        ? t("assistantBackups.ready")
-                        : t("assistantBackups.pending")}
+                    ? t("assistantBackups.ready")
+                    : t("assistantBackups.pending")}
                 </Tag>
                 <span className="text-body-small-default text-[var(--content-secondary)]">
                   {formatBackupTime(backup.created_at)}
