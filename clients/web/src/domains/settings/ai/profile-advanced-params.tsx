@@ -286,9 +286,10 @@ export function ProfileAdvancedParams({
   // schema defaults — 64000 / 200000 — when the config omits them). Each is
   // clamped to its model ceiling so the displayed default never advertises a
   // budget the model can't honor.
+  // Without a known ceiling, a larger saved value still has to survive an edit.
   const maxOutputCeiling =
-    selectedModel?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
-  // Without a known limit, a larger saved window still has to survive an edit.
+    selectedModel?.maxOutputTokens ??
+    Math.max(DEFAULT_MAX_OUTPUT_TOKENS, maxTokens ?? 0);
   const contextWindowCeiling =
     selectedModel?.contextWindowTokens ??
     Math.max(
