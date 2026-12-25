@@ -2,9 +2,7 @@
  * Host proxy message router and daemon connection lifecycle.
  *
  * Listens for lockfile changes and maintains an SSE + poster pair for each
- * assistant. Local assistants (with a gatewayPort) connect to the loopback
- * gateway; cloud/managed assistants connect to the platform via
- * assistant-scoped URLs with session-token auth. Paired assistants use the
+ * local assistant, over its loopback gateway. Paired assistants use the
  * desktop data plane without receiving access to the host's tools.
  *
  * Incoming SSE messages are dispatched to pluggable executors; unimplemented
@@ -58,10 +56,8 @@ export interface HostProxyRuntime {
   acquireGuardianToken: (
     assistantId: string,
   ) => Promise<HostProxyGuardianTokenResult>;
-  getSessionToken: () => string | null;
   getLockfile: () => Lockfile;
   onLockfileChange: (listener: (lockfile: Lockfile) => void) => () => void;
-  onSessionTokenChange?: (listener: () => void) => () => void;
   installPresenceMonitor: (
     onReport: (state: PresenceState) => void,
   ) => () => void;
@@ -650,8 +646,6 @@ async function acquireGatewayTokenRidingStartup(
 // recomputed in `handleLockfileChange` can never drift (a mismatch would loop
 // connect/disconnect forever).
 const localFingerprint = (gatewayPort: number): string => `local:${gatewayPort}`;
-const cloudFingerprint = (runtimeUrl: string, organizationId?: string): string =>
-  `cloud:${runtimeUrl}:${organizationId ?? ""}`;
 
 // -- Pending-connect guard ---------------------------------------------------
 
@@ -747,59 +741,6 @@ function openLocalConnection(
   log.info("[host-proxy-router] connected to local assistant", { assistantId, gatewayPort });
 }
 
-// -- Cloud assistant connection ---------------------------------------------
-
-function connectCloudAssistant(
-  assistantId: string,
-  runtimeUrl: string,
-  organizationId?: string,
-): void {
-  if (connections.has(assistantId)) return;
-
-  const sessionToken = requireRuntime().getSessionToken();
-  if (!sessionToken) {
-    log.warn("[host-proxy-router] no session token, skipping cloud connection", { assistantId });
-    return;
-  }
-
-  const baseUrl = runtimeUrl.replace(/\/$/, "");
-
-  const authHeaders = (): Record<string, string> => {
-    const token = requireRuntime().getSessionToken();
-    if (!token) return {};
-    const headers: Record<string, string> = { "X-Session-Token": token };
-    if (organizationId) headers["Vellum-Organization-Id"] = organizationId;
-    return headers;
-  };
-
-  const eventsUrl = `${baseUrl}/v1/assistants/${encodeURIComponent(assistantId)}/events`;
-  const endpointBase = `${baseUrl}/v1/assistants/${encodeURIComponent(assistantId)}`;
-
-  const sse = new HostProxySseClient({
-    eventsUrl,
-    authHeaders,
-    clientHeaders: requireRuntime().sseClientHeaders,
-    fallbackClientHeaders: requireRuntime().sseFallbackClientHeaders,
-    onConnected: () => seedPresence(assistantId),
-  });
-  const poster = new HostProxyPoster({
-    endpointBase,
-    authHeaders,
-    clientHeaders: requireRuntime().posterClientHeaders,
-  });
-
-  sse.setMessageCallback((msg) => dispatchMessage(msg, poster));
-
-  // Registered before the stream opens so the onConnected seed can find it.
-  connections.set(assistantId, {
-    sse,
-    poster,
-    fingerprint: cloudFingerprint(runtimeUrl, organizationId),
-  });
-  sse.connect();
-  log.info("[host-proxy-router] connected to cloud assistant", { assistantId, runtimeUrl, organizationId });
-}
-
 // -- Disconnect -------------------------------------------------------------
 
 // Deliberately leaves the assistant's presence queue and recorded state in
@@ -825,25 +766,19 @@ function disconnectAssistant(assistantId: string): void {
 
 function handleLockfileChange(lockfile: Lockfile): void {
   const activeIds = new Set<string>();
-  const hasSessionToken = requireRuntime().getSessionToken() !== null;
 
   for (const assistant of lockfile.assistants) {
-    // Cloud wins over resources: a merge can leave a stale gatewayPort on a
-    // non-loopback entry, and such an entry must never be classified as a
-    // loopback connection. Paired entries intentionally match neither branch.
+    // Only loopback entries connect. A merge can leave a stale gatewayPort on
+    // another kind of entry, so the port alone does not make one local.
     const port = isLoopbackGatewayCloud(assistant.cloud)
       ? assistant.resources?.gatewayPort
       : undefined;
-    const isCloud =
-      assistant.cloud === "vellum" &&
-      assistant.runtimeUrl &&
-      hasSessionToken;
-    if (!port && !isCloud) continue;
+    if (!port) {
+      continue;
+    }
 
     activeIds.add(assistant.assistantId);
-    const fp = port
-      ? localFingerprint(port)
-      : cloudFingerprint(assistant.runtimeUrl!, assistant.organizationId);
+    const fp = localFingerprint(port);
 
     const existing = connections.get(assistant.assistantId);
     const pending = pendingConnects.get(assistant.assistantId);
@@ -856,15 +791,7 @@ function handleLockfileChange(lockfile: Lockfile): void {
       disconnectAssistant(assistant.assistantId);
     }
     if (!connections.has(assistant.assistantId)) {
-      if (port) {
-        void connectLocalAssistant(assistant.assistantId, port);
-      } else {
-        connectCloudAssistant(
-          assistant.assistantId,
-          assistant.runtimeUrl!,
-          assistant.organizationId,
-        );
-      }
+      void connectLocalAssistant(assistant.assistantId, port);
     }
   }
 
@@ -885,7 +812,6 @@ function handleLockfileChange(lockfile: Lockfile): void {
 // ---------------------------------------------------------------------------
 
 let unsubscribe: (() => void) | null = null;
-let unsubscribeSessionToken: (() => void) | null = null;
 let stopPresenceMonitor: (() => void) | null = null;
 
 /**
@@ -905,10 +831,6 @@ export function installHostProxyBridge(
     }
   }
   unsubscribe = runtime.onLockfileChange(handleLockfileChange);
-  unsubscribeSessionToken =
-    runtime.onSessionTokenChange?.(() => {
-      handleLockfileChange(runtime.getLockfile());
-    }) ?? null;
 
   // Seed from any assistants already present in the lockfile
   const currentLockfile = runtime.getLockfile();
@@ -923,8 +845,8 @@ export function installHostProxyBridge(
   // powerMonitor listeners.
   stopPresenceMonitor?.();
   // Guarded because this install runs inside `app.whenReady()` ahead of the
-  // tray, native auth, and the main window, so a throw escaping here would
-  // take the rest of app startup with it. Presence is an optional
+  // tray and the main window, so a throw escaping here would take the rest
+  // of app startup with it. Presence is an optional
   // optimization and losing it lets the mobile push through, which is the
   // safe direction; losing the app is not. Left null so teardown no-ops.
   stopPresenceMonitor = null;
@@ -940,8 +862,6 @@ export function installHostProxyBridge(
     lastPresenceState = null;
     unsubscribe?.();
     unsubscribe = null;
-    unsubscribeSessionToken?.();
-    unsubscribeSessionToken = null;
     for (const assistantId of new Set([...connections.keys(), ...pendingConnects.keys()])) {
       disconnectAssistant(assistantId);
     }
@@ -974,7 +894,6 @@ export const __testing = {
   },
   dispatchMessage,
   connectLocalAssistant,
-  connectCloudAssistant,
   disconnectAssistant,
   handleLockfileChange,
   seedPresence,
@@ -994,7 +913,5 @@ export const __testing = {
     hostRuntime = null;
     unsubscribe?.();
     unsubscribe = null;
-    unsubscribeSessionToken?.();
-    unsubscribeSessionToken = null;
   },
 };

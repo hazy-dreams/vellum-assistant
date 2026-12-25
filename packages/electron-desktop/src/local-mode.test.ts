@@ -105,8 +105,6 @@ const lockfilePath = path.join(lockfileDir, ".vellum.lock.json");
 // production + XDG_CONFIG_HOME environment pinned above.
 const configDir = path.join(configHomeDir, "vellum");
 
-let mockSessionToken: string | null = null;
-
 const refreshLockfileNowMock = mock(() => {});
 
 const { configureLocalMode, getPairedGuardianAccessToken, installLocalMode } =
@@ -125,7 +123,6 @@ beforeAll(() => {
       lockfilePaths: [lockfilePath],
     },
     refreshLockfile: refreshLockfileNowMock,
-    session: { getToken: () => mockSessionToken },
   });
   installLocalMode();
 });
@@ -171,7 +168,6 @@ afterEach(() => {
   ensureCliInstalledMock.mockClear();
   cliInstallerState.isInstalled = false;
   cliInstallerState.installError = null;
-  mockSessionToken = null;
   refreshLockfileNowMock.mockClear();
   delete process.env.VELLUM_CLI_PATH;
   for (const key of Object.keys(existsSyncOverrides)) {
@@ -809,30 +805,6 @@ describe("vellum:localMode:retire handler", () => {
     lastChild.stderr.emit("data", Buffer.from("no such assistant"));
     lastChild.emit("close", 1);
     expect(await pending).toEqual({ ok: false, error: "no such assistant" });
-  });
-
-  test("passes the current session token through the shared retire invocation", async () => {
-    mockSessionToken = "tok-electron";
-    const previousPlatformToken = process.env.VELLUM_PLATFORM_TOKEN;
-    process.env.VELLUM_PLATFORM_TOKEN = "parent-token";
-    try {
-      const pending = retire("asst-1");
-      await tick();
-      lastChild.emit("close", 0);
-
-      expect(await pending).toEqual({ ok: true });
-      expect(
-        (spawnOptions[0] as { env?: NodeJS.ProcessEnv }).env
-          ?.VELLUM_PLATFORM_TOKEN,
-      ).toBe("tok-electron");
-      expect(process.env.VELLUM_PLATFORM_TOKEN).toBe("parent-token");
-    } finally {
-      if (previousPlatformToken === undefined) {
-        delete process.env.VELLUM_PLATFORM_TOKEN;
-      } else {
-        process.env.VELLUM_PLATFORM_TOKEN = previousPlatformToken;
-      }
-    }
   });
 
   test("rejects a missing assistant id without spawning", async () => {

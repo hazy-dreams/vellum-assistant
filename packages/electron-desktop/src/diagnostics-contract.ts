@@ -39,5 +39,4 @@ export interface FeedbackDependencies {
   getVersionInfo: () => FeedbackVersionInfo;
   getLogFilePaths: () => string[];
   getFeatureFlags: () => Record<string, boolean> | null;
-  hasSession: () => boolean;
 }

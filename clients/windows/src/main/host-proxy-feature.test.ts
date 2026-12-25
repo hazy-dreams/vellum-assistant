@@ -19,11 +19,6 @@ mock.module("electron", () => ({
     getSystemIdleTime: () => 0,
     getSystemIdleState: () => "active",
   },
-  safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: (value: string) => Buffer.from(value),
-    decryptString: (value: Buffer) => value.toString(),
-  },
 }));
 
 mock.module("electron-log/main", () => {

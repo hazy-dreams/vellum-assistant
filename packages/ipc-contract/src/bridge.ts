@@ -221,16 +221,6 @@ export interface VellumBridge {
     undoInFrontApp?(): Promise<TextInsertionResult>;
     openAutomationSettings(): Promise<void>;
   };
-  /** Absent on shells without Vellum cloud sign-in. */
-  auth?: {
-    startOAuth(options: {
-      loginHint?: string;
-      intent?: string;
-    }): Promise<{ sessionToken: string }>;
-    cancelOAuth(): Promise<void>;
-    getSessionToken(): string | null;
-    signOut(): Promise<void>;
-  };
   hotkeys: {
     get(): Promise<ResolvedHotkey[]>;
     set(key: string, accelerator: string | null): Promise<void>;
@@ -998,7 +988,6 @@ export const VELLUM_BRIDGE_KEYS = [
   "hostOS",
   "app",
   "text",
-  "auth",
   "hotkeys",
   "launchAtLogin",
   "featureFlags",

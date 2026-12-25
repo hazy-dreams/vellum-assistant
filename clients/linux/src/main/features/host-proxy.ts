@@ -17,10 +17,6 @@ import {
   onLockfileChange,
 } from "@vellumai/electron-desktop/lockfile-watcher";
 import {
-  getSessionToken,
-  onSessionTokenChange,
-} from "@vellumai/electron-desktop/session-token-store";
-import {
   getGuardianAccessToken,
   resolveConfigDir,
   resolveEnvironmentName,
@@ -51,8 +47,7 @@ const installBridge = (capabilities: DesktopCapabilityRegistry): void => {
       acquireGuardianToken: async (assistantId) => {
         // Resolved lazily so this module works regardless of when (or
         // whether) the CLI provider registers. Without it, local
-        // assistants stay explicitly unreachable; cloud assistants use
-        // the session token instead.
+        // assistants stay explicitly unreachable.
         const cli = capabilities.get(LOCAL_MODE_CLI);
         if (!cli) {
           log.warn(
@@ -81,8 +76,6 @@ const installBridge = (capabilities: DesktopCapabilityRegistry): void => {
         }
         return result;
       },
-      getSessionToken,
-      onSessionTokenChange,
       getLockfile: getWatchedLockfile,
       onLockfileChange,
       installPresenceMonitor,

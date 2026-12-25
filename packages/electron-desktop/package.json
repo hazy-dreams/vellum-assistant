@@ -61,7 +61,6 @@
     "./local-mode-bridge": "./src/local-mode-bridge.ts",
     "./lockfile-watcher": "./src/lockfile-watcher.ts",
     "./module-configuration": "./src/module-configuration.ts",
-    "./native-auth": "./src/native-auth.ts",
     "./notification-avatar-file": "./src/notification-avatar-file.ts",
     "./notification-avatar-path": "./src/notification-avatar-path.ts",
     "./notifications": "./src/notifications.ts",
@@ -76,7 +75,6 @@
     "./redact": "./src/redact.ts",
     "./sentry": "./src/sentry.ts",
     "./settings": "./src/settings.ts",
-    "./session-token-store": "./src/session-token-store.ts",
     "./status": "./src/status.ts",
     "./status-icon": "./src/status-icon.ts",
     "./text-context-menu": "./src/text-context-menu.ts",
@@ -85,7 +83,6 @@
     "./window-attention": "./src/window-attention.ts",
     "./window-readiness": "./src/window-readiness.ts",
     "./window-state": "./src/window-state.ts",
-    "./workos-pkce": "./src/workos-pkce.ts",
     "./windows": "./src/windows.ts"
   },
   "scripts": {

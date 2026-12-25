@@ -28,12 +28,11 @@ const dependencies = (
   }),
   getLogFilePaths: () => [],
   getFeatureFlags: () => ({ featureA: true }),
-  hasSession: () => false,
   ...overrides,
 });
 
 describe("collectDiagnostics", () => {
-  test("reports Windows release metadata without requiring a session", () => {
+  test("reports Windows release metadata", () => {
     configureFeedback(dependencies());
     const result = collectDiagnostics();
 
@@ -48,17 +47,6 @@ describe("collectDiagnostics", () => {
       release: "10.0.26100",
       type: "Windows_NT",
     });
-    expect(result.session).toEqual({ authenticated: false });
-  });
-
-  test("reports only authenticated presence for a live session", () => {
-    configureFeedback(
-      dependencies({ hasSession: () => true }),
-    );
-    const result = collectDiagnostics();
-
-    expect(result.session).toEqual({ authenticated: true });
-    expect(Object.keys(result.session)).toEqual(["authenticated"]);
   });
 });
 

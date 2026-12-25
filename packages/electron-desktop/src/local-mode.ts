@@ -85,10 +85,6 @@ export interface LocalModeCliProvider {
   resolveInvocation: () => Promise<CliInvocation>;
 }
 
-export interface LocalModeSessionProvider {
-  getToken: () => string | null;
-}
-
 export interface LocalModePlatformPaths {
   configDir: string;
   environment: string;
@@ -97,9 +93,6 @@ export interface LocalModePlatformPaths {
 
 export const LOCAL_MODE_CLI = capabilityToken<LocalModeCliProvider>(
   "desktop.local-mode-cli",
-);
-export const LOCAL_MODE_SESSION = capabilityToken<LocalModeSessionProvider>(
-  "desktop.local-mode-session",
 );
 export const LOCAL_MODE_PATHS = capabilityToken<LocalModePlatformPaths>(
   "desktop.local-mode-paths",
@@ -110,7 +103,6 @@ export interface LocalModeRuntime {
   handle: IpcHandle;
   paths: LocalModePlatformPaths;
   refreshLockfile: () => void;
-  session: LocalModeSessionProvider;
   unavailableError?: string;
 }
 
@@ -131,7 +123,6 @@ export const configureUnavailableLocalMode = (
     handle,
     paths: { configDir: "", environment: "", lockfilePaths: [] },
     refreshLockfile: () => undefined,
-    session: { getToken: () => null },
     unavailableError,
   });
 };
@@ -174,9 +165,7 @@ async function retire(assistantId: string): Promise<RetireResult> {
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
-  const result = await runRetire(invocation, assistantId, {
-    platformToken: requireRuntime().session.getToken() ?? undefined,
-  });
+  const result = await runRetire(invocation, assistantId);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 

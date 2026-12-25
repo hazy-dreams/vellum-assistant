@@ -52,7 +52,6 @@ configureLocalMode({
     lockfilePaths: resolveLockfilePaths(process.env),
   },
   refreshLockfile: refreshLockfileNow,
-  session: { getToken: () => null },
 });
 
 export { getPairedGuardianAccessToken, installLocalMode };
