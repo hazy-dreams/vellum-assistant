@@ -1632,6 +1632,7 @@ export async function startLocalDaemon(
         "VELLUM_MIGRATION_EXPORT_ALLOWED_HOSTS",
         "VELLUM_MIGRATION_IMPORT_ALLOWED_HOSTS",
         "VELLUM_WORKSPACE_DIR",
+        "XDG_DATA_HOME",
       ]) {
         if (process.env[key]) {
           daemonEnv[key] = process.env[key]!;

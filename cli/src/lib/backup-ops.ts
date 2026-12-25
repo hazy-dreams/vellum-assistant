@@ -4,12 +4,16 @@ import {
   readdirSync,
   readFileSync,
   statSync,
-  unlinkSync,
   writeFileSync,
 } from "fs";
 import { dirname, join } from "path";
 
-import { getBackupsDir } from "@vellumai/environments/backups-dir";
+import { deleteBackup, lockBackup } from "@vellumai/environments/backup-lock";
+import {
+  type CliBackupKind,
+  getBackupsDir,
+  parseCliBackupFilename,
+} from "@vellumai/environments/backups-dir";
 
 import {
   importStagedBundle,
@@ -108,6 +112,7 @@ export async function createBackup(
 
     mkdirSync(dirname(outputPath), { recursive: true });
     writeFileSync(outputPath, data);
+    lockBackup(outputPath);
 
     return outputPath;
   } catch (err) {
@@ -264,36 +269,9 @@ export async function restoreBackup(
   }
 }
 
-/** Filename kinds this CLI writes: `<assistantId>-<kind>-<timestamp>.vbundle`. */
-export const CLI_BACKUP_KINDS = ["pre-upgrade", "pre-teleport"] as const;
-export type CliBackupKind = (typeof CLI_BACKUP_KINDS)[number];
-
-/** `new Date().toISOString().replace(/[:.]/g, "-")`, as used in every CLI backup filename. */
-const BACKUP_TIMESTAMP_PATTERN =
-  "\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z";
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Matches the backup filenames this CLI wrote for exactly `assistantId` and
- * one of `kinds`. The kind and timestamp segments are matched in full, so an
- * assistant whose id is a prefix of another's (`alpha` vs `alpha-prod`, or
- * `alpha` vs `alpha-pre-teleport-prod`) never matches the other's files.
- */
-export function assistantBackupFilenamePattern(
-  assistantId: string,
-  kinds: readonly CliBackupKind[] = CLI_BACKUP_KINDS,
-): RegExp {
-  return new RegExp(
-    `^${escapeRegExp(assistantId)}-(?:${kinds.join("|")})-${BACKUP_TIMESTAMP_PATTERN}\\.vbundle$`,
-  );
-}
-
 /**
  * Modification times of the `.vbundle` backups this CLI has written for
- * `assistantId` (every kind in `CLI_BACKUP_KINDS`), as ISO timestamps.
+ * `assistantId` before an upgrade or a teleport, as ISO timestamps.
  * Missing directory yields `[]`.
  */
 export function listAssistantBackupTimes(assistantId: string): string[] {
@@ -307,10 +285,10 @@ export function listAssistantBackupTimes(assistantId: string): string[] {
     }
     throw err;
   }
-  const pattern = assistantBackupFilenamePattern(assistantId);
   const times: string[] = [];
   for (const name of names) {
-    if (!pattern.test(name)) {
+    const backup = parseCliBackupFilename(assistantId, name);
+    if (!backup || backup.kind === "manual") {
       continue;
     }
     try {
@@ -339,9 +317,8 @@ export function pruneOldBackups(
     const backupsDir = getBackupsDir();
     if (!existsSync(backupsDir)) return;
 
-    const pattern = assistantBackupFilenamePattern(assistantId, [kind]);
     const entries = readdirSync(backupsDir)
-      .filter((f) => pattern.test(f))
+      .filter((f) => parseCliBackupFilename(assistantId, f)?.kind === kind)
       .sort();
 
     if (entries.length <= keep) return;
@@ -349,7 +326,7 @@ export function pruneOldBackups(
     const toDelete = entries.slice(0, entries.length - keep);
     for (const file of toDelete) {
       try {
-        unlinkSync(join(backupsDir, file));
+        deleteBackup(join(backupsDir, file));
       } catch {
         // Best-effort cleanup — ignore individual file errors
       }

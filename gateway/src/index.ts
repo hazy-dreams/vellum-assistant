@@ -141,6 +141,7 @@ import { createMigrationRollbackProxyHandler } from "./http/routes/migration-rol
 import {
   createListBackupsHandler,
   createBackupSnapshotHandler,
+  createRestoreBackupHandler,
 } from "./backup/backup-routes.js";
 import { startBackupWorker } from "./backup/backup-worker.js";
 import { createWorkspaceCommitProxyHandler } from "./http/routes/workspace-commit-proxy.js";
@@ -742,6 +743,7 @@ async function main() {
   };
   const handleListBackups = createListBackupsHandler(backupDeps);
   const handleCreateBackup = createBackupSnapshotHandler(backupDeps);
+  const handleRestoreBackup = createRestoreBackupHandler(backupDeps);
 
   const handleRuntimeProxy = createRuntimeProxyHandler(config);
 
@@ -1416,21 +1418,27 @@ async function main() {
       scope: "settings.write",
       handler: (req) => handleCreateBackup(req),
     },
+    {
+      path: "/v1/backups/restore",
+      method: "POST",
+      auth: "edge-scoped",
+      scope: "settings.write",
+      handler: (req) => handleRestoreBackup(req),
+    },
 
     // ── Backups — assistant-scoped variants ──
     // Mirror the flat /v1/backups routes for clients that use the daemon
     // SDK's assistant-scoped URLs (/v1/assistants/<id>/backups/...).
     // Without these, the request falls through to the runtime-proxy
     // catch-all and the daemon rejects create ("moved to gateway").
-    // Backups are gateway-global, so the assistant id is matched and
-    // discarded. Same precedent as the trust-rules assistant-scoped
-    // variants below.
+    // Backups are gateway-global, so the id only picks this assistant's
+    // files out of the folder the CLI keeps every assistant's backups in.
     {
-      path: /^\/v1\/assistants\/[^/]+\/backups\/?$/,
+      path: /^\/v1\/assistants\/([^/]+)\/backups\/?$/,
       method: "GET",
       auth: "edge-scoped",
       scope: "settings.read",
-      handler: (req) => handleListBackups(req),
+      handler: (req, params) => handleListBackups(req, params[0]),
     },
     {
       path: /^\/v1\/assistants\/[^/]+\/backups\/create\/?$/,
@@ -1438,6 +1446,13 @@ async function main() {
       auth: "edge-scoped",
       scope: "settings.write",
       handler: (req) => handleCreateBackup(req),
+    },
+    {
+      path: /^\/v1\/assistants\/[^/]+\/backups\/restore\/?$/,
+      method: "POST",
+      auth: "edge-scoped",
+      scope: "settings.write",
+      handler: (req) => handleRestoreBackup(req),
     },
 
     // ── Platform push / Live Activity tokens ──

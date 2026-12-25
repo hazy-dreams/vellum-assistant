@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./backup-lock": "./src/backup-lock.ts",
     "./backups-dir": "./src/backups-dir.ts",
     "./process-liveness": "./src/process-liveness.ts",
     "./seeds": "./src/seeds.ts",

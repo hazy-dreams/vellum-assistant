@@ -96,6 +96,7 @@
   "assistantBackups": {
     "columnCreated": "Creada",
     "columnReady": "Lista",
+    "columnSize": "Tamaño",
     "columnSnapshotName": "Nombre de la instantánea",
     "columnType": "Tipo",
     "copyFailed": "No se pudo copiar el nombre de la instantánea.",
@@ -121,12 +122,34 @@
     "restore": "Restaurar",
     "restoreFailedToast": "No se pudo restaurar la copia de seguridad.",
     "restoreMessage": "¿Restaurar desde la copia de seguridad \"{name}\"?\n\nEl asistente no estará disponible temporalmente durante la restauración.",
+    "restoreSuccessRestartToast": "Copia de seguridad restaurada. Reinicia tu asistente desde la pestaña General para terminar.",
     "restoreSuccessToast": "Copia de seguridad restaurada correctamente.",
     "restoreTitle": "Restaurar copia de seguridad",
     "typeDoctor": "Doctor",
+    "typeManual": "Manual",
     "typePointInTime": "Punto en el tiempo",
+    "typePreTeleport": "Antes de transferir",
+    "typePreUpgrade": "Antes de actualizar",
     "typePreview": "Vista previa",
     "typeScheduled": "Programada"
+  },
+  "backupSchedule": {
+    "keepHelper": "Si hay más, las más antiguas se eliminan después de la próxima copia. Las copias creadas antes de una actualización no cuentan.",
+    "keepLabel": "Copias que se conservan",
+    "lastRun": "Última copia",
+    "loadFailed": "No se pudo cargar la programación de copias de seguridad.",
+    "never": "Nunca",
+    "nextRun": "Próxima copia",
+    "off": "Desactivado",
+    "saveFailedToast": "No se pudieron cambiar las copias de seguridad automáticas.",
+    "soon": "En los próximos minutos",
+    "toggleHelper": "Crea una copia {hours, plural, one {cada hora} other {cada # horas}}.",
+    "toggleLabel": "Copias de seguridad automáticas"
+  },
+  "backupsPanel": {
+    "loginNotice": "Inicia sesión en la plataforma Vellum para administrar las copias de seguridad.",
+    "subtitle": "Copias guardadas de los datos de tu asistente. Puedes restaurar cualquiera de ellas.",
+    "title": "Copias de seguridad"
   },
   "assistantLifecyclePanel": {
     "allAssistantsSubtitle": "{count, plural, one {# asistente encontrado.} other {# asistentes encontrados.}}",
@@ -654,10 +677,8 @@
     "useDesktopApp": "Exporta desde la aplicación de escritorio de Vellum en el equipo que ejecuta este asistente."
   },
   "debugControlsPanel": {
-    "backups": "Copias de seguridad",
     "loadFailedToast": "No se pudo cargar la información del asistente",
     "loading": "Cargando información del asistente...",
-    "loginNotice": "Inicia sesión en la plataforma Vellum para administrar las copias de seguridad.",
     "noAssistant": "No se encontró ningún asistente. Crea un asistente para acceder a los controles de depuración.",
     "onboardingClearedToast": "Indicadores de incorporación borrados.",
     "replay": "Repetir",
@@ -665,7 +686,7 @@
     "replayTitle": "Repetir incorporación (solo Vellum)",
     "restartDescription": "Reinicia la máquina del asistente. Estará brevemente no disponible durante el reinicio.",
     "restartTitle": "Reiniciar asistente",
-    "subtitle": "Administra copias de seguridad, reinicia tu asistente o entra en modo de recuperación para conectar al terminal de depuración.",
+    "subtitle": "Reinicia tu asistente o entra en modo de recuperación para conectar al terminal de depuración.",
     "title": "General"
   },
   "deleteAccountSection": {
@@ -2428,5 +2449,10 @@
     "selectionUnavailable": "El modelo guardado {model} no aparece en la lista encontrada. Se conserva tu selección.",
     "refresh": "Actualizar modelos de Claude",
     "retry": "Reintentar búsqueda de Claude"
+  },
+  "debugPage": {
+    "tabs": {
+      "backups": "Copias de seguridad"
+    }
   }
 }

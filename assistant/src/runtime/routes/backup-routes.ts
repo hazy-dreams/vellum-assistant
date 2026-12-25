@@ -12,7 +12,8 @@
  *
  * Restore and verify accept a `path` pointing at a concrete snapshot file. The
  * path must resolve (via `realpath`) to somewhere inside the configured local
- * or offsite backup directories — this prevents a caller from coaxing the
+ * or offsite backup directories, or the folder the `vellum` CLI keeps its
+ * backups in. This prevents a caller from coaxing the
  * daemon into restoring an arbitrary file via a symlink escape.
  *
  * The backup decryption key is only loaded when the target file is a
@@ -24,6 +25,7 @@
 import { promises as fs } from "node:fs";
 import { dirname, sep } from "node:path";
 
+import { getBackupsDir } from "@vellumai/environments/backups-dir";
 import { z } from "zod";
 
 import {
@@ -43,7 +45,6 @@ import {
   setNestedValue,
 } from "../../config/loader.js";
 import type { BackupConfig, BackupDestination } from "../../config/schema.js";
-import { getMemoryCheckpoint } from "../../persistence/checkpoints.js";
 import { getLogger } from "../../util/logger.js";
 import { getWorkspaceDir, getWorkspaceHooksDir } from "../../util/platform.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -52,9 +53,6 @@ import { BadRequestError, RouteError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 const log = getLogger("backup-routes");
-
-/** Memory checkpoint key for the last successful backup run (milliseconds). */
-const LAST_RUN_CHECKPOINT_KEY = "backup:last_run_at";
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -77,7 +75,10 @@ function isInside(candidate: string, root: string): boolean {
 
 function computeAllowedRoots(): string[] {
   const config = getConfig();
-  const roots: string[] = [getLocalBackupsDir(config.backup.localDirectory)];
+  const roots: string[] = [
+    getLocalBackupsDir(config.backup.localDirectory),
+    getBackupsDir(),
+  ];
   for (const dest of resolveOffsiteDestinations(
     config.backup.offsite.destinations,
   )) {
@@ -117,6 +118,26 @@ async function validateSnapshotPath(rawPath: unknown): Promise<string> {
   throw new BadRequestError(
     "Snapshot path is outside the configured backup directories",
   );
+}
+
+/**
+ * When the last and next automatic backups run. The gateway names each local
+ * snapshot after the time its run started, so the newest one is the last run.
+ * `localSnapshots` is sorted newest first.
+ */
+function backupTimes(
+  config: BackupConfig,
+  localSnapshots: SnapshotEntry[],
+): { lastRunAt: string | null; nextRunAt: string | null } {
+  const lastRun = localSnapshots[0]?.createdAt;
+  if (!lastRun) {
+    return { lastRunAt: null, nextRunAt: null };
+  }
+  const nextRun = new Date(lastRun.getTime() + config.intervalHours * 3600_000);
+  return {
+    lastRunAt: lastRun.toISOString(),
+    nextRunAt: config.enabled ? nextRun.toISOString() : null,
+  };
 }
 
 /**
@@ -172,17 +193,7 @@ export async function handleBackupList(): Promise<BackupListResponse> {
     }
   }
 
-  let nextRunAt: string | null = null;
-  if (config.backup.enabled) {
-    const lastRunRaw = getMemoryCheckpoint(LAST_RUN_CHECKPOINT_KEY);
-    if (lastRunRaw != null) {
-      const lastRunMs = Number.parseInt(lastRunRaw, 10);
-      if (!Number.isNaN(lastRunMs)) {
-        const intervalMs = config.backup.intervalHours * 3600 * 1000;
-        nextRunAt = new Date(lastRunMs + intervalMs).toISOString();
-      }
-    }
-  }
+  const { nextRunAt } = backupTimes(config.backup, local);
 
   return { local, offsite, offsiteEnabled, nextRunAt };
 }
@@ -430,21 +441,10 @@ export async function handleBackupStatus(): Promise<{
   const config = getConfig();
   const backup = config.backup;
 
-  const lastRunRaw = getMemoryCheckpoint(LAST_RUN_CHECKPOINT_KEY);
-  const lastRunMs = lastRunRaw ? Number.parseInt(lastRunRaw, 10) : NaN;
-  const lastRunAt = !Number.isNaN(lastRunMs)
-    ? new Date(lastRunMs).toISOString()
-    : null;
-
-  let nextRunAt: string | null = null;
-  if (backup.enabled && !Number.isNaN(lastRunMs)) {
-    const intervalMs = backup.intervalHours * 3600 * 1000;
-    nextRunAt = new Date(lastRunMs + intervalMs).toISOString();
-  }
-
   const localDir = getLocalBackupsDir(backup.localDirectory);
   const localSnapshots = await listSnapshotsInDir(localDir);
   const localSnapshotCount = localSnapshots.length;
+  const { lastRunAt, nextRunAt } = backupTimes(backup, localSnapshots);
 
   const offsiteEnabled = backup.offsite.enabled;
   const offsite: Array<{
@@ -550,7 +550,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleBackupRestore,
     summary: "Restore from a backup snapshot",
     description:
-      "Restores a snapshot into the workspace. Destructive: the underlying commit flow backs up existing files before overwriting. The daemon closes the live SQLite handle before writing and invalidates its config/trust caches afterwards. Credentials are NOT included — users re-authenticate integrations after a restore.",
+      "Restores a snapshot into the workspace. Destructive: the underlying commit flow backs up existing files before overwriting. The daemon closes the live SQLite handle before writing and invalidates its config cache afterwards. Restart the assistant after restoring a backup from an older version, because its database is only updated at startup. Credentials are NOT included, so users re-authenticate integrations after a restore.",
     tags: ["backups"],
     requestBody: z.object({
       path: z
@@ -743,7 +743,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleBackupStatus,
     summary: "Show backup status and next-run timing",
     description:
-      "Reports enabled/disabled state, interval and retention, last-run and next-run timing from the backup:last_run_at checkpoint, local snapshot count, and per-destination reachability and snapshot counts. When `backup.offsite.enabled` is false the `offsite` array is empty and `offsiteEnabled` is false.",
+      "Reports enabled/disabled state, interval and retention, last-run and next-run timing from the newest local snapshot, local snapshot count, and per-destination reachability and snapshot counts. When `backup.offsite.enabled` is false the `offsite` array is empty and `offsiteEnabled` is false.",
     tags: ["backups"],
     responseBody: z.object({
       enabled: z.boolean(),

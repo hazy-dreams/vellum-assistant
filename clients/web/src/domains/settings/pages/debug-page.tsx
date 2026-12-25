@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 import { AllConversationsView } from "@/domains/settings/components/all-conversations-view";
 import { AssistantTerminalPanel } from "@/domains/settings/components/panels/assistant-terminal-panel";
+import { BackupsPanel } from "@/domains/settings/components/panels/backups-panel";
 import { DatabaseDebugPanel } from "@/domains/settings/components/panels/database-debug-panel";
 import { DebugControlsPanel } from "@/domains/settings/components/panels/debug-controls-panel";
 import { DoctorPanel } from "@/domains/settings/components/panels/doctor-panel";
@@ -17,6 +18,7 @@ import { Tabs } from "@vellumai/design-library/components/tabs";
 
 const ALL_TABS = [
   { id: "general", labelKey: "debugPage.tabs.general", defaultLabel: "General" },
+  { id: "backups", labelKey: "debugPage.tabs.backups", defaultLabel: "Backups" },
   { id: "terminal", labelKey: "debugPage.tabs.terminal", defaultLabel: "Terminal" },
   { id: "doctor", labelKey: "debugPage.tabs.doctor", defaultLabel: "Doctor" },
   { id: "database", labelKey: "debugPage.tabs.database", defaultLabel: "Database" },
@@ -103,6 +105,9 @@ export function DebugPage() {
         </Tabs.List>
         <Tabs.Panel value="general" className="pt-4">
           <DebugControlsPanel />
+        </Tabs.Panel>
+        <Tabs.Panel value="backups" className="pt-4">
+          <BackupsPanel />
         </Tabs.Panel>
         {tabs.some((tab) => tab.id === "terminal") && (
           <Tabs.Panel

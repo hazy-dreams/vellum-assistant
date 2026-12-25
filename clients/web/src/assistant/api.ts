@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 
 import {
   type DiskPressureStatusResponse,
@@ -333,6 +333,7 @@ export interface AssistantBackup {
   created_at: string;
   ready_to_use: boolean;
   backup_type: string;
+  size_bytes?: number;
   /** Full path to the snapshot file — used by daemon SDK restore. */
   path?: string;
 }
@@ -341,13 +342,26 @@ export type ListBackupsResult =
   | { ok: true; status: number; data: AssistantBackup[] }
   | { ok: false; status: number; error: Record<string, unknown> };
 
-interface DaemonSnapshot {
-  path: string;
-  filename: string;
-  created_at: string;
-  size_bytes: number;
-  encrypted: boolean;
-}
+const DaemonBackupPoolSchema = z.object({
+  snapshots: z.array(
+    z.object({
+      path: z.string(),
+      filename: z.string(),
+      created_at: z.string(),
+      size_bytes: z.number(),
+      encrypted: z.boolean(),
+      /** Set on backups the `vellum` CLI made, such as the one before an upgrade. */
+      kind: z.string().optional(),
+    }),
+  ),
+});
+
+const DaemonBackupsSchema = z.object({
+  local: DaemonBackupPoolSchema,
+  offsite: z.array(DaemonBackupPoolSchema),
+  /** Missing from gateways older than the Backups tab. */
+  cli: DaemonBackupPoolSchema.optional(),
+});
 
 function parseDaemonBackups(data: unknown): AssistantBackup[] {
   const raw =
@@ -362,45 +376,24 @@ function parseDaemonBackups(data: unknown): AssistantBackup[] {
     return raw.backups as AssistantBackup[];
   }
 
-  const body = raw as {
-    local?: { snapshots?: DaemonSnapshot[] };
-    offsite?: Array<{ snapshots?: DaemonSnapshot[] }>;
-  };
-
-  const snapshots: AssistantBackup[] = [];
-
-  const localSnapshots = body.local?.snapshots;
-  if (Array.isArray(localSnapshots)) {
-    for (const s of localSnapshots) {
-      snapshots.push({
-        snapshot_name: s.filename,
-        pvc: "",
-        created_at: s.created_at,
-        ready_to_use: true,
-        backup_type: "scheduled",
-        path: s.path,
-      });
-    }
+  const parsed = DaemonBackupsSchema.safeParse(data);
+  if (!parsed.success) {
+    return [];
   }
+  const { local, offsite, cli } = parsed.data;
 
-  if (Array.isArray(body.offsite)) {
-    for (const dest of body.offsite) {
-      if (Array.isArray(dest.snapshots)) {
-        for (const s of dest.snapshots) {
-          snapshots.push({
-            snapshot_name: s.filename,
-            pvc: "",
-            created_at: s.created_at,
-            ready_to_use: !s.encrypted,
-            backup_type: "scheduled",
-            path: s.path,
-          });
-        }
-      }
-    }
-  }
-
-  return snapshots;
+  return [local, ...(cli ? [cli] : []), ...offsite]
+    .flatMap((pool) => pool.snapshots)
+    .map((s) => ({
+      snapshot_name: s.filename,
+      pvc: "",
+      created_at: s.created_at,
+      ready_to_use: !s.encrypted,
+      backup_type: s.kind ?? "scheduled",
+      size_bytes: s.size_bytes,
+      path: s.path,
+    }))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
 function parsePlatformBackups(data: unknown): AssistantBackup[] {

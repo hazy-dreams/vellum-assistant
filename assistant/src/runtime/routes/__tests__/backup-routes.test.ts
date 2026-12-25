@@ -5,8 +5,7 @@
  * so they exercise the handler logic — input validation, path containment,
  * key-loading, and error mapping — without needing a live HTTP server.
  *
- * Module-level mocks replace the real `memory/checkpoints`,
- * `backup/backup-worker`, `backup/restore`, and `backup/backup-key` modules
+ * Module-level mocks replace the real `backup/backup-worker`, `backup/restore`, and `backup/backup-key` modules
  * with test doubles; `config/loader` runs for real against the per-test
  * workspace (seeded via `setConfig`), with `invalidateConfigCache` spied to
  * observe the recovery sequence. Each test shapes the doubles through the
@@ -16,6 +15,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -99,17 +99,6 @@ mock.module("../../../util/platform.js", () => ({
   // `getWorkspaceConfigPath` would otherwise follow to the mock directory.
   getWorkspaceConfigPath: () =>
     join(process.env.VELLUM_WORKSPACE_DIR!, "config.json"),
-}));
-
-// -- Memory checkpoint mock ------------------------------------------------
-
-const mockCheckpointStore: Record<string, string | null> = {};
-
-mock.module("../../../persistence/checkpoints.js", () => ({
-  getMemoryCheckpoint: (key: string) => mockCheckpointStore[key] ?? null,
-  setMemoryCheckpoint: (key: string, value: string) => {
-    mockCheckpointStore[key] = value;
-  },
 }));
 
 // -- Backup key mock -------------------------------------------------------
@@ -202,6 +191,7 @@ import {
   handleBackupCreate,
   handleBackupList,
   handleBackupRestore,
+  handleBackupStatus,
   handleBackupVerify,
   ROUTES,
 } from "../backup-routes.js";
@@ -239,9 +229,6 @@ beforeEach(() => {
   LOCAL_DIR = join(ROOT, "local");
   setConfig("backup", makeConfig({ localDirectory: LOCAL_DIR }));
   mockWorkspaceDir = join(ROOT, "workspace");
-  for (const key of Object.keys(mockCheckpointStore)) {
-    delete mockCheckpointStore[key];
-  }
   mockBackupKey = Buffer.alloc(32, 0xaa);
   mockReadBackupKeyCalls = 0;
   lastRestoreArgs = null;
@@ -384,9 +371,9 @@ describe("handleBackupList", () => {
     expect(result.offsite[0].snapshots[1].encrypted).toBe(true);
   });
 
-  test("nextRunAt is computed from checkpoint + intervalHours when enabled", async () => {
-    const lastRunMs = Date.parse("2026-04-11T10:00:00Z");
-    mockCheckpointStore["backup:last_run_at"] = String(lastRunMs);
+  test("nextRunAt is computed from the newest snapshot + intervalHours when enabled", async () => {
+    writeBackupFile(LOCAL_DIR, "backup-20260411-100000.vbundle");
+    writeBackupFile(LOCAL_DIR, "backup-20260410-100000.vbundle");
     setConfig(
       "backup",
       makeConfig({
@@ -402,9 +389,7 @@ describe("handleBackupList", () => {
   });
 
   test("nextRunAt is null when backup is disabled", async () => {
-    mockCheckpointStore["backup:last_run_at"] = String(
-      Date.parse("2026-04-11T10:00:00Z"),
-    );
+    writeBackupFile(LOCAL_DIR, "backup-20260411-100000.vbundle");
     setConfig(
       "backup",
       makeConfig({
@@ -557,6 +542,31 @@ describe("handleBackupRestore", () => {
     expect(lastRestoreArgs!.path).toBe(expectedRealpath);
   });
 
+  test("a backup the CLI made is restored from its own folder", async () => {
+    const originalDataHome = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = join(ROOT, "data-home");
+    try {
+      const snapshotPath = writeBackupFile(
+        join(ROOT, "data-home", "vellum", "backups"),
+        "alpha-pre-upgrade-2026-12-24T04-05-07-972Z.vbundle",
+      );
+
+      await handleBackupRestore({
+        body: { path: snapshotPath },
+        pathParams: {},
+        queryParams: {},
+      });
+
+      expect(lastRestoreArgs?.path).toBe(realpathSync(snapshotPath));
+    } finally {
+      if (originalDataHome === undefined) {
+        delete process.env.XDG_DATA_HOME;
+      } else {
+        process.env.XDG_DATA_HOME = originalDataHome;
+      }
+    }
+  });
+
   test("encrypted .vbundle.enc is rejected with gateway redirect error", async () => {
     const snapshotPath = writeBackupFile(
       LOCAL_DIR,
@@ -673,6 +683,39 @@ describe("handleBackupRestore", () => {
       expect(err).toBeInstanceOf(RouteError);
       expect((err as RouteError).statusCode).toBe(400);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// handleBackupStatus
+// ---------------------------------------------------------------------------
+
+describe("handleBackupStatus", () => {
+  test("the newest local snapshot is the last run", async () => {
+    writeBackupFile(LOCAL_DIR, "backup-20260410-100000.vbundle");
+    writeBackupFile(LOCAL_DIR, "backup-20260411-100000.vbundle");
+    setConfig(
+      "backup",
+      makeConfig({
+        enabled: true,
+        intervalHours: 24,
+        localDirectory: LOCAL_DIR,
+        offsite: { enabled: false, destinations: [] },
+      }),
+    );
+
+    expect(await handleBackupStatus()).toMatchObject({
+      lastRunAt: "2026-04-11T10:00:00.000Z",
+      nextRunAt: "2026-04-12T10:00:00.000Z",
+      localSnapshotCount: 2,
+    });
+  });
+
+  test("no snapshots means it never ran", async () => {
+    expect(await handleBackupStatus()).toMatchObject({
+      lastRunAt: null,
+      nextRunAt: null,
+    });
   });
 });
 

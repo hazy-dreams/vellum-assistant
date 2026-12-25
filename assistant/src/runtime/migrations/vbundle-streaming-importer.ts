@@ -161,6 +161,8 @@ export interface StreamCommitArgs {
   maxBundleEntries?: number;
 }
 
+let importRunning = false;
+
 /**
  * Stream a `.vbundle` archive from `source` and commit it to disk atomically.
  *
@@ -169,6 +171,25 @@ export interface StreamCommitArgs {
  * interchangeably.
  */
 export async function streamCommitImport(
+  args: StreamCommitArgs,
+): Promise<ImportCommitResult> {
+  // Imports share one recovery marker and swap the same live files.
+  if (importRunning) {
+    return {
+      ok: false,
+      reason: "write_failed",
+      message: "Another restore or import is still running",
+    };
+  }
+  importRunning = true;
+  try {
+    return await runStreamCommitImport(args);
+  } finally {
+    importRunning = false;
+  }
+}
+
+async function runStreamCommitImport(
   args: StreamCommitArgs,
 ): Promise<ImportCommitResult> {
   const {

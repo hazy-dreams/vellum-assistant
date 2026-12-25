@@ -1,12 +1,8 @@
 import { randomUUID } from "crypto";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  statSync,
-  unlinkSync,
-} from "fs";
+import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from "fs";
 import { join } from "path";
+
+import { unlockBackup } from "@vellumai/environments/backup-lock";
 
 import type { AssistantEntry } from "./assistant-config.js";
 import { dockerResourceNames } from "./docker.js";
@@ -70,6 +66,7 @@ export async function stageBundleForRestore(
     mkdirSync(stagingDir, { recursive: true });
     const dest = join(stagingDir, filename);
     copyFileSync(hostBundlePath, dest);
+    unlockBackup(dest);
     return {
       relativePath,
       cleanup: async () => {
@@ -203,7 +200,9 @@ async function pollImportJob(
       );
     }
 
-    await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_INTERVAL_MS));
+    await new Promise((resolve) =>
+      setTimeout(resolve, IMPORT_POLL_INTERVAL_MS),
+    );
   }
 
   return new Response(

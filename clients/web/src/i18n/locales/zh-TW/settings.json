@@ -96,6 +96,7 @@
   "assistantBackups": {
     "columnCreated": "建立時間",
     "columnReady": "就緒",
+    "columnSize": "大小",
     "columnSnapshotName": "快照名稱",
     "columnType": "類型",
     "copyFailed": "無法複製快照名稱。",
@@ -121,12 +122,34 @@
     "restore": "還原",
     "restoreFailedToast": "還原備份失敗。",
     "restoreMessage": "要從備份「{name}」還原嗎？\n\n還原期間，助理將暫時無法使用。",
+    "restoreSuccessRestartToast": "備份已還原。請在「一般」分頁中重新啟動您的助理以完成操作。",
     "restoreSuccessToast": "備份已成功還原。",
     "restoreTitle": "還原備份",
     "typeDoctor": "診斷",
+    "typeManual": "手動",
     "typePointInTime": "時間點",
+    "typePreTeleport": "移轉前",
+    "typePreUpgrade": "升級前",
     "typePreview": "預覽",
     "typeScheduled": "排程"
+  },
+  "backupSchedule": {
+    "keepHelper": "超出數量時，最舊的備份會在下次備份後刪除。升級前建立的備份不計入。",
+    "keepLabel": "保留的備份數量",
+    "lastRun": "上次備份",
+    "loadFailed": "無法載入備份排程。",
+    "never": "從未",
+    "nextRun": "下次備份",
+    "off": "已關閉",
+    "saveFailedToast": "無法變更自動備份。",
+    "soon": "幾分鐘內",
+    "toggleHelper": "每 {hours, plural, other {# 小時}}備份一次。",
+    "toggleLabel": "自動備份"
+  },
+  "backupsPanel": {
+    "loginNotice": "登入 Vellum 平台以管理備份。",
+    "subtitle": "助理資料的已儲存副本。您可以從任何一個還原。",
+    "title": "備份"
   },
   "assistantLifecyclePanel": {
     "allAssistantsSubtitle": "{count, plural, other {# 個助理已找到。}}",
@@ -654,10 +677,8 @@
     "useDesktopApp": "請在執行此助理的電腦上，透過 Vellum 桌面應用程式匯出。"
   },
   "debugControlsPanel": {
-    "backups": "備份",
     "loadFailedToast": "載入助理資訊失敗",
     "loading": "正在載入助理資訊...",
-    "loginNotice": "登入 Vellum 平台以管理備份。",
     "noAssistant": "未找到助理。孵化一個助理以存取偵錯控制項。",
     "onboardingClearedToast": "新手引導標記已清除。",
     "replay": "重播",
@@ -665,7 +686,7 @@
     "replayTitle": "重播新手引導（僅限 Vellum）",
     "restartDescription": "重新啟動助理機器。重新啟動期間將暫時無法使用。",
     "restartTitle": "重新啟動助理",
-    "subtitle": "管理備份、重新啟動您的助理，或進入復原模式以連接到偵錯終端機。",
+    "subtitle": "重新啟動您的助理，或進入復原模式以連接到偵錯終端機。",
     "title": "一般"
   },
   "deleteAccountSection": {
@@ -2333,7 +2354,8 @@
       "doctor": "診斷",
       "database": "資料庫",
       "conversations": "對話",
-      "tones": "音效實驗室"
+      "tones": "音效實驗室",
+      "backups": "備份"
     }
   },
   "debugDatabasePanel": {

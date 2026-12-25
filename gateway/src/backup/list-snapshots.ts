@@ -6,8 +6,10 @@
  * Anything else is silently ignored.
  */
 
-import { readdir, stat, unlink } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { deleteBackup } from "@vellumai/environments/backup-lock";
 
 import { parseBackupTimestamp } from "./paths.js";
 
@@ -22,9 +24,13 @@ export interface SnapshotEntry {
 /**
  * Lists all backup snapshots in a directory, newest-first.
  * Returns `[]` when the directory does not exist.
+ *
+ * `parseCreatedAt` reads the creation time from a filename and returns null for
+ * files to skip. It defaults to this worker's own filenames.
  */
 export async function listSnapshotsInDir(
   dir: string,
+  parseCreatedAt: (filename: string) => Date | null = parseBackupTimestamp,
 ): Promise<SnapshotEntry[]> {
   let names: string[];
   try {
@@ -36,7 +42,7 @@ export async function listSnapshotsInDir(
 
   const entries: SnapshotEntry[] = [];
   for (const name of names) {
-    const createdAt = parseBackupTimestamp(name);
+    const createdAt = parseCreatedAt(name);
     if (createdAt == null) continue;
     const fullPath = join(dir, name);
     let stats;
@@ -87,7 +93,7 @@ export async function pruneDir(
 
   for (const entry of deleted) {
     try {
-      await unlink(entry.path);
+      deleteBackup(entry.path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
