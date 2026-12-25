@@ -13,7 +13,7 @@ const MONTH_DAY_OPTIONS = {
  * Every formatter in this file formats in {@link formatLocale}, so one label
  * never pairs an app-locale date with a browser-locale time and a user whose
  * region differs from their language keeps their own date order. This
- * formatter, {@link formatMonthDay} and {@link formatCaptureTime} take a
+ * formatter and {@link formatCaptureTime} take a
  * `locale` to pin the formatting; the rest have no caller that needs one.
  */
 export function formatFriendlyDate(
@@ -27,24 +27,6 @@ export function formatFriendlyDate(
         ? "numeric"
         : undefined,
   });
-}
-
-/**
- * Month and day only, in the reader's formatting locale. The year never shows,
- * unlike {@link formatFriendlyDate}: the billing cycle is monthly and the
- * panel names the next turnover, so the year is noise. Null for an instant
- * that will not parse, so a caller drops its line rather than printing an ISO
- * string.
- */
-export function formatMonthDay(
-  iso: string,
-  locale: string = formatLocale(),
-): string | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  return date.toLocaleDateString(locale, MONTH_DAY_OPTIONS);
 }
 
 /** Local time, with optional seconds for closely spaced events. */

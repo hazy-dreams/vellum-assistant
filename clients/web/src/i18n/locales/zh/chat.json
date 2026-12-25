@@ -265,9 +265,6 @@
     "output": "输出",
     "stopCommandAria": "停止命令"
   },
-  "billingErrorBanner": {
-    "dismiss": "忽略"
-  },
   "cacheBreakpointMapCard": {
     "description": "此请求的前缀中，{count, plural, other {# 个缓存断点}} 的分布位置，以及哪些段是从缓存读取的，哪些是重新创建的。",
     "estimatedTokens": "≈ {count} 个 Token",
@@ -787,25 +784,10 @@
     "groupCopied": "群组ID已复制到剪贴板。",
     "groupFailed": "无法复制群组ID。"
   },
-  "creditsCard": {
-    "balanceAria": "{balance} 积分",
-    "balanceShort": "{balance} 积分",
-    "credits": "积分"
-  },
-  "creditsUpsellCard": {
-    "loginToAddCredits": "登录Vellum平台以添加积分。"
-  },
   "csvPreview": {
     "emptyFile": "此文件为空",
     "summary": "{rows, plural, other {# 行}} x {columns, plural, other {# 列}}",
     "summaryTruncated": "{rows, plural, other {# 行}} x {columns, plural, other {# 列}}（已截断）"
-  },
-  "dailyLimitBanner": {
-    "skipConfirmTitle": "跳过今日积分限制？",
-    "skipError": "无法跳过今日限制。请重试。",
-    "skipForToday": "今日跳过",
-    "subtitle": "Vellum积分消费已暂停，直到您的限制在{resetPhrase}重置。",
-    "title": "已达到每日积分限制"
   },
   "deleteConversationConfirmDialog": {
     "acknowledgment": "我理解相关资产和记忆可能仍会保留",
@@ -1099,12 +1081,6 @@
     "fileActionsAria": "文件操作",
     "goToFile": "转到文件",
     "pictureInPicture": "画中画"
-  },
-  "lowBalanceBanner": {
-    "addCredits": "添加点数",
-    "ariaLabel": "您的点数不足。{detail}",
-    "subtitle": "添加点数以避免中断。",
-    "title": "您的点数不足"
   },
   "maintenanceModeBanner": {
     "body": "您的助手工作区当前已连接到调试终端。在恢复模式下，聊天不可用。",
@@ -1495,16 +1471,6 @@
     "settings": "设置",
     "shareFeedback": "分享反馈"
   },
-  "preferencesUsagePanel": {
-    "addCreditsAriaLabel": "添加额度",
-    "dailyExhausted": "今日用量已用完。添加额度以继续。",
-    "dailyTitle": "每日用量",
-    "exhausted": "添加额度以继续。",
-    "extraCredits": "正在使用额外用量额度",
-    "pctUsed": "已使用 {pct}%",
-    "settingsAriaLabel": "用量和账单设置",
-    "title": "用量"
-  },
   "previewError": {
     "cannotPreview": "无法预览此文件"
   },
@@ -1554,7 +1520,8 @@
   },
   "providerBillingBanner": {
     "body": "向您的提供商充值或降低模型Token 限制。",
-    "title": "您的 API 密钥需要充值"
+    "title": "您的 API 密钥需要充值",
+    "openSettings": "打开设置"
   },
   "pullRefreshSpinner": {
     "refreshing": "正在刷新"
@@ -2210,12 +2177,6 @@
   "recallLabels": {
     "source": "{source, select, memory {记忆} conversations {对话} workspace {工作区文件} other {{source}}}",
     "depth": "{depth, select, fast {快速搜索} standard {标准搜索} deep {深度搜索} other {搜索}}"
-  },
-  "freeTierDailyLimitBanner": {
-    "addCredits": "添加额度",
-    "subtitle": "您已用完今日的免费用量，将在{resetPhrase}重置。升级或添加额度以继续。",
-    "title": "今日免费用量已用完",
-    "viewPlans": "查看方案"
   },
   "chatsSettingsModal": {
     "title": "聊天设置",

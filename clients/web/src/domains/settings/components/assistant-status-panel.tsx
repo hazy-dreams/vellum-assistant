@@ -1,11 +1,5 @@
 import { Loader2 } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -26,62 +20,6 @@ import { Tag } from "@vellumai/design-library/components/tag";
 
 const CURRENT_ASSISTANT_QUERY_KEY = "currentAssistant";
 
-// A resize rolls the assistant pod, so the new allocation only appears once it
-// comes back up. Poll /v1/health for a bounded window, tolerating the restart
-// gap where the endpoint is briefly unreachable.
-const HEALTHZ_POLL_INTERVAL_MS = 4_000;
-const HEALTHZ_POLL_TIMEOUT_MS = 90_000;
-
-/**
- * True when the reported CPU/memory allocation differs from `baseline` — i.e.
- * a resize has actually landed.
- */
-function allocationChanged(
-  next: HealthzGetResponse,
-  baseline: HealthzGetResponse,
-): boolean {
-  return (
-    (next.memory?.maxMb ?? null) !== (baseline.memory?.maxMb ?? null) ||
-    (next.cpu?.maxCores ?? null) !== (baseline.cpu?.maxCores ?? null)
-  );
-}
-
-/** What a post-resize watch is waiting for. */
-export interface ResizeWatch {
-  /**
-   * The allocation to watch for a change from. Null when nothing had loaded
-   * when the resize started: the first reading after that could still be the
-   * pre-resize values, so it is adopted as the baseline rather than read as
-   * the resized allocation.
-   */
-  baseline: HealthzGetResponse | null;
-  /** Wall clock. The watch ends here whether or not the allocation moved. */
-  until: number;
-}
-
-/**
- * The health query's `refetchInterval` decision: the cadence to poll at, or
- * `false` to stop.
- *
- * At module scope so the tests exercise the same code path the runtime does.
- * A copy of this rule in a test helper would let the two drift.
- */
-export function resizePollInterval(
-  data: HealthzGetResponse | undefined,
-  watch: ResizeWatch | null,
-  now: number,
-): number | false {
-  if (watch === null || now >= watch.until) {
-    return false;
-  }
-  if (data === undefined || watch.baseline === null) {
-    return HEALTHZ_POLL_INTERVAL_MS;
-  }
-  return allocationChanged(data, watch.baseline)
-    ? false
-    : HEALTHZ_POLL_INTERVAL_MS;
-}
-
 export interface AssistantWithHealthz {
   assistant: Assistant | null;
   assistantLoading: boolean;
@@ -89,16 +27,7 @@ export interface AssistantWithHealthz {
   healthzLoading: boolean;
   /** True while a request is in flight, including a refresh over existing values. */
   healthzFetching: boolean;
-  /** True while a post-resize poll is waiting for the new allocation to appear. */
-  healthzPolling: boolean;
   refetch: () => Promise<void>;
-  /**
-   * Watch for the reported CPU/memory allocation to differ from `baseline`,
-   * meaning the resize has landed. The health query polls while the watch is
-   * open and stops on its own once the allocation moves or the window
-   * elapses, tolerating the pod restart where /v1/health is unreachable.
-   */
-  refetchUntilResized: (baseline: HealthzGetResponse | null) => void;
 }
 
 export function useAssistantWithHealthz(): AssistantWithHealthz {
@@ -128,7 +57,6 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
     () => healthzGetOptions({ path: { assistant_id: activeAssistantId } }),
     [activeAssistantId],
   );
-  const [resizeWatch, setResizeWatch] = useState<ResizeWatch | null>(null);
   const {
     data: healthz = null,
     isLoading: healthzQueryLoading,
@@ -143,12 +71,6 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
        number. The cache is here to paint the last values immediately, not to
        stand in for a fresh one. */
     staleTime: 0,
-    /* A resize rolls the pod, so the new allocation only appears once it comes
-       back. The query owns that cadence: it already retries nothing, keeps the
-       last good data across a failed attempt, and stops on its own when the
-       allocation moves. */
-    refetchInterval: (query) =>
-      resizePollInterval(query.state.data, resizeWatch, Date.now()),
   });
   /* A disabled query reports `isLoading: false`, so the wait for the org
      header would otherwise read as a settled "no metrics" and the cards would
@@ -157,14 +79,9 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
      a spinner on it would spin for as long as the page is open. */
   const healthzLoading = healthzQueryLoading || orgReadiness === "resolving";
 
-  const healthzPolling = resizeWatch !== null;
-
   /* Reported only when there is nothing to show. A failure with values still
      on the cards is not worth interrupting for: the last reading stands as the
-     truth of when it was taken, and a resize deliberately spends part of its
-     window unreachable. Keyed on the error and the data rather than on whether
-     a poll is running, so there is no flag whose flip can surface a failure
-     after the fact. */
+     truth of when it was taken. */
   useEffect(() => {
     if (healthzError === null || healthz !== null) {
       return;
@@ -176,52 +93,9 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
     toast.error(t("settings:assistantStatusPanel.loadHealthzFailed"));
   }, [healthzError, healthz]);
 
-  /* Ends the watch, and adopts a baseline for a resize that started before any
-     reading arrived. The cadence is the query's; this owns only when the watch
-     is over, which is the allocation moving or the deadline passing. */
-  useEffect(() => {
-    if (resizeWatch === null) {
-      return;
-    }
-    if (resizeWatch.baseline === null && healthz !== null) {
-      setResizeWatch({ ...resizeWatch, baseline: healthz });
-      return;
-    }
-    if (
-      resizePollInterval(healthz ?? undefined, resizeWatch, Date.now()) ===
-      false
-    ) {
-      setResizeWatch(null);
-      return;
-    }
-    const timer = setTimeout(
-      () => setResizeWatch(null),
-      Math.max(0, resizeWatch.until - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [resizeWatch, healthz]);
-
-  /* A watch belongs to the assistant that was resized. The reported health
-     needs no cleanup of its own, being cached per assistant id, but a watch
-     left running would hold the next assistant's resize controls disabled. */
-  useEffect(() => {
-    setResizeWatch(null);
-  }, [activeAssistantId]);
-
   const refetch = useCallback(async () => {
     await Promise.all([refetchAssistant(), refetchHealthz()]);
   }, [refetchAssistant, refetchHealthz]);
-
-  /* Opens the watch; the query polls from there. The machine-size tag comes
-     from the assistant record, which the platform updates synchronously during
-     a resize, so that one is refreshed up front. */
-  const refetchUntilResized = useCallback(
-    (baseline: HealthzGetResponse | null) => {
-      void refetchAssistant();
-      setResizeWatch({ baseline, until: Date.now() + HEALTHZ_POLL_TIMEOUT_MS });
-    },
-    [refetchAssistant],
-  );
 
   return {
     assistant,
@@ -229,9 +103,7 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
     healthz,
     healthzLoading,
     healthzFetching,
-    healthzPolling,
     refetch,
-    refetchUntilResized,
   };
 }
 
@@ -396,7 +268,7 @@ export function SystemResourcesPanel({
   );
 }
 
-export function formatResourceMb(mb: number): string {
+function formatResourceMb(mb: number): string {
   if (mb >= 1024) {
     return `${(mb / 1024).toFixed(1)} GB`;
   }

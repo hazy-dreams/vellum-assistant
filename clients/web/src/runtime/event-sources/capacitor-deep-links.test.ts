@@ -77,23 +77,17 @@ beforeEach(() => {
 describe("publishCapacitorDeepLinksSource", () => {
   test("routes the launch URL when a deep link cold-starts Android", async () => {
     const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-    launchUrl =
-      "vellum-assistant://billing/checkout-complete?status=success&session_id=cs_test_a1B2";
+    const unsubscribeBus = subscribe("deeplink.openThread", (payload) => {
+      received.push(payload);
+    });
+    launchUrl = "vellum-assistant://thread/t-1";
     capacitorPlatform = "android";
 
     try {
       publishCapacitorDeepLinksSource();
       await flushAsyncWork(6);
 
-      expect(received).toEqual([
-        { status: "success", sessionId: "cs_test_a1B2", flow: "subscription" },
-      ]);
+      expect(received).toEqual([{ threadId: "t-1" }]);
     } finally {
       unsubscribeBus();
     }
@@ -101,14 +95,10 @@ describe("publishCapacitorDeepLinksSource", () => {
 
   test("does not replay the retained launch URL on iOS", async () => {
     const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-    launchUrl =
-      "vellum-assistant://billing/checkout-complete?status=success&session_id=cs_test_a1B2";
+    const unsubscribeBus = subscribe("deeplink.openThread", (payload) => {
+      received.push(payload);
+    });
+    launchUrl = "vellum-assistant://thread/t-1";
 
     try {
       publishCapacitorDeepLinksSource();
@@ -150,142 +140,6 @@ describe("publishCapacitorDeepLinksSource", () => {
         OAUTH_COMPLETE_DEEP_LINK_EVENT,
         windowListener,
       );
-    }
-  });
-
-  test("publishes deeplink.billingCheckoutComplete for a successful checkout return", async () => {
-    const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-
-    try {
-      publishCapacitorDeepLinksSource();
-      await flushAsyncWork();
-
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=success&session_id=cs_test_a1B2",
-      });
-
-      // No `flow` param: released clients and current Pro links omit it, so
-      // it must default to the subscription flow.
-      expect(received).toEqual([
-        { status: "success", sessionId: "cs_test_a1B2", flow: "subscription" },
-      ]);
-    } finally {
-      unsubscribeBus();
-    }
-  });
-
-  test("publishes a cancel checkout return with no session id", async () => {
-    const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-
-    try {
-      publishCapacitorDeepLinksSource();
-      await flushAsyncWork();
-
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=cancel",
-      });
-
-      expect(received).toEqual([
-        { status: "cancel", sessionId: null, flow: "subscription" },
-      ]);
-    } finally {
-      unsubscribeBus();
-    }
-  });
-
-  test("carries flow=top_up through on both statuses", async () => {
-    const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-
-    try {
-      publishCapacitorDeepLinksSource();
-      await flushAsyncWork();
-
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=success&session_id=cs_test_a1B2&flow=top_up",
-      });
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=cancel&flow=top_up",
-      });
-
-      expect(received).toEqual([
-        { status: "success", sessionId: "cs_test_a1B2", flow: "top_up" },
-        { status: "cancel", sessionId: null, flow: "top_up" },
-      ]);
-    } finally {
-      unsubscribeBus();
-    }
-  });
-
-  test("an unrecognized flow value degrades to the subscription flow", async () => {
-    const received: unknown[] = [];
-    const unsubscribeBus = subscribe(
-      "deeplink.billingCheckoutComplete",
-      (payload) => {
-        received.push(payload);
-      },
-    );
-
-    try {
-      publishCapacitorDeepLinksSource();
-      await flushAsyncWork();
-
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=cancel&flow=bogus",
-      });
-
-      expect(received).toEqual([
-        { status: "cancel", sessionId: null, flow: "subscription" },
-      ]);
-    } finally {
-      unsubscribeBus();
-    }
-  });
-
-  test("a malformed session id falls through to unknown rather than reaching billing", async () => {
-    const checkouts: unknown[] = [];
-    const unknowns: { url: string }[] = [];
-    const unsubCheckout = subscribe("deeplink.billingCheckoutComplete", (p) => {
-      checkouts.push(p);
-    });
-    const unsubUnknown = subscribe("deeplink.unknown", (p) => {
-      unknowns.push(p);
-    });
-
-    try {
-      publishCapacitorDeepLinksSource();
-      await flushAsyncWork();
-
-      urlOpenHandler!({
-        url: "vellum-assistant://billing/checkout-complete?status=success&session_id=not-a-session",
-      });
-
-      expect(checkouts).toEqual([]);
-      // The query is stripped on the fallback, so the bad id can't reach
-      // telemetry.
-      expect(unknowns).toEqual([
-        { url: "vellum-assistant://billing/checkout-complete" },
-      ]);
-    } finally {
-      unsubCheckout();
-      unsubUnknown();
     }
   });
 

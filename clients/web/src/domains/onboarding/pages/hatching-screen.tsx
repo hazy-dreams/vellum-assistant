@@ -35,10 +35,9 @@ import {
 import { stampAssistantOnboarded } from "@/domains/onboarding/stamp-assistant-onboarded";
 import { ATTRIBUTED_PLUGIN_PARAM } from "@/domains/onboarding/plugin-attribution";
 import {
-  awaitPurchasedProvisioning,
   MAX_HATCH_WAIT_MS,
   POLL_INTERVAL_MS,
-} from "@/domains/onboarding/purchased-provisioning";
+} from "@/domains/onboarding/hatch-timing";
 import { getDesktopAppDownloadActionKey } from "@/domains/onboarding/utils/desktop-app-copy";
 import {
   isLocalClient,
@@ -49,10 +48,7 @@ import {
 } from "@/lib/local-mode";
 import { clearGatewayToken } from "@/lib/auth/gateway-session";
 import { setSelfHostedConnection } from "@/lib/self-hosted/connection";
-import {
-  POST_CHECKOUT_HATCH_PARAM,
-  resolveNavigation,
-} from "@/lib/navigation/navigation-resolver";
+import { resolveNavigation } from "@/lib/navigation/navigation-resolver";
 import { buildNavigationState } from "@/lib/navigation/build-state";
 import { hatchLocalAssistant } from "@/runtime/local-mode-host";
 import { isElectron } from "@/runtime/is-electron";
@@ -105,14 +101,12 @@ function releaseHatchGuards(): void {
   hatchTraitsCache = null;
 }
 
-type HatchPhase =
-  "initializing" | "provisioning" | "connecting" | "resizing" | "ready";
+type HatchPhase = "initializing" | "provisioning" | "connecting" | "ready";
 
 const PHASE_TARGET: Record<HatchPhase, number> = {
   initializing: 0,
   provisioning: 0.33,
   connecting: 0.66,
-  resizing: 0.85,
   ready: 1.0,
 };
 
@@ -125,7 +119,6 @@ const PHASE_KEY: Record<HatchPhase, `hatchingScreen.phase.${HatchPhase}`> = {
   initializing: "hatchingScreen.phase.initializing",
   provisioning: "hatchingScreen.phase.provisioning",
   connecting: "hatchingScreen.phase.connecting",
-  resizing: "hatchingScreen.phase.resizing",
   ready: "hatchingScreen.phase.ready",
 };
 
@@ -143,7 +136,9 @@ export function interpolateSegmentProgress(
 }
 
 export type HatchGateDecision =
-  { kind: "proceed" } | { kind: "wait" } | { kind: "redirect"; to: string };
+  | { kind: "proceed" }
+  | { kind: "wait" }
+  | { kind: "redirect"; to: string };
 
 export function decideHatchGate(): HatchGateDecision {
   const decision = resolveNavigation(buildNavigationState(), {
@@ -174,15 +169,8 @@ export function HatchingScreen() {
   const useLocalHatch =
     isLocalClient() && hostingParam !== null && hostingParam !== "vellum-cloud";
   // `hosting=vellum-cloud` names a managed hatch even in a local-mode build
-  // (see `adopt-existing-assistant`): the assistant is provisioned on the
-  // platform, so its purchased machine and storage are waited for.
+  // (see `adopt-existing-assistant`).
   const managedHatch = hostingParam === "vellum-cloud";
-  // This hatch is the return leg of a completed checkout — only the
-  // post-checkout funnel sets the param, and only for a billing landing
-  // carrying Stripe's `session_id`. `managedHatch` is NOT a substitute: it
-  // names a hosting choice a free user can make too.
-  const postCheckoutReturn =
-    searchParams.get(POST_CHECKOUT_HATCH_PARAM) === "1";
   const sessionStatus = useAuthStore.use.sessionStatus();
   // Local hatches drive `sessionStatus` themselves (`connectLocalAssistant`
   // below flips it mid-handoff), so they gate on settled-ness to keep that flip
@@ -380,8 +368,8 @@ export function HatchingScreen() {
                 getActiveOrganizationIdForRequests() ?? undefined,
               );
             }
-            // Route the reload path through the same provisioning wait as the
-            // polled-active path so a purchased resize is never skipped.
+            // Route the reload path through the same healthz wait as the
+            // polled-active path.
             await finishActiveHatch(existing.data.id);
             return;
           }
@@ -601,12 +589,11 @@ export function HatchingScreen() {
     };
 
     // Both the preflight-active path (a reload onto an already-active assistant)
-    // and the polled-active path converge here: wait for healthz, hold for the
-    // purchased resize, then complete. Sharing this tail keeps a reload from
-    // skipping the provisioning wait.
+    // and the polled-active path converge here: wait for healthz, then
+    // complete. Sharing this tail keeps a reload from skipping that wait.
     const finishActiveHatch = async (assistantId: string): Promise<void> => {
       // The platform may report "active" before the pod is ready to serve, so
-      // wait for the daemon to answer healthz before holding for the resize.
+      // wait for the daemon to answer healthz.
       transitionPhase("connecting");
       while (!cancelled) {
         try {
@@ -629,34 +616,6 @@ export function HatchingScreen() {
         pollTimer = null;
       }
       if (cancelled) {
-        return;
-      }
-
-      const outcome = await awaitPurchasedProvisioning({
-        assistantId,
-        postCheckoutReturn,
-        managedHatch,
-        hatchStartMs: pollStartMs,
-        isCancelled: () => cancelled,
-        onResizeWait: () => transitionPhase("resizing"),
-        registerTimer: (timer) => {
-          pollTimer = timer;
-        },
-      });
-      if (cancelled) {
-        return;
-      }
-      if (outcome === "health_timeout") {
-        // The provisioning wait ran its course but the assistant never came
-        // back. Completing here would hand the user an unreachable assistant,
-        // so surface the same recoverable failure the other hatch timeouts do.
-        Sentry.captureMessage("Onboarding hatch wait exceeded timeout", {
-          level: "warning",
-          extra: { maxWaitMs: MAX_HATCH_WAIT_MS, stage: "post_resize_health" },
-        });
-        setError(
-          "Your assistant is taking longer than expected. Please try again.",
-        );
         return;
       }
 
@@ -708,9 +667,8 @@ export function HatchingScreen() {
               );
             }
 
-            // Wait for healthz, then hold for the purchased resize before
-            // completing (platform hatches only; local hatches never reach this
-            // poll loop).
+            // Wait for healthz before completing (platform hatches only; local
+            // hatches never reach this poll loop).
             await finishActiveHatch(assistantId);
             return;
           }
@@ -754,7 +712,6 @@ export function HatchingScreen() {
     failParam,
     hatchTraits,
     managedHatch,
-    postCheckoutReturn,
     sessionGateKey,
     navigate,
     queryClient,

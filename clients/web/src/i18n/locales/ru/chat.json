@@ -930,16 +930,6 @@
     },
     "noColor": "Без цвета"
   },
-  "preferencesUsagePanel": {
-    "addCreditsAriaLabel": "Добавить кредиты",
-    "dailyExhausted": "Дневной лимит исчерпан. Добавьте кредиты, чтобы продолжить.",
-    "dailyTitle": "Дневное использование",
-    "exhausted": "Добавление кредитов для продолжения.",
-    "extraCredits": "Используются дополнительные кредиты",
-    "pctUsed": "использовано {pct}%",
-    "settingsAriaLabel": "Настройки использования и оплаты",
-    "title": "Использование"
-  },
   "previewError": {
     "cannotPreview": "Не удаётся показать этот файл"
   },
@@ -1217,12 +1207,6 @@
   },
   "sidebarSectionViewAll": {
     "label": "Все чаты"
-  },
-  "freeTierDailyLimitBanner": {
-    "addCredits": "Добавить кредиты",
-    "subtitle": "Вы использовали бесплатный лимит на сегодня. Он сбросится в {resetPhrase}. Обновите план или добавьте кредиты, чтобы продолжить.",
-    "title": "Дневной бесплатный лимит исчерпан",
-    "viewPlans": "Посмотреть планы"
   },
   "chatsSettingsModal": {
     "title": "Настройки чатов",

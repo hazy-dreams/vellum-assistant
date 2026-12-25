@@ -221,8 +221,8 @@ function canFoldAdjacentAssistant(
     return false;
   }
   // The fold keeps only the survivor's fields, so folding a standalone row
-  // would either drop the donor's marker (a credits-exhausted row loses its
-  // upsell card, a deleted row its tombstone, a deliberate-silence row its
+  // would either drop the donor's marker (a deleted row loses its
+  // tombstone, a deliberate-silence row its
   // quiet marker, a reaction row its reaction fact, leaving the stored
   // `[reaction]` sentinel to render as speech) or stamp the survivor's marker
   // onto a bubble holding the donor's real assistant text (the transcript

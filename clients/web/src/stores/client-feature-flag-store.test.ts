@@ -23,7 +23,7 @@ describe("settleWithoutServerValues", () => {
   test("settles an unhydrated scope on the registry defaults", () => {
     // A value left over from somewhere other than this scope's own response.
     useClientFeatureFlagStore.setState({
-      marketingPricingTakeover: true,
+      velvet: true,
       hydrated: false,
     });
 
@@ -31,34 +31,28 @@ describe("settleWithoutServerValues", () => {
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(
-      CLIENT_FLAG_DEFAULTS.marketingPricingTakeover,
-    );
+    expect(state.velvet).toBe(CLIENT_FLAG_DEFAULTS.velvet);
   });
 
   test("keeps the last server values when a refresh fails after a success", () => {
     // A failed background refresh must not switch a legitimately-enabled
-    // feature off mid-session — potentially while the user is in checkout.
-    useClientFeatureFlagStore
-      .getState()
-      .setFlags({ marketingPricingTakeover: true }, null);
+    // feature off mid-session.
+    useClientFeatureFlagStore.getState().setFlags({ velvet: true }, null);
     expect(useClientFeatureFlagStore.getState().hydrated).toBe(true);
 
     useClientFeatureFlagStore.getState().settleWithoutServerValues(null);
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("keeps a local override rather than the registry default", () => {
-    localStorage.setItem("vellum:ff:marketingPricingTakeover", "true");
+    localStorage.setItem("vellum:ff:velvet", "true");
 
     useClientFeatureFlagStore.getState().settleWithoutServerValues(null);
 
-    expect(useClientFeatureFlagStore.getState().marketingPricingTakeover).toBe(
-      true,
-    );
+    expect(useClientFeatureFlagStore.getState().velvet).toBe(true);
   });
 });
 
@@ -67,7 +61,7 @@ describe("beginScope", () => {
     useClientFeatureFlagStore.getState().beginScope("anonymous:org:none");
     useClientFeatureFlagStore
       .getState()
-      .setFlags({ marketingPricingTakeover: true }, "anonymous:org:none");
+      .setFlags({ velvet: true }, "anonymous:org:none");
 
     useClientFeatureFlagStore
       .getState()
@@ -75,9 +69,7 @@ describe("beginScope", () => {
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(false);
-    expect(state.marketingPricingTakeover).toBe(
-      CLIENT_FLAG_DEFAULTS.marketingPricingTakeover,
-    );
+    expect(state.velvet).toBe(CLIENT_FLAG_DEFAULTS.velvet);
   });
 
   test("drops the previous identity's string values too", () => {
@@ -101,10 +93,7 @@ describe("beginScope", () => {
       .beginScope("user:user-123:org:org-abc");
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        "user:user-123:org:org-abc",
-      );
+      .setFlags({ velvet: true }, "user:user-123:org:org-abc");
 
     useClientFeatureFlagStore
       .getState()
@@ -112,20 +101,18 @@ describe("beginScope", () => {
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("keeps local overrides across a scope change", () => {
-    localStorage.setItem("vellum:ff:marketingPricingTakeover", "true");
+    localStorage.setItem("vellum:ff:velvet", "true");
     useClientFeatureFlagStore.getState().beginScope("anonymous:org:none");
 
     useClientFeatureFlagStore
       .getState()
       .beginScope("user:user-123:org:org-abc");
 
-    expect(useClientFeatureFlagStore.getState().marketingPricingTakeover).toBe(
-      true,
-    );
+    expect(useClientFeatureFlagStore.getState().velvet).toBe(true);
   });
 });
 
@@ -138,13 +125,11 @@ describe("scope guarding", () => {
 
     useClientFeatureFlagStore
       .getState()
-      .setFlags({ marketingPricingTakeover: true }, "anonymous:org:none");
+      .setFlags({ velvet: true }, "anonymous:org:none");
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(false);
-    expect(state.marketingPricingTakeover).toBe(
-      CLIENT_FLAG_DEFAULTS.marketingPricingTakeover,
-    );
+    expect(state.velvet).toBe(CLIENT_FLAG_DEFAULTS.velvet);
   });
 
   test("drops string flags evaluated for a superseded scope", () => {
@@ -169,14 +154,11 @@ describe("scope guarding", () => {
 
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        "user:user-123:org:org-abc",
-      );
+      .setFlags({ velvet: true }, "user:user-123:org:org-abc");
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("drops a settle decided under a superseded scope", () => {
@@ -205,12 +187,10 @@ describe("scope guarding", () => {
   });
 
   test("applies unscoped values when no identity has been claimed", () => {
-    useClientFeatureFlagStore
-      .getState()
-      .setFlags({ marketingPricingTakeover: true }, null);
+    useClientFeatureFlagStore.getState().setFlags({ velvet: true }, null);
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 });

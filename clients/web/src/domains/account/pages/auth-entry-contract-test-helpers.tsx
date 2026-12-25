@@ -20,7 +20,7 @@ import * as authStore from "@/stores/auth-store";
 import * as nativeAuth from "@/runtime/native-auth";
 import type { PlatformSessionStatus } from "@/stores/session-status";
 
-export const CHECKOUT = "/assistant/checkout?package=super";
+export const DEEP_LINK = "/assistant/identity?tab=memory";
 const HOSTILE_DESTINATION = "https://evil.example";
 /** Served by the platform's Next.js app — a `<Navigate>` here dead-ends. */
 const IMPORT_FUNNEL = "/import?foo=1";
@@ -148,9 +148,9 @@ export function describeAuthEntryContract(
 
     test("an authenticated visitor with returnTo lands there without OAuth", () => {
       authEntry.authenticated = true;
-      renderEntry(entryUrl(route, CHECKOUT));
+      renderEntry(entryUrl(route, DEEP_LINK));
 
-      expect(currentLocation()).toBe(CHECKOUT);
+      expect(currentLocation()).toBe(DEEP_LINK);
       expect(authScreen()).toBeNull();
       expect(authEntry.hardNavigateCalls).toHaveLength(0);
     });
@@ -158,7 +158,7 @@ export function describeAuthEntryContract(
     test("a platform-dependent returnTo without a platform session still signs in", () => {
       authEntry.authenticated = true;
       setPlatformSession("absent");
-      const entry = entryUrl(route, CHECKOUT);
+      const entry = entryUrl(route, IMPORT_FUNNEL);
       renderEntry(entry);
 
       expect(currentLocation()).toBe(entry);
@@ -171,7 +171,7 @@ export function describeAuthEntryContract(
       useAssistantLifecycleStore.setState({
         assistantState: { kind: "self_hosted" },
       });
-      const entry = entryUrl(route, CHECKOUT);
+      const entry = entryUrl(route, IMPORT_FUNNEL);
       renderEntry(entry);
 
       expect(currentLocation()).toBe(entry);
@@ -181,7 +181,7 @@ export function describeAuthEntryContract(
     test("a platform-dependent returnTo waits out the platform-session probe", () => {
       authEntry.authenticated = true;
       setPlatformSession("unknown");
-      const entry = entryUrl(route, CHECKOUT);
+      const entry = entryUrl(route, IMPORT_FUNNEL);
       renderEntry(entry);
 
       expect(currentLocation()).toBe(entry);
@@ -207,7 +207,7 @@ export function describeAuthEntryContract(
     });
 
     test("an unauthenticated visitor with returnTo still gets the auth screen", () => {
-      const entry = entryUrl(route, CHECKOUT);
+      const entry = entryUrl(route, DEEP_LINK);
       renderEntry(entry);
 
       expect(authScreen()).toBeTruthy();
@@ -240,7 +240,7 @@ export function describeAuthEntryContract(
     test("an unsettled session with returnTo neither redirects nor offers OAuth", () => {
       authEntry.authenticated = true;
       authEntry.initializing = true;
-      const entry = entryUrl(route, CHECKOUT);
+      const entry = entryUrl(route, DEEP_LINK);
       renderEntry(entry);
 
       expect(currentLocation()).toBe(entry);

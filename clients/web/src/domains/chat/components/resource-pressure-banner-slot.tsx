@@ -12,8 +12,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useNavigate } from "react-router";
-
 import { ResourcePressureBanner } from "@/components/resource-pressure-banner";
 import type { UseResourcePressureMonitorResult } from "@/assistant/use-resource-pressure-monitor";
 import {
@@ -23,7 +21,6 @@ import {
   setLocalNumber,
   watchSetting,
 } from "@/utils/local-settings";
-import { routes } from "@/utils/routes";
 
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -54,8 +51,6 @@ export interface ResourcePressureBannerSlotProps {
   assistantId: string | null;
   /** Display name for the banner title; null falls back to generic copy. */
   assistantName: string | null;
-  /** `"active"` for platform-hosted assistants that have an upgrade path. */
-  assistantStateKind: string;
   /**
    * Render nothing while true (disk-pressure precedence). The slot stays
    * MOUNTED so its in-memory dismissal fallback (used when storage writes
@@ -73,11 +68,8 @@ export function ResourcePressureBannerSlot({
   resourcePressure,
   assistantId,
   assistantName,
-  assistantStateKind,
   hidden = false,
 }: ResourcePressureBannerSlotProps) {
-  const navigate = useNavigate();
-
   const dismissedUntilKey = assistantId
     ? `vellum:resourcePressureDismissedUntil:${assistantId}`
     : null;
@@ -209,11 +201,6 @@ export function ResourcePressureBannerSlot({
         key={assistantId ?? "no-assistant"}
         assistantName={assistantName}
         onDismiss={dismiss}
-        onUpgrade={
-          assistantStateKind === "active"
-            ? () => void navigate(routes.plans)
-            : null
-        }
       />
     </div>
   );

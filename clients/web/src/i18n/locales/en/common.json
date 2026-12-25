@@ -26,14 +26,6 @@
     "valueLabel": "Value",
     "valuePlaceholder": "Enter the secret value"
   },
-  "addCreditsModal": {
-    "amount": "Amount",
-    "cancel": "Cancel",
-    "configureAutoReload": "Configure Auto-Reload",
-    "continue": "Continue",
-    "description": "You'll be redirected to Stripe to complete the payment.",
-    "title": "Add Credits"
-  },
   "appCard": {
     "openApp": "Open App",
     "pin": "Pin",
@@ -329,10 +321,6 @@
     "title": "New Assistant",
     "toastSuccess": "New assistant created."
   },
-  "dateRangeSelect": {
-    "ariaLabel": "Date range",
-    "lastDays": "{days, plural, one {Last # day} other {Last # days}}"
-  },
   "deleteAppDialog": {
     "delete": "Delete",
     "deleting": "Deleting…",
@@ -455,9 +443,7 @@
     "dontShowAgain": "Don't show again",
     "manageStorage": "Manage Storage",
     "review": "Review",
-    "upgrade": "Upgrade",
     "warningBody": "Free up space to avoid interruptions.",
-    "warningBodyWithUpgrade": "Free up space or add more storage to avoid interruptions.",
     "warningTitle": "Your storage is almost full"
   },
   "downloadFeedback": {
@@ -546,12 +532,10 @@
     "title": "Remove from this device?"
   },
   "resourcePressureBanner": {
-    "body": "Your assistant is working hard and reaching its current resource limits. Upgrade to keep it running smoothly.",
-    "bodyNoUpgrade": "Your assistant is working hard and reaching its current resource limits.",
+    "body": "Your assistant is working hard and reaching its current resource limits.",
     "dontShowAgain": "Don't show again",
     "title": "Your assistant needs more power",
-    "titleNamed": "{assistantName} needs more power",
-    "upgrade": "Upgrade"
+    "titleNamed": "{assistantName} needs more power"
   },
   "retireConfirmDialog": {
     "confirmLabel": "Retire",
@@ -703,9 +687,6 @@
     "stepCreate": "Create",
     "stepName": "Name",
     "stepOpen": "Open"
-  },
-  "stackedBarTooltip": {
-    "total": "Total: {value}"
   },
   "startupFailure": {
     "reloadApp": "Reload app"

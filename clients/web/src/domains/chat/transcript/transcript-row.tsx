@@ -6,7 +6,6 @@ import {
 } from "react";
 
 import { ChatMarkdownMessage } from "@/domains/chat/components/chat-markdown-message";
-import { CreditsUpsellCard } from "@/domains/chat/components/credits-upsell-card";
 import { MessageHoverActions } from "@/domains/chat/components/message-hover-actions/message-hover-actions";
 import { StreamingShimmerText } from "@/domains/chat/components/streaming-shimmer-text";
 import { SurfaceRouter } from "@/domains/chat/components/surfaces/surface-router";
@@ -110,17 +109,6 @@ export interface TranscriptRowProps {
 }
 
 /**
- * A credits upsell card substituted for a credits-exhausted provider-error
- * row: a standalone card, outside the persona bubble/avatar machinery like
- * `SystemCardRow`. It keeps the `msg-<id>` DOM anchor that
- * `TranscriptHandle.scrollToMessage` and the `?message=<id>` deep link
- * resolve via `getElementById`, and exposes the same Inspect affordance as
- * ordinary rows: the daemon backfills the failed request's LLM logs onto
- * this row's message id, and inspection is their only entry point while the
- * bubble is substituted. Copy and Read aloud stay visible when the message
- * has text; Inspect still reveals on hover or tap.
- */
-/**
  * Shell for a row that substitutes custom content for the ordinary message
  * body while keeping the backing message's identity and affordances: the
  * `msg-<id>` anchor deep links and programmatic scrolling locate, the
@@ -171,26 +159,6 @@ function SubstitutedMessageShell({
         />
       </div>
     </div>
-  );
-}
-
-function CreditsUpsellMessageRow({
-  message,
-  conversationId,
-  onInspectMessage,
-}: {
-  message: DisplayMessage;
-  conversationId?: string | null;
-  onInspectMessage?: (messageId: string) => void;
-}) {
-  return (
-    <SubstitutedMessageShell
-      message={message}
-      conversationId={conversationId}
-      onInspectMessage={onInspectMessage}
-    >
-      <CreditsUpsellCard />
-    </SubstitutedMessageShell>
   );
 }
 
@@ -391,23 +359,6 @@ export const TranscriptRow = memo(function TranscriptRow({
         return <>{renderOnboardingChoice()}</>;
       }
       return null;
-
-    case "creditsUpsell": {
-      // Substituted in place of a credits-exhausted provider-error row by
-      // `buildTranscriptItems`. Substituted items carry the underlying row
-      // (`message`) and render through `CreditsUpsellMessageRow`; the
-      // proactive tail card has no backing message and renders the bare card.
-      if (item.message) {
-        return (
-          <CreditsUpsellMessageRow
-            message={item.message}
-            conversationId={conversationId}
-            onInspectMessage={onInspectMessage}
-          />
-        );
-      }
-      return <CreditsUpsellCard />;
-    }
 
     default: {
       // Exhaustiveness guard — TypeScript narrows `item` to `never` here.

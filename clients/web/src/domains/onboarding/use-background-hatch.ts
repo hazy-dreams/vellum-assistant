@@ -1,5 +1,3 @@
-import * as Sentry from "@sentry/react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -13,12 +11,10 @@ import {
   resolveAssistantLifecycleState,
   shouldRecoverFromHatchFailure,
 } from "@/assistant/lifecycle";
-import { seedHatchAvatar } from "@/assistant/seed-hatch-avatar";
 import {
-  awaitPurchasedProvisioning,
   MAX_HATCH_WAIT_MS,
   POLL_INTERVAL_MS,
-} from "@/domains/onboarding/purchased-provisioning";
+} from "@/domains/onboarding/hatch-timing";
 import { awaitOrgHeaderSettled } from "@/hooks/await-org-header-settled";
 import { clearGatewayToken } from "@/lib/auth/gateway-session";
 import {
@@ -34,8 +30,6 @@ import {
   useOrganizationStore,
 } from "@/stores/organization-store";
 import { extractErrorMessage } from "@/utils/api-errors";
-import { BUNDLED_COMPONENTS } from "@/utils/avatar-bundled-components";
-import { randomCharacterTraits } from "@/utils/avatar-random";
 
 const GENERIC_HATCH_ERROR = "Failed to start your assistant. Please try again.";
 const TIMEOUT_ERROR =
@@ -83,13 +77,6 @@ export interface UseBackgroundHatchOptions {
    * out stale), discovery falls back to the selected/active assistant.
    */
   adoptAssistantId?: string;
-  /**
-   * The hatch is the return leg of a completed checkout (`post_checkout=1`):
-   * after healthz, hold `ready` until the purchased machine/storage resize
-   * converges (`awaitPurchasedProvisioning`), then re-probe healthz. Never set
-   * on the free path — the free hatch must not add subscription polling.
-   */
-  postCheckoutReturn?: boolean;
 }
 
 /**
@@ -103,9 +90,7 @@ export interface UseBackgroundHatchOptions {
  * the hatch return.
  *
  * When `adoptExisting` is set (a local-hosting onboarding), the managed hatch is
- * skipped and we adopt the already-live assistant instead. When
- * `postCheckoutReturn` is set, `ready` additionally waits on the purchased
- * machine/storage resize so the paid user never starts on a baseline assistant.
+ * skipped and we adopt the already-live assistant instead.
  *
  * Terminal failures (platform-hosted disabled, non-recoverable hatch errors,
  * lifecycle errors, timeout) set `error` and reject `awaitReady()`.
@@ -116,9 +101,7 @@ export interface UseBackgroundHatchOptions {
 export function useBackgroundHatch({
   adoptExisting = false,
   adoptAssistantId,
-  postCheckoutReturn = false,
 }: UseBackgroundHatchOptions = {}): UseBackgroundHatch {
-  const queryClient = useQueryClient();
   const [ready, setReady] = useState(false);
   const [assistantId, setAssistantId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,10 +117,10 @@ export function useBackgroundHatch({
   const settledRef = useRef<
     { kind: "ready"; id: string } | { kind: "error"; message: string } | null
   >(null);
-  // The hatch sequence outlives a render by minutes (a 90s purchased-resize
-  // hold, a 300s health poll), so unmount has to stop it: an aborted hatch
-  // refuses to settle, every loop and the provisioning wait check this, sleeps
-  // resolve immediately, and the pending poll timer is cleared.
+  // The hatch sequence outlives a render by minutes (a 300s health poll), so
+  // unmount has to stop it: an aborted hatch refuses to settle, every loop
+  // checks this, sleeps resolve immediately, and the pending poll timer is
+  // cleared.
   const abortedRef = useRef(false);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set by `retry()`, so the org-header wait can tell a user-driven second
@@ -208,9 +191,8 @@ export function useBackgroundHatch({
 
     // Every platform request below is scoped by `Vellum-Organization-Id`, which
     // the interceptor reads from the org store — and that store hydrates after
-    // auth. A checkout deep link can relaunch the app straight into this hook
-    // before hydration lands (no list yet, no persisted id either), where a
-    // header-less hatch is rejected and a paying user meets the failure banner.
+    // auth. This hook can run before hydration lands (no list yet, no persisted
+    // id either), where a header-less hatch is rejected.
     //
     // Resolves true once the header source can answer, which on a warm store is
     // the first synchronous check. False means the sequence must stop: aborted,
@@ -294,8 +276,8 @@ export function useBackgroundHatch({
         ? adoptAssistantId
         : undefined;
       if (!adoptExisting) {
-        // Hold the whole platform sequence — hatch, discovery, the purchased
-        // resize — until the org header can be attached.
+        // Hold the whole platform sequence (hatch, then discovery) until the
+        // org header can be attached.
         if (!(await awaitOrgHeader())) {
           return;
         }
@@ -316,16 +298,6 @@ export function useBackgroundHatch({
           if (result.ok) {
             hatchedAssistantId = result.data.id;
             setAssistantId(result.data.id);
-            // Dock and tray icons are avatar-driven, so a freshly created (201)
-            // assistant gets seeded traits. Paid-only: the free hatch makes no
-            // avatar write. Fire-and-forget; the research face step overwrites.
-            if (postCheckoutReturn && result.status === 201) {
-              void seedHatchAvatar(
-                result.data.id,
-                randomCharacterTraits(BUNDLED_COMPONENTS),
-                queryClient,
-              );
-            }
           } else {
             if (isPlatformHostedDisabled(result.status, result.error)) {
               settleError(PLATFORM_HOSTED_DISABLED_MESSAGE);
@@ -444,53 +416,9 @@ export function useBackgroundHatch({
         }
       }
 
-      // 4. On a paid return, hold `ready` until the purchased resize converges.
-      //
-      // `managedHatch` is true by construction: the checkout destination always
-      // carries `hosting=vellum-cloud`, and `adoptExisting` already excludes the
-      // local foreground hatch.
-      if (!adoptExisting && postCheckoutReturn) {
-        const outcome = await awaitPurchasedProvisioning({
-          assistantId: activeAssistantId,
-          postCheckoutReturn,
-          managedHatch: true,
-          hatchStartMs: startMs,
-          isCancelled: () => abortedRef.current,
-          registerTimer: (timer) => {
-            pollTimerRef.current = timer;
-          },
-        });
-        // A cancellation landing mid-healthz past the deadline also reports
-        // `"health_timeout"`, and nobody is waiting on this hatch any more —
-        // reporting it would be a false alarm.
-        if (abortedRef.current) {
-          return;
-        }
-        if (outcome === "health_timeout") {
-          // The assistant never answered healthz after the resize; completing
-          // would hand the user an unreachable assistant.
-          Sentry.captureMessage("Onboarding hatch wait exceeded timeout", {
-            level: "warning",
-            extra: {
-              maxWaitMs: MAX_HATCH_WAIT_MS,
-              stage: "post_resize_health",
-            },
-          });
-          settleError(TIMEOUT_ERROR);
-          return;
-        }
-      }
-
       settleReady(activeAssistantId);
     })();
-  }, [
-    settleError,
-    settleReady,
-    adoptExisting,
-    adoptAssistantId,
-    postCheckoutReturn,
-    queryClient,
-  ]);
+  }, [settleError, settleReady, adoptExisting, adoptAssistantId]);
 
   const retry = useCallback(() => {
     retriedRef.current = true;

@@ -1,18 +1,9 @@
 /**
- * The storage wall. Three escalating modes, and (the part worth cataloging)
- * an **Upgrade** CTA that appears only when the assistant actually has an
- * upgrade path.
+ * The low-storage banner and its three escalating modes.
  *
- * Both mount points gate that CTA themselves and pass `onUpgradeStorage: null`
- * when there is nowhere to upgrade to:
- *
- *   - chat: `assistantStateKind === "active"`
- *     (`disk-pressure-banner-slot.tsx`)
- *   - settings: `infraGate === "full"`
- *     (`general-page.tsx`)
- *
- * The settings mount also omits `onDismissWarning`, so it has no dismiss X and
- * no "Don't show again" checkbox. Both variants are storied below.
+ * The settings mount (`general-page.tsx`) omits `onDismissWarning`, so it has
+ * no dismiss X and no "Don't show again" checkbox; the chat mount
+ * (`disk-pressure-banner-slot.tsx`) passes it. Both variants are storied below.
  */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
@@ -43,7 +34,7 @@ function makeStatus(
 }
 
 const meta: Meta<typeof DiskPressureBanner> = {
-  title: "Upsell Walls/Storage Wall",
+  title: "Components/DiskPressureBanner",
   component: DiskPressureBanner,
   parameters: { layout: "padded" },
   argTypes: {
@@ -58,7 +49,6 @@ const meta: Meta<typeof DiskPressureBanner> = {
     onAcknowledge: () => {},
     onDismissWarning: () => {},
     onReviewWorkspaceData: () => {},
-    onUpgradeStorage: () => {},
   },
   decorators: [
     (Story) => (
@@ -73,22 +63,10 @@ export default meta;
 type Story = StoryObj<typeof DiskPressureBanner>;
 
 /**
- * The chat mount on a platform-hosted assistant: **Manage Storage** to free
- * space, **Upgrade** to buy more, plus the dismiss affordances.
+ * The chat mount: **Manage Storage** to free space, plus the dismiss
+ * affordances.
  */
-export const WarningWithUpgrade: Story = {
-  name: "Warning · Manage Storage + Upgrade",
-};
-
-/**
- * Self-hosted. With `onUpgradeStorage: null` the Upgrade button disappears
- * **and the body copy drops "or add more storage"**. The wall stops
- * advertising a purchase it cannot complete.
- */
-export const WarningWithoutUpgrade: Story = {
-  name: "Warning · no upgrade path (self-hosted)",
-  args: { onUpgradeStorage: null },
-};
+export const Warning: Story = {};
 
 /**
  * The settings mount (`general-page.tsx`) passes no `onDismissWarning`, so the
@@ -106,7 +84,7 @@ export const WarningUnknownUsage: Story = {
 };
 
 /**
- * Cleanup mode: the assistant is actively freeing space. Same two CTAs, but no
+ * Cleanup mode: the assistant is actively freeing space. Same CTA, but no
  * dismiss and no checkbox: the user cannot opt out of this one.
  */
 export const Cleanup: Story = {
@@ -118,8 +96,7 @@ export const Cleanup: Story = {
 
 /**
  * Critical: the banner turns `tone="error"` and collapses to a single
- * **Review** button. There is deliberately no inline Upgrade here, because the
- * upgrade path lives inside the acknowledgement modal.
+ * **Review** button, which opens the acknowledgement modal.
  */
 export const CriticalAcknowledgementRequired: Story = {
   name: "Critical · Review (opens modal)",
@@ -143,13 +120,12 @@ export const CriticalWithAcknowledgeError: Story = {
 };
 
 /**
- * The acknowledgement modal is where the critical-state **Upgrade** CTA
- * actually lives, beside **Acknowledge**. The interaction below opens it on
+ * The acknowledgement modal behind **Review**. The interaction below opens it on
  * the canvas; on this docs page play functions do not run, so open the canvas
  * (or click **Review**) to see it.
  */
-export const CriticalModalUpgradeCta: Story = {
-  name: "Critical · modal holds the Upgrade CTA",
+export const CriticalModal: Story = {
+  name: "Critical · acknowledgement modal",
   args: {
     mode: "acknowledgement-required",
     status: makeStatus({ state: "critical", usagePercent: 99 }),

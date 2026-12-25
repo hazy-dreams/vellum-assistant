@@ -1,21 +1,13 @@
 /**
- * Dispatch tests for `TranscriptRow`'s `creditsUpsell` kind. The card itself
- * is stubbed (its CTA behavior is covered by `credits-upsell-card.test.tsx`);
- * these tests pin that the transcript renders the substituted item through the
- * card component rather than any message-body machinery, keeps the replaced
- * row's DOM anchor, and exposes the standard Inspect affordance for the
- * backing message.
+ * Dispatch tests for `TranscriptRow`: rows that substitute custom content for
+ * the message body keep the message's DOM anchor and its hover actions.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
-mock.module("@/domains/chat/components/credits-upsell-card", () => ({
-  CreditsUpsellCard: () => <div data-testid="credits-upsell-card-stub" />,
-}));
-
 import { displayReactionEmoji } from "@/domains/chat/transcript/transcript-message-body-shared";
 import { TranscriptRow } from "@/domains/chat/transcript/transcript-row";
-import type { CreditsUpsellItem } from "@/domains/chat/transcript/types";
+import type { MessageItem } from "@/domains/chat/transcript/types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
 import { textBody } from "@/domains/chat/utils/message-test-helpers";
 import { useAssistantFeatureFlagStore } from "@/stores/assistant-feature-flag-store";
@@ -25,27 +17,19 @@ afterEach(() => {
   useAssistantFeatureFlagStore.setState({ sendUserMessage: false });
 });
 
-function makeErrorRow(id: string): DisplayMessage {
+/** A row deleted on its channel, which renders as a tombstone in the shell. */
+function deletedItem(id: string): MessageItem {
   return {
-    id,
-    role: "assistant",
-    ...textBody("I hit a snag: your credits ran out."),
-    providerError: { code: "PROVIDER_BILLING", category: "credits_exhausted" },
+    kind: "message",
+    key: id,
+    message: {
+      id,
+      role: "assistant",
+      ...textBody("a reply later removed"),
+      deletedAt: 1725100001000,
+    },
   };
 }
-
-function substitutedItem(id: string): CreditsUpsellItem {
-  return {
-    kind: "creditsUpsell",
-    key: `credits-upsell-${id}`,
-    message: makeErrorRow(id),
-  };
-}
-
-const PROACTIVE_ITEM: CreditsUpsellItem = {
-  kind: "creditsUpsell",
-  key: "credits-upsell-proactive",
-};
 
 describe("TranscriptRow reaction dispatch", () => {
   test("a neutral reaction row renders the reaction line in the shell, never the sentinel", () => {
@@ -221,47 +205,14 @@ describe("TranscriptRow channel-deletion dispatch", () => {
   });
 });
 
-describe("TranscriptRow creditsUpsell dispatch", () => {
-  test("renders a creditsUpsell item via CreditsUpsellCard", () => {
-    const { getByTestId } = render(
-      <TranscriptRow item={substitutedItem("m1")} onSurfaceAction={() => {}} />,
-    );
-
-    expect(getByTestId("credits-upsell-card-stub")).toBeTruthy();
-  });
-
-  test("substituted cards keep the msg-<id> anchor of the row they replace", () => {
-    // `TranscriptHandle.scrollToMessage` and the `?message=<id>` deep link
-    // resolve rows via `getElementById("msg-<id>")`, so the substitution must
-    // not drop the anchor the underlying message row would have had.
-    const { container } = render(
-      <TranscriptRow item={substitutedItem("m1")} onSurfaceAction={() => {}} />,
-    );
-
-    const anchor = container.querySelector("#msg-m1");
-    expect(anchor).toBeTruthy();
-    expect(
-      anchor!.querySelector('[data-testid="credits-upsell-card-stub"]'),
-    ).toBeTruthy();
-  });
-
-  test("the proactive card (no backing message) renders without a msg anchor", () => {
-    const { container, getByTestId } = render(
-      <TranscriptRow item={PROACTIVE_ITEM} onSurfaceAction={() => {}} />,
-    );
-
-    expect(getByTestId("credits-upsell-card-stub")).toBeTruthy();
-    expect(container.querySelector('[id^="msg-"]')).toBeNull();
-  });
-
-  test("substituted cards expose the Inspect affordance wired to the backing message", () => {
-    // The daemon backfills the failed request's LLM logs onto the
-    // provider-error row's message id; while the card substitutes the bubble,
-    // the hover Inspect action is the only path to those logs.
+describe("TranscriptRow substituted row actions", () => {
+  test("substituted rows expose the Inspect affordance wired to the backing message", () => {
+    // While the shell substitutes the bubble, the hover Inspect action is the
+    // only path to the message's content and logs.
     const inspected: string[] = [];
     const { getByTitle } = render(
       <TranscriptRow
-        item={substitutedItem("m1")}
+        item={deletedItem("m1")}
         onSurfaceAction={() => {}}
         onInspectMessage={(id) => inspected.push(id)}
       />,
@@ -275,19 +226,7 @@ describe("TranscriptRow creditsUpsell dispatch", () => {
     // Mirrors ordinary rows: the inspector entry point only exists when the
     // LLM inspector is enabled (the parent passes the handler).
     const { container } = render(
-      <TranscriptRow item={substitutedItem("m1")} onSurfaceAction={() => {}} />,
-    );
-
-    expect(container.querySelector('[title="Inspect"]')).toBeNull();
-  });
-
-  test("the proactive card gets no Inspect affordance", () => {
-    const { container } = render(
-      <TranscriptRow
-        item={PROACTIVE_ITEM}
-        onSurfaceAction={() => {}}
-        onInspectMessage={() => {}}
-      />,
+      <TranscriptRow item={deletedItem("m1")} onSurfaceAction={() => {}} />,
     );
 
     expect(container.querySelector('[title="Inspect"]')).toBeNull();
@@ -295,7 +234,7 @@ describe("TranscriptRow creditsUpsell dispatch", () => {
 
   test("a coarse-pointer tap reveals the actions; tapping outside dismisses", () => {
     // Touch screens have no hover and no focus-visible path to the actions
-    // row, so the substituted card mirrors ordinary rows' tap-to-reveal:
+    // row, so the substituted row mirrors ordinary rows' tap-to-reveal:
     // tapping the row stamps `data-revealed=true` on the `group/msg` wrapper
     // (which the actions row's `group-data-[revealed=true]/msg:opacity-100`
     // class keys off), and a press outside the row dismisses it.
@@ -318,7 +257,7 @@ describe("TranscriptRow creditsUpsell dispatch", () => {
     try {
       const { container, getByTestId } = render(
         <TranscriptRow
-          item={substitutedItem("m1")}
+          item={deletedItem("m1")}
           onSurfaceAction={() => {}}
           onInspectMessage={() => {}}
         />,
@@ -326,7 +265,7 @@ describe("TranscriptRow creditsUpsell dispatch", () => {
       const wrapper = container.querySelector("#msg-m1")!;
       expect(wrapper.getAttribute("data-revealed")).toBe("false");
 
-      fireEvent.click(getByTestId("credits-upsell-card-stub"));
+      fireEvent.click(getByTestId("deleted-message-row"));
       expect(wrapper.getAttribute("data-revealed")).toBe("true");
 
       fireEvent.pointerDown(document.body);
@@ -345,14 +284,14 @@ describe("TranscriptRow creditsUpsell dispatch", () => {
     // the row must not latch the actions open.
     const { container, getByTestId } = render(
       <TranscriptRow
-        item={substitutedItem("m1")}
+        item={deletedItem("m1")}
         onSurfaceAction={() => {}}
         onInspectMessage={() => {}}
       />,
     );
     const wrapper = container.querySelector("#msg-m1")!;
 
-    fireEvent.click(getByTestId("credits-upsell-card-stub"));
+    fireEvent.click(getByTestId("deleted-message-row"));
     expect(wrapper.getAttribute("data-revealed")).toBe("false");
   });
 });

@@ -7,7 +7,9 @@ import type { DiskPressureStatus } from "@vellumai/assistant-api";
 import { Button, Checkbox, Modal, Notice } from "@vellumai/design-library";
 
 export type DiskPressureBannerMode =
-  "warning" | "acknowledgement-required" | "cleanup";
+  | "warning"
+  | "acknowledgement-required"
+  | "cleanup";
 
 export interface DiskPressureBannerProps {
   status: DiskPressureStatus;
@@ -23,7 +25,6 @@ export interface DiskPressureBannerProps {
    */
   onDismissWarning?: (permanent: boolean) => void;
   onReviewWorkspaceData?: () => void;
-  onUpgradeStorage?: (() => void) | null;
 }
 
 export function DiskPressureBanner(props: DiskPressureBannerProps) {
@@ -35,7 +36,6 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
     onAcknowledge,
     onDismissWarning,
     onReviewWorkspaceData,
-    onUpgradeStorage,
   } = props;
   const { t } = useTranslation();
   const [showAcknowledgeModal, setShowAcknowledgeModal] = useState(false);
@@ -71,11 +71,7 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
               {formattedUsage}
             </span>
           </div>
-          <p className="m-0">
-            {onUpgradeStorage
-              ? t("diskPressureBanner.warningBodyWithUpgrade")
-              : t("diskPressureBanner.warningBody")}
-          </p>
+          <p className="m-0">{t("diskPressureBanner.warningBody")}</p>
           <div className="flex flex-wrap items-center gap-2">
             {onReviewWorkspaceData && (
               <Button
@@ -84,15 +80,6 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
                 onClick={onReviewWorkspaceData}
               >
                 {t("diskPressureBanner.manageStorage")}
-              </Button>
-            )}
-            {onUpgradeStorage && (
-              <Button
-                variant="outlined"
-                size="compact"
-                onClick={onUpgradeStorage}
-              >
-                {t("diskPressureBanner.upgrade")}
               </Button>
             )}
             {onDismissWarning ? (
@@ -145,15 +132,6 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
                 onClick={onReviewWorkspaceData}
               >
                 {t("diskPressureBanner.manageStorage")}
-              </Button>
-            )}
-            {onUpgradeStorage && (
-              <Button
-                variant="outlined"
-                size="compact"
-                onClick={onUpgradeStorage}
-              >
-                {t("diskPressureBanner.upgrade")}
               </Button>
             )}
           </div>
@@ -224,17 +202,6 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
             </Modal.Description>
           </Modal.Body>
           <Modal.Footer>
-            {onUpgradeStorage && (
-              <Button
-                variant="outlined"
-                onClick={() => {
-                  setShowAcknowledgeModal(false);
-                  onUpgradeStorage();
-                }}
-              >
-                {t("diskPressureBanner.upgrade")}
-              </Button>
-            )}
             <Button
               variant="primary"
               disabled={isAcknowledging}

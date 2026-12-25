@@ -143,10 +143,9 @@ export function installActivationFetchStub(
  * The flag store as this process found it, captured before any activation
  * suite has touched it.
  *
- * `use-marketing-pricing-takeover.test.ts` and `use-client-feature-flag-sync
- * .test.ts` both snapshot the store when their module loads and assert on the
- * unhydrated state, so a suite that leaves `hydrated` set breaks them from a
- * distance.
+ * `use-client-feature-flag-sync.test.tsx` snapshots the store when its module
+ * loads and asserts on the unhydrated state, so a suite that leaves `hydrated`
+ * set breaks it from a distance.
  */
 const INITIAL_FLAG_STATE = useClientFeatureFlagStore.getState();
 

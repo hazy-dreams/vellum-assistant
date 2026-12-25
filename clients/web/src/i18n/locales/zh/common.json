@@ -26,14 +26,6 @@
     "valueLabel": "值",
     "valuePlaceholder": "输入秘密值"
   },
-  "addCreditsModal": {
-    "amount": "金额",
-    "cancel": "取消",
-    "configureAutoReload": "配置自动充值",
-    "continue": "继续",
-    "description": "您将被重定向到 Stripe 完成支付。",
-    "title": "添加点数"
-  },
   "appCard": {
     "openApp": "打开应用",
     "pin": "置顶",
@@ -329,10 +321,6 @@
     "title": "新助手",
     "toastSuccess": "新助手已创建。"
   },
-  "dateRangeSelect": {
-    "ariaLabel": "日期范围",
-    "lastDays": "{days, plural, other {过去 # 天}}"
-  },
   "deleteAppDialog": {
     "delete": "删除",
     "deleting": "正在删除…",
@@ -455,9 +443,7 @@
     "dontShowAgain": "不再显示",
     "manageStorage": "管理存储",
     "review": "查看",
-    "upgrade": "升级",
     "warningBody": "释放空间以避免中断。",
-    "warningBodyWithUpgrade": "释放空间或增加更多存储空间以避免中断。",
     "warningTitle": "您的存储空间即将耗尽"
   },
   "downloadFeedback": {
@@ -546,12 +532,10 @@
     "title": "从该设备移除？"
   },
   "resourcePressureBanner": {
-    "body": "您的助手正在努力工作，并已达到其当前资源限制。请升级以确保其平稳运行。",
-    "bodyNoUpgrade": "您的助手正在努力工作，并已达到其当前资源限制。",
+    "body": "您的助手正在努力工作，并已达到其当前资源限制。",
     "dontShowAgain": "不再显示",
     "title": "您的助手需要更多算力",
-    "titleNamed": "{assistantName} 需要更多算力",
-    "upgrade": "升级"
+    "titleNamed": "{assistantName} 需要更多算力"
   },
   "retireConfirmDialog": {
     "confirmLabel": "停用",
@@ -703,9 +687,6 @@
     "stepCreate": "创建",
     "stepName": "名称",
     "stepOpen": "打开"
-  },
-  "stackedBarTooltip": {
-    "total": "总计：{value}"
   },
   "startupFailure": {
     "reloadApp": "重新加载应用"

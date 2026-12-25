@@ -41,12 +41,6 @@ export interface UseTranscriptDataParams {
   thinkingCompacting: boolean;
   /** Whether the onboarding choice card should appear in the transcript. */
   showOnboardingChoice: boolean;
-  /**
-   * Whether the org's credit balance is exhausted (from the shared
-   * `useBillingBalanceStatus()` read in `chat-route-content`). Drives the
-   * projection's credits-upsell surfaces; see `BuildTranscriptItemsInput`.
-   */
-  creditsExhausted: boolean;
 }
 
 export interface TranscriptData {
@@ -65,7 +59,6 @@ export function useTranscriptData({
   thinkingLabel,
   thinkingCompacting,
   showOnboardingChoice,
-  creditsExhausted,
 }: UseTranscriptDataParams): TranscriptData {
   // --- Store reads --------------------------------------------------------
   const ephemeralMetaResults = useChatSessionStore.use.ephemeralMetaResults();
@@ -151,10 +144,8 @@ export function useTranscriptData({
         thinkingCompacting,
         ephemeralMetaResults,
         showOnboardingChoice,
-        creditsExhausted,
       }),
     [
-      creditsExhausted,
       sanitizedMessages,
       pendingQuestion,
       pendingSecret,

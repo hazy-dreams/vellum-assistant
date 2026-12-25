@@ -34,7 +34,6 @@ import {
   takeSignupOnboardingFirstName,
 } from "@/lib/auth/signup-onboarding-handoff";
 import { isLocalClient } from "@/lib/local-mode";
-import { POST_CHECKOUT_HATCH_PARAM } from "@/lib/navigation/navigation-resolver";
 import {
   useAuthStore,
   useHasPlatformSession,
@@ -311,10 +310,6 @@ export function ResearchOnboardingRoute() {
   // param, pinning adoption to that exact one — a stale selection or leftover
   // lockfile entries from previous sessions can't answer for it.
   const adoptAssistantId = searchParams.get("assistant") ?? undefined;
-  // On the return leg of a completed checkout the hatch also waits out the
-  // purchased resize, so the paid user never starts on a baseline assistant.
-  const postCheckoutReturn =
-    searchParams.get(POST_CHECKOUT_HATCH_PARAM) === "1";
   // The day-2 check-in offer ("letschat" → "meeting") books through the
   // platform's managed Google Calendar OAuth. A local-hosting onboarding can
   // run with no platform session at all (the assistant itself is fully
@@ -367,7 +362,6 @@ export function ResearchOnboardingRoute() {
   } = useBackgroundHatch({
     adoptExisting: adoptExistingAssistant,
     adoptAssistantId,
-    postCheckoutReturn,
   });
   const research = useResearchRunner();
   // Stable across renders (useCallback in the runner); safe as effect deps.

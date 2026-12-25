@@ -188,9 +188,7 @@ export interface DisplayMessage {
   /** Provider-failure notice metadata, carried from the wire
    *  `ConversationMessage["providerError"]`. `code` is the stable classified
    *  error code (e.g. `"PROVIDER_BILLING"`), `category` the classified
-   *  category (e.g. `"credits_exhausted"`). Credits-exhausted rows render as
-   *  the upsell card instead of a persona bubble; other categories keep the
-   *  plain rendering. */
+   *  category (e.g. `"credits_exhausted"`). */
   providerError?: { code?: string; category?: string };
   /** The default profile key the Auto profile routed this turn to. Mirrors
    *  `ConversationMessage["autoRoutedProfile"]` and the same field on

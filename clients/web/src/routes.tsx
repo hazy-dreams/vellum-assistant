@@ -628,22 +628,6 @@ export const routeTree = [
             ],
           },
 
-          // Deep-link checkout — starts Stripe checkout for a package chosen on
-          // the marketing pricing page. Placed OUTSIDE ActiveAssistantGate (and
-          // the onboarding-completed guard) so a brand-new user with no assistant
-          // yet can reach it; `authMiddleware` on `/assistant` still applies, and
-          // the navigation resolver exempts it from the no-assistant funnel
-          // redirect. The page gates on the session-only platform gate itself.
-          {
-            path: "checkout",
-            lazy: {
-              Component: () =>
-                import("@/domains/settings/billing/checkout-page").then(
-                  (m) => m.CheckoutPage,
-                ),
-            },
-          },
-
           // Settings and logs require a resolved assistant. The gate
           // defers child rendering until the lifecycle reaches active/
           // self_hosted, so route components can use useActiveAssistantId().
@@ -653,7 +637,7 @@ export const routeTree = [
               // Settings routes — full-screen overlay panel (no ChatLayout sidebar).
               // SidebarShell provides its own layout with back-arrow, sidebar nav,
               // and content area — the main app sidebar is intentionally hidden.
-              // Lazy-loaded: visited occasionally, heavy deps (Stripe, schedules, voice).
+              // Lazy-loaded: visited occasionally, heavy deps (schedules, voice).
               {
                 path: "settings",
                 lazy: {
@@ -793,35 +777,8 @@ export const routeTree = [
                     path: "usage",
                     lazy: {
                       Component: () =>
-                        import("@/domains/settings/billing/billing-page").then(
-                          (m) => m.BillingPage,
-                        ),
-                    },
-                  },
-                  {
-                    path: "billing",
-                    lazy: {
-                      Component: () =>
-                        import("@/domains/settings/pages/billing-redirect-page").then(
-                          (m) => m.BillingRedirectPage,
-                        ),
-                    },
-                  },
-                  {
-                    path: "billing/upgrade/cancel",
-                    lazy: {
-                      Component: () =>
-                        import("@/domains/settings/billing/upgrade-cancel-page").then(
-                          (m) => m.UpgradeCancelPage,
-                        ),
-                    },
-                  },
-                  {
-                    path: "billing/upgrade/success",
-                    lazy: {
-                      Component: () =>
-                        import("@/domains/settings/billing/upgrade-success-page").then(
-                          (m) => m.UpgradeSuccessPage,
+                        import("@/domains/settings/usage/usage-page").then(
+                          (m) => m.UsagePage,
                         ),
                     },
                   },
@@ -873,18 +830,6 @@ export const routeTree = [
                     },
                   },
                 ],
-              },
-
-              // View Plans — full-screen pricing takeover. Like settings/logs it
-              // renders its own dark shell outside ChatLayout chrome.
-              {
-                path: "plans",
-                lazy: {
-                  Component: () =>
-                    import("@/domains/settings/billing/plans/plans-page").then(
-                      (m) => m.PlansPage,
-                    ),
-                },
               },
 
               // Logs routes — full-screen overlay panel (like SettingsLayout).

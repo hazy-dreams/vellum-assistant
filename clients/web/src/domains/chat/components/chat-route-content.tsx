@@ -99,9 +99,6 @@ import { QueuedMessagesDrawer } from "@/domains/chat/components/queued-messages-
 import { ComposerSecretNotice } from "@/domains/chat/components/composer-secret-notice";
 import { ComposerConfigurationProvider } from "@/domains/chat/components/composer-configuration-provider";
 import { ContextWindowIndicator } from "@/domains/chat/components/context-window-indicator";
-import { DailyLimitBanner } from "@/domains/chat/components/daily-limit-banner";
-import { FreeTierDailyLimitBanner } from "@/domains/chat/components/free-tier-daily-limit-banner";
-import { LowBalanceBanner } from "@/domains/chat/components/low-balance-banner";
 import { MicPermissionPrimer } from "@/domains/chat/components/mic-permission-primer";
 import { OnboardingChoiceCard } from "@/domains/chat/components/onboarding-choice-card";
 import { ProviderBillingBanner } from "@/domains/chat/components/provider-billing-banner";
@@ -129,13 +126,11 @@ import {
 import { Button } from "@vellumai/design-library";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
-  getChatBillingBannerDecision,
+  isProviderBillingChatError,
   isManagedCredentialChatError,
-  resolveComposerBillingBanner,
   shouldShowGenericChatErrorNotice,
 } from "@/domains/chat/utils/error-classification";
 import { openUrlInPopupOrTab } from "@/domains/chat/utils/oauth-popup-links";
-import { useBillingBalanceStatus } from "@/hooks/use-billing-balance-status";
 import { useInteractionStore } from "@/domains/chat/interaction-store";
 import type {
   DisplayAttachment,
@@ -187,7 +182,6 @@ import { useDoctorHandoffStore } from "@/stores/doctor-handoff-store";
 import { canRecoverLocalAssistantPlatformCredential } from "@/lib/local-platform-identity";
 
 import { RestoreManagedCredentialButton } from "./restore-managed-credential-button";
-import { useLowBalanceBannerStore } from "@/stores/low-balance-banner-store";
 
 // ---------------------------------------------------------------------------
 // Props — only values that cannot be owned locally
@@ -513,10 +507,6 @@ export function ChatMainPanel({
     void navigate(routes.settings.ai);
   }, [navigate]);
 
-  const pushToDailyLimitSettings = useCallback(() => {
-    void navigate(routes.settings.usageBillingDailyLimit);
-  }, [navigate]);
-
   const checkAssistant = useCallback(
     () => lifecycleService.checkAssistant(),
     [],
@@ -700,25 +690,6 @@ export function ChatMainPanel({
   // -------------------------------------------------------------------------
   // Transcript data (sanitise + build items)
   // -------------------------------------------------------------------------
-  // Single balance-status read shared by every proactive billing surface in
-  // this component: the transcript's tail card, the empty state's card, and
-  // the low-balance composer banner. The active conversation is passed so
-  // the BYOK suppression respects a per-conversation managed profile pin. A
-  // client-minted draft has no server row to look up (the lookup would 404
-  // and needlessly fail the gate open); its effective profile lives in the
-  // composer stash, so that is threaded instead.
-  const pendingDraftProfiles = useConversationStore.use.pendingDraftProfiles();
-  const activeDraftId =
-    activeConversationId && draftConversationIds.has(activeConversationId)
-      ? activeConversationId
-      : null;
-  const balanceStatus = useBillingBalanceStatus({
-    conversationId: activeDraftId ? null : activeConversationId,
-    draftProfile: activeDraftId
-      ? (pendingDraftProfiles.get(activeDraftId) ?? null)
-      : null,
-  });
-
   const { sanitizedMessages, transcriptItems } = useTranscriptData({
     messages,
     showThinking,
@@ -726,7 +697,6 @@ export function ChatMainPanel({
     thinkingLabel,
     thinkingCompacting,
     showOnboardingChoice,
-    creditsExhausted: balanceStatus.isExhausted,
   });
   const sessionGroupsEnabled = useAssistantFeatureFlagStore.use.sessionGroups();
 
@@ -962,6 +932,7 @@ export function ChatMainPanel({
   // mid-load), its profile lives in the composer stash, not on a server row —
   // feed it in so attachment/vision gating reflects the profile the first
   // message will actually use rather than the global default.
+  const pendingDraftProfiles = useConversationStore.use.pendingDraftProfiles();
   const activeDraftProfile =
     !activeConversation && activeConversationId
       ? (pendingDraftProfiles.get(activeConversationId) ?? undefined)
@@ -1196,7 +1167,6 @@ export function ChatMainPanel({
     <DiskPressureBannerSlot
       diskPressure={diskPressure}
       visibility={diskPressureVisibility}
-      assistantStateKind={assistantState.kind}
     />
   );
 
@@ -1211,7 +1181,6 @@ export function ChatMainPanel({
       resourcePressure={resourcePressure}
       assistantId={assistantId}
       assistantName={assistantName}
-      assistantStateKind={assistantState.kind}
       hidden={diskPressureBannerVisible}
     />
   );
@@ -1236,7 +1205,6 @@ export function ChatMainPanel({
     mainView,
     openedAppState,
     isAssistantBusy,
-    showCreditsUpsell: balanceStatus.isExhausted,
     onSelectStarter: handleSelectStarter,
     onSelectSuggestion: newThreadSuggestionsEnabled
       ? setSelectedSuggestion
@@ -1277,31 +1245,8 @@ export function ChatMainPanel({
   // -------------------------------------------------------------------------
   // Billing composer banner
   // -------------------------------------------------------------------------
-  const errorBillingBannerDecision = getChatBillingBannerDecision(error);
-  const noticeBillingBannerDecision = getChatBillingBannerDecision(notice);
-  const billingBannerDecision =
-    errorBillingBannerDecision ?? noticeBillingBannerDecision;
-
-  const lowBalanceBannerDismissed = useLowBalanceBannerStore.use.dismissed();
-  const composerBillingBanner = resolveComposerBillingBanner({
-    billingBannerDecision,
-    isLowBalance: balanceStatus.isLowBalance,
-    dismissed: lowBalanceBannerDismissed,
-    // State-driven, so the banner is already up when the user returns to an
-    // app whose daily cap was reached by background turns.
-    dailyLimitReached: balanceStatus.dailyLimitReached,
-    // A skip clears the banner even when the error that raised it is still the
-    // last thing that happened on this conversation.
-    dailyLimitSnoozed: balanceStatus.dailyLimitSnoozed,
-    // The hook's gated verdict: cap reached, no extra credit to fall back on,
-    // and this conversation's route burns managed credit. Unknown until the
-    // summary and that verdict have settled, so a banner raised by a failed
-    // send is neither retired nor invented off a status still loading.
-    freeTierDailyLimitBlocked:
-      balanceStatus.enabled && balanceStatus.settled
-        ? balanceStatus.freeTierDailyLimitBlocked
-        : undefined,
-  });
+  const showProviderBillingBanner =
+    isProviderBillingChatError(error) || isProviderBillingChatError(notice);
 
   // -------------------------------------------------------------------------
   // JSX construction
@@ -1404,7 +1349,7 @@ export function ChatMainPanel({
         }
         onCancelEdit={isEditing ? handleCancelEdit : undefined}
         textareaMaxHeightPx={isEmptyConversation ? 320 : undefined}
-        hasBillingBanner={composerBillingBanner !== null}
+        hasBillingBanner={showProviderBillingBanner}
         statusControlsSlot={<ProgressStack placement="composer" />}
         contextWindowIndicatorSlot={
           <ContextWindowIndicator
@@ -1449,19 +1394,13 @@ export function ChatMainPanel({
               onOpenMicSettings={handleOpenMicSettings}
               onOpenTextInsertionSettings={handleOpenTextInsertionSettings}
               billingBannerSlot={
-                composerBillingBanner === "daily_limit" ? (
-                  <DailyLimitBanner onAdjustLimit={pushToDailyLimitSettings} />
-                ) : composerBillingBanner === "free_tier_daily_limit" ? (
-                  <FreeTierDailyLimitBanner />
-                ) : composerBillingBanner === "provider_billing" ? (
+                showProviderBillingBanner ? (
                   <ProviderBillingBanner onOpenSettings={pushToAiSettings} />
-                ) : composerBillingBanner === "low_balance" ? (
-                  <LowBalanceBanner />
                 ) : null
               }
               diskPressureBanner={diskPressureBannerSlot}
               // A storage warning is actionable-critical and must not stack
-              // with or compete against an upsell banner, so the resource
+              // with or compete against another banner, so the resource
               // slot yields whenever the disk-pressure banner is actually
               // visible. Acknowledgement-required and cleanup modes are never
               // dismissible, so disk always wins there; a dismissed or

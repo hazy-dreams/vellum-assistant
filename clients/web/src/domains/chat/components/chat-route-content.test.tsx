@@ -118,7 +118,8 @@ mock.module("motion/react", () => ({
           ...domProps,
           tag: String(tag),
           onAnimationComplete: props.onAnimationComplete as
-            (() => void) | undefined,
+            | (() => void)
+            | undefined,
         });
       },
     },
@@ -164,7 +165,6 @@ function Harness({
     mainView: "chat",
     openedAppState: null,
     isAssistantBusy: false,
-    showCreditsUpsell: false,
     onSelectStarter: () => {},
     onSelectSuggestion: setSelected,
   });

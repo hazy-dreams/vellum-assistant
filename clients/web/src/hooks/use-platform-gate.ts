@@ -55,8 +55,7 @@ export interface PlatformGateOptions {
    * When `true`, the feature is platform-hosted only — gate it whenever
    * the **active assistant** is self-hosted, regardless of platform
    * session or feature-flag value. Use for UI surfaces that manage
-   * Vellum-hosted infrastructure (plan/billing tier, devices, machine
-   * sizing, release channels, sleep policy, system events) which have
+   * Vellum-hosted infrastructure (devices, release channels, sleep policy, system events) which have
    * no meaningful behavior on a self-hosted assistant.
    *
    * The decision is "is the active assistant self-hosted?" — not "is
@@ -64,12 +63,12 @@ export interface PlatformGateOptions {
    *
    *   1. A **local-mode app** can be acting on a platform-hosted
    *      assistant (lockfile entry with `cloud === "vellum"`). The
-   *      platform billing/plan UI for that assistant IS meaningful.
+   *      hosted-only UI for that assistant IS meaningful.
    *   2. A **platform-mode app** can be acting on a self-hosted
    *      assistant — when the platform API returns `is_local: true`,
    *      `resolveAssistantLifecycleState` projects `kind: "self_hosted"`
    *      and the user is effectively connected to a daemon. The
-   *      platform billing/plan UI for that assistant is NOT meaningful.
+   *      hosted-only UI for that assistant is NOT meaningful.
    *
    * The reactive source is `useAssistantLifecycleStore.assistantState`,
    * which is written by the lifecycle service from server resolutions
@@ -231,8 +230,7 @@ export function useActiveAssistantLifecycleIsLoading(): boolean {
  *     | otherwise                         | yes              | `"full"`     |
  *
  *   - **`platformHostedOnly: true`**: for surfaces that only make sense
- *     against a Vellum-hosted assistant (billing, devices, sleep policy,
- *     …). Gates on the active assistant's hosting instead of the app
+ *     against a Vellum-hosted assistant (devices, sleep policy, …). Gates on the active assistant's hosting instead of the app
  *     mode. See {@link PlatformGateOptions.platformHostedOnly} for its
  *     truth table and rationale.
  *

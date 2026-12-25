@@ -87,6 +87,17 @@ describe("feature flag catalog", () => {
     );
   });
 
+  test("does not expose the retired marketing pricing takeover as a feature flag", () => {
+    expect("marketingPricingTakeover" in CLIENT_FLAG_DEFAULTS).toBe(false);
+    expect("marketingPricingTakeover" in ASSISTANT_FLAG_DEFAULTS).toBe(false);
+    expect("marketingPricingTakeover" in CLIENT_STRING_FLAG_DEFAULTS).toBe(
+      false,
+    );
+    expect("marketingPricingTakeover" in ASSISTANT_STRING_FLAG_DEFAULTS).toBe(
+      false,
+    );
+  });
+
   test("does not expose retired proactive tips as a feature flag", () => {
     expect("proactiveTips" in CLIENT_STRING_FLAG_DEFAULTS).toBe(false);
     expect("proactiveTips" in CLIENT_FLAG_DEFAULTS).toBe(false);

@@ -59,14 +59,10 @@ public final class AndroidAppLink {
             case "/assistant/pair":
             case "/assistant/settings/voice":
             case "/account/oauth/complete":
-            case "/assistant/checkout":
-            case "/assistant/plans":
-            case "/assistant/settings/billing":
             case "/assistant/settings/usage":
                 return true;
             default:
-                return path.startsWith(CONVERSATION_PATH)
-                    || path.startsWith("/assistant/settings/billing/");
+                return path.startsWith(CONVERSATION_PATH);
         }
     }
 }

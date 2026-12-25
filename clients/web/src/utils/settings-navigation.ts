@@ -40,7 +40,7 @@ export const PANEL_IDS = [
   "sounds",
   "privacy",
   "bookmarks",
-  "billing",
+  "usage",
   "assistant-status",
   "debug",
   "developer",
@@ -120,7 +120,7 @@ export const SETTINGS_SIDEBAR: SidebarItem[] = [
     icon: Bookmark,
   },
   {
-    id: "billing",
+    id: "usage",
     label: "Usage",
     href: routes.settings.usage,
     icon: BarChart3,
@@ -175,15 +175,8 @@ const SETTINGS_TAB_ROUTE_ALIASES: Record<string, string> = {
   // Archive is an in-page tab on the Debug page; the bare Debug route opens
   // General, so the archive alias carries the ?tab= param.
   archive: `${routes.settings.debug}?tab=archive`,
-  // The Billing & Usage page moved to `/assistant/settings/usage`, which has
-  // both a Billing and a Usage in-page tab (Billing is the default for a
-  // signed-in viewer). Route each client-tab lookup straight to its sub-tab so
-  // model- and native-driven navigation lands on the requested tab regardless
-  // of the page default. The sidebar item's own bare href is left untouched, so
-  // clicking the nav entry still opens the default tab.
-  billing: routes.settings.usageBilling,
-  "billing & usage": routes.settings.usageBilling,
-  usage: `${routes.settings.usage}?tab=usage`,
+  // Assistants name this tab "Billing" in `navigate_settings_tab`.
+  billing: routes.settings.usage,
 };
 
 function normalizeSettingsTabName(tab: string): string {

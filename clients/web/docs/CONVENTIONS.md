@@ -1275,7 +1275,7 @@ if (gate === "disabled") return <PlatformLoginNotice />;
 ```
 
 **Whole-page gates redirect, section-level gates render null.** When a
-*page* is fully platform-hosted-only (notifications, billing, etc.),
+*page* is fully platform-hosted-only (notifications, etc.),
 return `<Navigate replace />` to a reasonable sibling route — a
 bookmark or shared link to that page should land somewhere sensible
 on a self-hosted assistant. When a *section component* inside a mixed
@@ -1286,13 +1286,13 @@ The decision is "is the **active assistant** self-hosted?" — not "is the
 app running in local mode?" Two cases this matters for:
 
 1. A **local-mode app** can be acting on a platform-hosted assistant
-   (lockfile entry with `cloud === "vellum"`). The platform billing /
-   plan UI for that assistant IS meaningful.
+   (lockfile entry with `cloud === "vellum"`). The hosted-only
+   UI for that assistant IS meaningful.
 2. A **platform-mode app** can be acting on a self-hosted assistant —
    when the platform API returns `is_local: true`,
    `resolveAssistantLifecycleState` projects `kind: "self_hosted"` and
-   the user is effectively connected to a daemon. The platform billing /
-   plan UI for that assistant is NOT meaningful.
+   the user is effectively connected to a daemon. The hosted-only
+   UI for that assistant is NOT meaningful.
 
 The reactive source is `useAssistantLifecycleStore.assistantState`. The
 gate fires `"gated"` when the lifecycle state is either:

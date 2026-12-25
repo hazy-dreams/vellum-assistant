@@ -63,7 +63,6 @@ function trailerRowCount(messages: DisplayMessage[]): number {
       thinkingLabel: null,
       thinkingCompacting: false,
       showOnboardingChoice: false,
-      creditsExhausted: false,
     }),
   );
   return result.current.transcriptItems.filter(

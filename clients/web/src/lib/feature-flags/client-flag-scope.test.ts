@@ -90,10 +90,7 @@ describe("setupClientFlagScopeSync", () => {
     // evaluates off for a signed-out context and the store settles on it.
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: false },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: false }, currentClientFlagScopeKey());
     expect(useClientFeatureFlagStore.getState().hydrated).toBe(true);
 
     signIn("user-123");
@@ -108,23 +105,17 @@ describe("setupClientFlagScopeSync", () => {
     teardown = setupClientFlagScopeSync();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: false },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: false }, currentClientFlagScopeKey());
 
     signIn("user-123");
     useOrganizationStore.setState({ currentOrganizationId: "org-abc" });
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: true }, currentClientFlagScopeKey());
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("drops an anonymous `true` rather than letting it stand for the user", () => {
@@ -132,15 +123,12 @@ describe("setupClientFlagScopeSync", () => {
     teardown = setupClientFlagScopeSync();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: true }, currentClientFlagScopeKey());
 
     signIn("user-123");
 
     const state = useClientFeatureFlagStore.getState();
-    expect(state.marketingPricingTakeover).toBe(false);
+    expect(state.velvet).toBe(false);
     expect(state.hydrated).toBe(false);
   });
 
@@ -149,10 +137,7 @@ describe("setupClientFlagScopeSync", () => {
     teardown = setupClientFlagScopeSync();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: true }, currentClientFlagScopeKey());
 
     useOrganizationStore.setState({ currentOrganizationId: "org-abc" });
 
@@ -165,16 +150,13 @@ describe("setupClientFlagScopeSync", () => {
     teardown = setupClientFlagScopeSync();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: true }, currentClientFlagScopeKey());
 
     useAuthStore.setState({ platformSession: "present" });
 
     const state = useClientFeatureFlagStore.getState();
     expect(state.hydrated).toBe(true);
-    expect(state.marketingPricingTakeover).toBe(true);
+    expect(state.velvet).toBe(true);
   });
 
   test("drops persisted-scoped values when clearOrganization revokes the id", () => {
@@ -187,16 +169,13 @@ describe("setupClientFlagScopeSync", () => {
     teardown = setupClientFlagScopeSync();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: true },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: true }, currentClientFlagScopeKey());
     expect(useClientFeatureFlagStore.getState().hydrated).toBe(true);
 
     useOrganizationStore.getState().clearOrganization();
 
     const state = useClientFeatureFlagStore.getState();
-    expect(state.marketingPricingTakeover).toBe(false);
+    expect(state.velvet).toBe(false);
     expect(state.hydrated).toBe(false);
   });
 
@@ -210,15 +189,15 @@ describe("setupClientFlagScopeSync", () => {
     const cachedScopeKey = currentClientFlagScopeKey();
     useClientFeatureFlagStore
       .getState()
-      .setFlags({ marketingPricingTakeover: true }, cachedScopeKey);
+      .setFlags({ velvet: true }, cachedScopeKey);
 
     useOrganizationStore.getState().clearOrganization();
     useClientFeatureFlagStore
       .getState()
-      .setFlags({ marketingPricingTakeover: true }, cachedScopeKey);
+      .setFlags({ velvet: true }, cachedScopeKey);
 
     const state = useClientFeatureFlagStore.getState();
-    expect(state.marketingPricingTakeover).toBe(false);
+    expect(state.velvet).toBe(false);
     expect(state.hydrated).toBe(false);
   });
 
@@ -227,10 +206,7 @@ describe("setupClientFlagScopeSync", () => {
     setupClientFlagScopeSync()();
     useClientFeatureFlagStore
       .getState()
-      .setFlags(
-        { marketingPricingTakeover: false },
-        currentClientFlagScopeKey(),
-      );
+      .setFlags({ velvet: false }, currentClientFlagScopeKey());
 
     signIn("user-123");
 
