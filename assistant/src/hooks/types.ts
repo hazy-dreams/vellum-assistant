@@ -17,6 +17,7 @@
  * removing is breaking and gated on a major bump.
  */
 
+import type { InputModalities } from "../config/input-modalities.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import type {
   ContentBlock,
@@ -324,6 +325,14 @@ export interface PostToolUseInputContext {
    * need firmer steering) and matches against this string directly.
    */
   readonly model: string;
+  /**
+   * Provider the turn's profile names (e.g. `claude-agent-sdk`, `chatgpt`), or
+   * `null` when the run has no resolved profile. Pair it with {@link model} for
+   * capability checks: a subscription can report a model the catalog lacks.
+   */
+  readonly provider: string | null;
+  /** The profile's input policy, when it sets one (e.g. images turned off). */
+  readonly inputModalities?: InputModalities;
   /**
    * The LLM call site driving this turn — `mainAgent` for a live user-facing
    * turn, `subagentSpawn` for a subagent, or a background site (e.g.

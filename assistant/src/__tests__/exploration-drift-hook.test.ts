@@ -114,6 +114,7 @@ function makeCtx(
     messages,
     additionalContext: null,
     model,
+    provider: null,
     maxInputTokens: 10_000,
     callSite,
     supportsDynamicUi: true,

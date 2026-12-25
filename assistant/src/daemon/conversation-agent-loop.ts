@@ -742,9 +742,7 @@ export async function runAgentLoopImpl(
    */
   const resolveContextWindow = () => {
     refreshCurrentProfileState();
-    const { maxInputTokens, overflowRecovery, harness } =
-      currentEffectiveContextWindow;
-    return { maxInputTokens, overflowRecovery, harness };
+    return currentEffectiveContextWindow;
   };
 
   // Initial value for `createToolExecutor` to read into

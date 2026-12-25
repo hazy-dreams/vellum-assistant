@@ -169,6 +169,7 @@ describe("AgentLoop compaction summarizer input", () => {
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
@@ -221,6 +222,7 @@ describe("AgentLoop compaction summarizer input", () => {
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),

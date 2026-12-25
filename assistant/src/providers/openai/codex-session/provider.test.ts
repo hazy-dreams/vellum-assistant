@@ -637,6 +637,7 @@ describe.skipIf(!resolveCodexExecutable())("Vellum's agent loop", () => {
       modelProfileKey: "chatgpt",
       trust: { sourceChannel: "vellum", trustClass: "guardian" },
       resolveContextWindow: () => ({
+        provider: "chatgpt",
         maxInputTokens: 20_000,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0.05 },
         harness: "codex",

@@ -152,6 +152,7 @@ describe("AgentLoop compaction start/end event pair", () => {
       },
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
+        provider: "mock",
         maxInputTokens: 10,
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),

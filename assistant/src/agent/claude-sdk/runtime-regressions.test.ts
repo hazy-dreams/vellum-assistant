@@ -44,6 +44,7 @@ import type {
   PostToolUseContext,
 } from "../../hooks/types.js";
 import * as compactModule from "../../plugins/defaults/compaction/compact.js";
+import imageFallbackPostToolUse from "../../plugins/defaults/image-fallback/hooks/post-tool-use.js";
 import type { PluginHooks } from "../../plugins/types.js";
 import type { Message, ToolDefinition } from "../../providers/types.js";
 import type { AgentEvent, LoopToolExecutor } from "../loop.js";
@@ -999,6 +1000,47 @@ describe("Claude SDK root runtime regressions", () => {
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ["reaches Claude when Claude reports a model the catalog lacks", undefined],
+    [
+      "stays out when the profile turns images off",
+      { image: { enabled: false } },
+    ],
+  ])("a tool's image %s", async (_, inputModalities) => {
+    registerHooks({ "post-tool-use": imageFallbackPostToolUse });
+    const data = Buffer.from("screenshot").toString("base64");
+    const delivered: string[] = [];
+    const f = transport(async function* ({ options }) {
+      yield* toolFrames("screenshot");
+      const client = await connect(options.mcpServers?.vellum);
+      await authorize(options, "screenshot");
+      const { content } = await invoke(client, "screenshot");
+      delivered.push(JSON.stringify(content));
+      yield* textBlocks("after-screenshot", ["Seen"]);
+      yield result();
+    });
+    f.options.run.resolveContextWindow = () => ({
+      provider: "claude-agent-sdk",
+      inputModalities,
+      maxInputTokens: 300_000,
+      overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
+    });
+    f.execute.mockImplementation(async () => ({
+      content: "Screenshot captured",
+      isError: false,
+      contentBlocks: [
+        {
+          type: "image",
+          source: { type: "base64", media_type: "image/png", data },
+        },
+      ],
+    }));
+    const output = await runClaudeSdkAgent(f.options);
+    expect(output.error).toBeUndefined();
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.includes(data)).toBe(inputModalities === undefined);
+  });
+
   test("a failed oversized-result spool preserves the completed result without repeating the tool", async () => {
     const directory = await mkdtemp(join(tmpdir(), "sdk-runtime-spool-"));
     cleanups.push(async () => {
@@ -1283,6 +1325,7 @@ describe("Claude SDK root runtime regressions", () => {
       ],
     };
     const claudeWindow = () => ({
+      provider: "claude-agent-sdk",
       maxInputTokens: 300_000,
       overflowRecovery: { enabled: false, safetyMarginRatio: 0 },
       harness: "claude" as const,
