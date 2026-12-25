@@ -1,8 +1,5 @@
 export const HUMAN_VERIFICATION_GUIDANCE =
-  "CAPTCHAs and bot-detection challenges must be completed by the user. " +
-  "This includes drag-to-verify sliders, press-and-hold checks, verification checkboxes and image puzzles. " +
-  "Stop before attempting the challenge, even when its controls look easy to automate. " +
-  "Do not click, drag, hold, script or retry the verification yourself.";
+  "If a step requires human input, pause and hand the browser to the user so they can complete it.";
 
 export const DESKTOP_HELP_GUIDANCE =
   HUMAN_VERIFICATION_GUIDANCE +
@@ -11,4 +8,4 @@ export const DESKTOP_HELP_GUIDANCE =
   "Keep message to one short sentence explaining the needed human action. " +
   "This shows an inline preview with Step In, Done and Skip. Wait for the response. " +
   "After Done, inspect a fresh snapshot. If verification remains, request help again. " +
-  "Skip leaves the challenge unresolved. Use the same desktopHelp request for other steps that require direct user interaction.";
+  "Skip leaves the request unresolved. Use the same desktopHelp request for other steps that require direct user interaction.";
