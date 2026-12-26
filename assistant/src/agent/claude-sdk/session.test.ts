@@ -72,7 +72,11 @@ describe("ClaudeSdkSessionStore", () => {
     const messages = [
       user("Do not persist this prompt in the session mapping"),
     ];
-    const turn = await nested.begin({ messages, sessionExists });
+    const turn = await nested.begin({
+      requestId: "request",
+      messages,
+      sessionExists,
+    });
     const serialized = await readFile(
       join(conversationDirectory, SESSION_FILENAME),
       "utf8",
@@ -95,6 +99,7 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("resumes consecutive turns with only the appended messages after restart", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
@@ -103,6 +108,7 @@ describe("ClaudeSdkSessionStore", () => {
 
     const restarted = new ClaudeSdkSessionStore(directory);
     const second = await restarted.begin({
+      requestId: "request",
       messages: [...completed, user("Second"), user("Also this")],
       sessionExists,
     });
@@ -118,6 +124,7 @@ describe("ClaudeSdkSessionStore", () => {
     ];
     expect(await restarted.complete(second, secondCompleted)).toBe(true);
     const third = await store.begin({
+      requestId: "request",
       messages: [...secondCompleted, user("Third")],
       sessionExists,
     });
@@ -209,6 +216,7 @@ describe("ClaudeSdkSessionStore", () => {
     ],
   ])("keeps resuming when Vellum's copy changes: %s", async (_name, change) => {
     const first = await store.begin({
+      requestId: "request",
       messages: [toolTurn[0]!],
       sessionExists,
     });
@@ -216,6 +224,7 @@ describe("ClaudeSdkSessionStore", () => {
     const history = structuredClone(toolTurn);
     change(history);
     const next = await store.begin({
+      requestId: "request",
       messages: [...history, user("Next")],
       sessionExists,
     });
@@ -227,6 +236,7 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("sends turns another model answered as context before the new request", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
@@ -234,6 +244,7 @@ describe("ClaudeSdkSessionStore", () => {
     await store.complete(first, completed);
     const elsewhere = [user("Asked elsewhere"), assistant("Other answer")];
     const next = await store.begin({
+      requestId: "request",
       messages: [...completed, ...elsewhere, user("Back with Claude")],
       sessionExists,
     });
@@ -261,6 +272,7 @@ describe("ClaudeSdkSessionStore", () => {
 
     test("starts a fresh session from history another model compacted", async () => {
       const first = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
@@ -271,7 +283,11 @@ describe("ClaudeSdkSessionStore", () => {
         assistant("Other answer"),
         user("Back with Claude"),
       ];
-      const next = await store.begin({ messages: history, sessionExists });
+      const next = await store.begin({
+        requestId: "request",
+        messages: history,
+        sessionExists,
+      });
       expect(next.resume).toBe(false);
       expect(next.sessionId).not.toBe(first.sessionId);
       expect(next.messages).toEqual(history);
@@ -292,6 +308,7 @@ describe("ClaudeSdkSessionStore", () => {
       const completed = [...history, assistant("Claude again")];
       expect(await store.complete(next, completed)).toBe(true);
       const after = await store.begin({
+        requestId: "request",
         messages: [...completed, user("Continue")],
         sessionExists,
       });
@@ -302,11 +319,16 @@ describe("ClaudeSdkSessionStore", () => {
 
     test("starts a fresh session after an interrupted run", async () => {
       const interrupted = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
       const history = [summary, assistant("Partial"), user("Next")];
-      const next = await store.begin({ messages: history, sessionExists });
+      const next = await store.begin({
+        requestId: "request",
+        messages: history,
+        sessionExists,
+      });
       expect(next.resume).toBe(false);
       expect(next.sessionId).not.toBe(interrupted.sessionId);
       expect(next.messages).toEqual(history);
@@ -315,12 +337,14 @@ describe("ClaudeSdkSessionStore", () => {
 
     test("does not resubmit a request another model already answered", async () => {
       const first = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
       await store.complete(first, [user("First"), assistant("Answer")]);
       await expect(
         store.begin({
+          requestId: "request",
           messages: [
             summary,
             user("Asked elsewhere"),
@@ -337,6 +361,7 @@ describe("ClaudeSdkSessionStore", () => {
       'Here you go.\n\n<vellum-attachment source="sandbox" path="scratch/voice.mp3" />',
     );
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
@@ -344,6 +369,7 @@ describe("ClaudeSdkSessionStore", () => {
     const { cleanedContent } = cleanAssistantContent(reply.content);
     expect(cleanedContent).toEqual([{ type: "text", text: "Here you go." }]);
     const next = await store.begin({
+      requestId: "request",
       messages: [user("First"), assistant("Here you go."), user("Next")],
       sessionExists,
     });
@@ -354,7 +380,11 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("resumes the session Claude compacted from the compacted history", async () => {
     const history = [user("First"), assistant("Answer"), user("Second")];
-    const turn = await store.begin({ messages: history, sessionExists });
+    const turn = await store.begin({
+      requestId: "request",
+      messages: history,
+      sessionExists,
+    });
     const compacted = [
       assistant("<context_summary>\nFirst, answered.\n</context_summary>"),
       assistant("Answer"),
@@ -363,6 +393,7 @@ describe("ClaudeSdkSessionStore", () => {
     ];
     expect(await store.complete(turn, compacted)).toBe(true);
     const next = await store.begin({
+      requestId: "request",
       messages: [...compacted, user("Third")],
       sessionExists,
     });
@@ -373,10 +404,12 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("after an interrupted run, resumes with only the new user turn", async () => {
     const interrupted = await store.begin({
+      requestId: "request",
       messages: [user("Long task")],
       sessionExists,
     });
     const next = await store.begin({
+      requestId: "request",
       messages: [
         user("Long task"),
         { role: "assistant", content: [call] },
@@ -392,9 +425,14 @@ describe("ClaudeSdkSessionStore", () => {
   });
 
   test("after an interrupted run, sends the turns another model answered since", async () => {
-    await store.begin({ messages: [user("Long task")], sessionExists });
+    await store.begin({
+      requestId: "request",
+      messages: [user("Long task")],
+      sessionExists,
+    });
     const elsewhere = [user("Asked elsewhere"), assistant("Other answer")];
     const next = await store.begin({
+      requestId: "request",
       messages: [
         user("Long task"),
         { role: "assistant", content: [call] },
@@ -438,9 +476,17 @@ describe("ClaudeSdkSessionStore", () => {
         const fresh = new ClaudeSdkSessionStore(
           join(directory, _name, String(request.content.length)),
         );
-        await fresh.begin({ messages: [request], sessionExists });
+        await fresh.begin({
+          requestId: "request",
+          messages: [request],
+          sessionExists,
+        });
         await expect(
-          fresh.begin({ messages: [request], sessionExists }),
+          fresh.begin({
+            requestId: "request",
+            messages: [request],
+            sessionExists,
+          }),
         ).rejects.toThrow("cannot be replayed automatically");
       }
     },
@@ -471,15 +517,24 @@ describe("ClaudeSdkSessionStore", () => {
         },
       ],
     };
-    await store.begin({ messages: [live], sessionExists });
+    await store.begin({
+      requestId: "request",
+      messages: [live],
+      sessionExists,
+    });
     await expect(
-      store.begin({ messages: [stored], sessionExists }),
+      store.begin({ requestId: "request", messages: [stored], sessionExists }),
     ).rejects.toThrow("cannot be replayed automatically");
   });
 
   test("a repeated request after an interruption is new, not the interrupted one", async () => {
-    await store.begin({ messages: [user("yes")], sessionExists });
+    await store.begin({
+      requestId: "request",
+      messages: [user("yes")],
+      sessionExists,
+    });
     const next = await store.begin({
+      requestId: "request",
       messages: [user("yes"), user("yes")],
       sessionExists,
     });
@@ -487,15 +542,123 @@ describe("ClaudeSdkSessionStore", () => {
     expect(next.messages).toEqual([user("yes")]);
   });
 
+  describe("a note Vellum repeats at the end of every new message", () => {
+    const withNote = (text: string): Message => ({
+      role: "user",
+      content: [
+        ...user(text).content,
+        { type: "text", text: "<any_note>\nunchanged\n</any_note>" },
+      ],
+    });
+    const cutShort: Message[] = [
+      { role: "assistant", content: [call] },
+      { role: "user", content: [result] },
+    ];
+
+    test("does not hide a new message once the noted copy Claude saw is gone", async () => {
+      await store.begin({
+        requestId: "first",
+        messages: [withNote("Long task")],
+        sessionExists,
+      });
+      const history = [
+        assistant("<context_summary>\nLong task.\n</context_summary>"),
+        ...cutShort,
+        withNote("Something new"),
+      ];
+      const next = await store.begin({
+        requestId: "second",
+        messages: history,
+        sessionExists,
+      });
+      expect(next.resume).toBe(false);
+      expect(next.messages).toEqual(history);
+      expect(next.messages.slice(next.currentTurnStart)).toEqual(
+        history.slice(2),
+      );
+    });
+
+    test("does not hide a new message merged into the interrupted run's results", async () => {
+      await store.begin({
+        requestId: "first",
+        messages: [withNote("Long task")],
+        sessionExists,
+      });
+      const next = await store.begin({
+        requestId: "second",
+        messages: [
+          user("Long task"),
+          cutShort[0]!,
+          {
+            role: "user",
+            content: [result, ...withNote("Something new").content],
+          },
+        ],
+        sessionExists,
+      });
+      expect(next.messages.slice(next.currentTurnStart)).toEqual([
+        {
+          role: "user",
+          content: [result, ...withNote("Something new").content],
+        },
+      ]);
+    });
+
+    test("still refuses to replay the same request", async () => {
+      const messages = [withNote("Perform a side effect")];
+      await store.begin({ requestId: "first", messages, sessionExists });
+      await expect(
+        store.begin({ requestId: "first", messages, sessionExists }),
+      ).rejects.toThrow("cannot be replayed automatically");
+    });
+
+    test("resumes the session after a compaction moved the place Claude reached", async () => {
+      const turn = await store.begin({
+        requestId: "first",
+        messages: [withNote("Long task")],
+        sessionExists,
+      });
+      const compacted = [
+        assistant("<context_summary>\nLong task.\n</context_summary>"),
+        ...cutShort,
+      ];
+      expect(await store.rebase(turn, compacted)).toBe(true);
+      const next = await store.begin({
+        requestId: "second",
+        messages: [...compacted, assistant("Partial"), withNote("New")],
+        sessionExists,
+      });
+      expect(next.resume).toBe(true);
+      expect(next.sessionId).toBe(turn.sessionId);
+      expect(next.messages).toEqual([withNote("New")]);
+    });
+  });
+
+  test("a chat stuck by an older version accepts the next message", async () => {
+    const messages = [user("Stuck")];
+    await store.begin({ requestId: "first", messages, sessionExists });
+    const path = join(directory, SESSION_FILENAME);
+    const { requestId: _, ...older } = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify(older));
+    const next = await store.begin({
+      requestId: "second",
+      messages,
+      sessionExists,
+    });
+    expect(next.messages).toEqual(messages);
+    expect(next.currentTurnStart).toBe(0);
+  });
+
   test("does not automatically resubmit an interrupted prompt", async () => {
     const messages = [user("Perform a side effect")];
-    await store.begin({ messages, sessionExists });
+    await store.begin({ requestId: "request", messages, sessionExists });
     const restarted = new ClaudeSdkSessionStore(directory);
-    await expect(restarted.begin({ messages, sessionExists })).rejects.toThrow(
-      "cannot be replayed automatically",
-    );
+    await expect(
+      restarted.begin({ requestId: "request", messages, sessionExists }),
+    ).rejects.toThrow("cannot be replayed automatically");
     await expect(
       restarted.begin({
+        requestId: "request",
         messages: [
           ...messages,
           { role: "assistant", content: [call] },
@@ -510,6 +673,7 @@ describe("ClaudeSdkSessionStore", () => {
     "blank text and UI cannot turn a historical request into a live one (%s)",
     async (mode) => {
       const first = await store.begin({
+        requestId: "request",
         messages: [user("Do it once")],
         sessionExists,
       });
@@ -518,6 +682,7 @@ describe("ClaudeSdkSessionStore", () => {
       }
       await expect(
         store.begin({
+          requestId: "request",
           messages: [
             user("Do it once"),
             ...(mode === "clean" ? [assistant("Done")] : []),
@@ -543,11 +708,13 @@ describe("ClaudeSdkSessionStore", () => {
       { role: "user", content: [result] },
     ];
     const first = await store.begin({
+      requestId: "request",
       messages: [user("Send")],
       sessionExists,
     });
     expect(await store.complete(first, completed)).toBe(true);
     const next = await store.begin({
+      requestId: "request",
       messages: [
         ...completed.slice(0, 2),
         { role: "user", content: [result, ...user("Explain").content] },
@@ -562,6 +729,7 @@ describe("ClaudeSdkSessionStore", () => {
     "splits a message crossing the last-seen block (%s)",
     async (mode) => {
       const first = await store.begin({
+        requestId: "request",
         messages: [user("Old request")],
         sessionExists,
       });
@@ -569,6 +737,7 @@ describe("ClaudeSdkSessionStore", () => {
         expect(await store.complete(first, [user("Old request")])).toBe(true);
       }
       const next = await store.begin({
+        requestId: "request",
         messages: [
           {
             role: "user",
@@ -603,6 +772,7 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("starts a fresh session with the full history when Claude no longer has it", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
@@ -610,6 +780,7 @@ describe("ClaudeSdkSessionStore", () => {
     await store.complete(first, completed);
     const checked: string[] = [];
     const next = await store.begin({
+      requestId: "request",
       messages: [...completed, user("Next")],
       sessionExists: async (sessionId) => {
         checked.push(sessionId);
@@ -625,22 +796,25 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("does not submit a completed history with no appended request", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
     const completed = [user("First"), assistant("Answer")];
     await store.complete(first, completed);
     await expect(
-      store.begin({ messages: completed, sessionExists }),
+      store.begin({ requestId: "request", messages: completed, sessionExists }),
     ).rejects.toThrow("cannot be replayed automatically");
   });
 
   test("rejects stale completion without cleaning a newer run", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
     const second = await store.begin({
+      requestId: "request",
       messages: [user("First"), user("Second")],
       sessionExists,
     });
@@ -659,8 +833,16 @@ describe("ClaudeSdkSessionStore", () => {
   test("serializes concurrent starts for the same conversation", async () => {
     const other = new ClaudeSdkSessionStore(directory);
     const results = await Promise.allSettled([
-      store.begin({ messages: [user("Only once")], sessionExists }),
-      other.begin({ messages: [user("Only once")], sessionExists }),
+      store.begin({
+        requestId: "request",
+        messages: [user("Only once")],
+        sessionExists,
+      }),
+      other.begin({
+        requestId: "request",
+        messages: [user("Only once")],
+        sessionExists,
+      }),
     ]);
     expect(results.map((entry) => entry.status)).toEqual([
       "fulfilled",
@@ -670,6 +852,7 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("forked or copied conversation state cannot resume the source session", async () => {
     const first = await store.begin({
+      requestId: "request",
       messages: [user("First")],
       sessionExists,
     });
@@ -682,6 +865,7 @@ describe("ClaudeSdkSessionStore", () => {
       join(forkDirectory, SESSION_FILENAME),
     );
     const fork = await new ClaudeSdkSessionStore(forkDirectory).begin({
+      requestId: "request",
       messages: [...completed, user("Fork question")],
       sessionExists,
     });
@@ -698,6 +882,7 @@ describe("ClaudeSdkSessionStore", () => {
 
     test("holds a conversation Claude answered last", async () => {
       const turn = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
@@ -708,6 +893,7 @@ describe("ClaudeSdkSessionStore", () => {
 
     test("does not hold turns another model answered", async () => {
       const turn = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
@@ -716,7 +902,11 @@ describe("ClaudeSdkSessionStore", () => {
     });
 
     test("holds an interrupted run's own output, but nothing answered after it", async () => {
-      await store.begin({ messages: [user("First")], sessionExists });
+      await store.begin({
+        requestId: "request",
+        messages: [user("First")],
+        sessionExists,
+      });
       const interrupted = [user("First"), assistant("Partial")];
       expect(holds([...interrupted, user("Next")])).toBe(true);
       expect(holds([...interrupted, ...elsewhere, user("Back")])).toBe(false);
@@ -726,6 +916,7 @@ describe("ClaudeSdkSessionStore", () => {
       expect(holds(finished)).toBe(false);
       expect(holds(finished, null)).toBe(false);
       const turn = await store.begin({
+        requestId: "request",
         messages: [user("First")],
         sessionExists,
       });
@@ -761,6 +952,7 @@ describe("ClaudeSdkSessionStore", () => {
     async (stored) => {
       await writeFile(join(directory, SESSION_FILENAME), stored);
       const turn = await store.begin({
+        requestId: "request",
         messages: [user("Hello")],
         sessionExists,
       });
@@ -771,7 +963,11 @@ describe("ClaudeSdkSessionStore", () => {
 
   test("snapshots its input before callers can mutate their canonical history", async () => {
     const messages = [user("Original")];
-    const turn = await store.begin({ messages, sessionExists });
+    const turn = await store.begin({
+      requestId: "request",
+      messages,
+      sessionExists,
+    });
     messages[0]!.content = [{ type: "text", text: "Mutated" }];
     expect(turn.messages).toEqual([user("Original")]);
   });
@@ -784,7 +980,11 @@ describe("ClaudeSdkSessionStore.savedSession", () => {
 
   test("finds the message holding the last block Claude saw", async () => {
     const first = [user("Hello")];
-    const turn = await store.begin({ messages: first, sessionExists });
+    const turn = await store.begin({
+      requestId: "request",
+      messages: first,
+      sessionExists,
+    });
     await store.complete(turn, [...first, assistant("Hi")]);
 
     const later = [
@@ -801,7 +1001,11 @@ describe("ClaudeSdkSessionStore.savedSession", () => {
 
   test("keeps the session when its last block is no longer in history", async () => {
     const first = [user("Hello")];
-    const turn = await store.begin({ messages: first, sessionExists });
+    const turn = await store.begin({
+      requestId: "request",
+      messages: first,
+      sessionExists,
+    });
     await store.complete(turn, [...first, assistant("Hi")]);
 
     expect(await store.savedSession([user("Something else")])).toEqual({
@@ -811,7 +1015,11 @@ describe("ClaudeSdkSessionStore.savedSession", () => {
 
   test("ignores a session saved for another conversation folder", async () => {
     const first = [user("Hello")];
-    const turn = await store.begin({ messages: first, sessionExists });
+    const turn = await store.begin({
+      requestId: "request",
+      messages: first,
+      sessionExists,
+    });
     await store.complete(turn, [...first, assistant("Hi")]);
     const moved = join(directory, "moved");
     await mkdir(moved);

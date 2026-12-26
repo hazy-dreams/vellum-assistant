@@ -38,6 +38,8 @@ const SessionSchema = z
     lastSeenPosition: z.number().int().nonnegative().optional(),
     inFlight: z.boolean(),
     runId: z.string().uuid(),
+    /** The request the run answered. Absent in sessions saved by older versions. */
+    requestId: z.string().optional(),
   })
   .strict();
 
@@ -192,8 +194,11 @@ export class ClaudeSdkSessionStore {
    * example turns another model answered), minus the output of an interrupted
    * run, which Claude's session already has. Without that block there is no
    * telling what Claude missed, so a new session starts from the full history.
+   * The same goes for a match that leaves a new request with nothing to send:
+   * it hit a copy of that block inside the new message.
    */
   async begin(options: {
+    requestId: string;
     messages: Message[];
     sessionExists: (sessionId: string) => Promise<boolean>;
   }): Promise<ClaudeSdkTurn> {
@@ -202,9 +207,14 @@ export class ClaudeSdkSessionStore {
       const stored = await this.readState();
       const previous =
         stored?.conversationKey === this.conversationKey ? stored : undefined;
-      const split = previous
+      const found = previous
         ? splitAfterLastSeen(canonicalMessages, previous)
         : undefined;
+      const split =
+        previous?.requestId === options.requestId ||
+        found?.[1].some(hasUserRequest)
+          ? found
+          : undefined;
       const resume =
         !!previous &&
         !!split &&
@@ -248,6 +258,7 @@ export class ClaudeSdkSessionStore {
         ...lastSeenMark(canonicalMessages),
         inFlight: true,
         runId: randomUUID(),
+        requestId: options.requestId,
       };
       await this.writeState(state);
       return {
@@ -283,6 +294,25 @@ export class ClaudeSdkSessionStore {
     turn: ClaudeSdkTurn,
     completedCanonicalMessages: Message[],
   ): Promise<boolean> {
+    return this.markSeen(turn, completedCanonicalMessages, false);
+  }
+
+  /**
+   * Moves the running turn's place into the history a compaction rebuilt. The
+   * block it started from may be gone, while a copy of it returns later.
+   */
+  async rebase(
+    turn: ClaudeSdkTurn,
+    compactedMessages: Message[],
+  ): Promise<boolean> {
+    return this.markSeen(turn, compactedMessages, true);
+  }
+
+  private async markSeen(
+    turn: ClaudeSdkTurn,
+    messages: Message[],
+    inFlight: boolean,
+  ): Promise<boolean> {
     return withSessionLock(this.path, async () => {
       const current = await this.readState();
       if (
@@ -296,8 +326,8 @@ export class ClaudeSdkSessionStore {
       }
       await this.writeState({
         ...current,
-        ...lastSeenMark(completedCanonicalMessages),
-        inFlight: false,
+        ...lastSeenMark(messages),
+        inFlight,
       });
       return true;
     });
