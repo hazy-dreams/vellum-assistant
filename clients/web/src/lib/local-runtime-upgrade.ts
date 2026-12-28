@@ -12,7 +12,7 @@ export const RUNTIME_RELEASES_REFETCH_INTERVAL_MS = 20 * 60 * 1000;
  * upgrade` installs from the same repository by default
  * (`cli/src/lib/local-runtime-releases.ts`).
  */
-export const RUNTIME_RELEASES_REPO = "hazy-dreams/vellum-assistant";
+export const RUNTIME_RELEASES_REPO = "hazy-dreams/juno-vellum";
 
 const DISMISSED_KEY_PREFIX = "vellum:runtimeUpgradeDismissed";
 const LEGACY_LOCAL_DISMISSED_KEY_PREFIX = "vellum:localRuntimeUpgradeDismissed";

@@ -122,7 +122,7 @@ function parseArgs(): UpgradeArgs {
         "Local assistants install releases of the GitHub repository in VELLUM_RELEASES_REPO",
       );
       console.log(
-        "(default hazy-dreams/vellum-assistant): the release source is downloaded and built",
+        "(default hazy-dreams/juno-vellum): the release source is downloaded and built",
       );
       console.log(
         "under <instanceDir>/.vellum/runtime/<version>, checked, then switched to. Only the",

@@ -31,7 +31,7 @@ import { assertOutsideShellGuard } from "./shell-guard.js";
 import { waitForReady } from "./upgrade-lifecycle.js";
 import { stripVersionPrefix } from "./version-compat.js";
 
-const DEFAULT_RELEASES_REPO = "hazy-dreams/vellum-assistant";
+const DEFAULT_RELEASES_REPO = "hazy-dreams/juno-vellum";
 
 /** Workspaces a runtime release installs: the three services, the CLI and the web app. */
 const RUNTIME_WORKSPACES = [

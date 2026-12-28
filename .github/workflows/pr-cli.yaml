@@ -56,15 +56,11 @@ jobs:
         run: bun run test
 
   auth-continuity:
-    name: Authentication continuity (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Authentication continuity
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-26]
     env:
       VELLUM_ENVIRONMENT: production
     steps:

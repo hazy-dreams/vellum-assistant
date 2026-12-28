@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License: MIT"></a>
-  <a href="https://github.com/hazy-dreams/vellum-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/hazy-dreams/vellum-assistant?style=for-the-badge&label=macOS%20app" alt="Latest release"></a>
+  <a href="https://github.com/hazy-dreams/juno-vellum/releases/latest"><img src="https://img.shields.io/github/v/release/hazy-dreams/juno-vellum?style=for-the-badge&label=macOS%20app" alt="Latest release"></a>
 </p>
 
 <p align="center"><b>A personal AI assistant that runs on your own machine and evolves with you.</b><br>
@@ -41,13 +41,13 @@ Juno's Vellum is a self-hosted fork of <a href="https://github.com/vellum-ai/vel
 
 1. **Hatch an assistant** on the machine that will run it. [FORKING.md](FORKING.md) walks through it, including the web app and pointing the `assistant` command at your assistant.
 2. **Pick a model** with a Claude or ChatGPT subscription, or an API key.
-3. **Optional:** set up iMessage, and build the macOS app (or download it from [Releases](https://github.com/hazy-dreams/vellum-assistant/releases); Apple Silicon only, not notarized, so macOS asks once to open it).
+3. **Optional:** set up iMessage, and build the macOS app (or download it from [Releases](https://github.com/hazy-dreams/juno-vellum/releases); Apple Silicon only, not notarized, so macOS asks once to open it).
 
 ### CLI
 
 ```bash
-git clone https://github.com/hazy-dreams/vellum-assistant.git
-cd vellum-assistant
+git clone https://github.com/hazy-dreams/juno-vellum.git
+cd juno-vellum
 ./setup.sh
 ```
 
@@ -75,7 +75,7 @@ Don't install with `bun install -g vellum`: that package is upstream Vellum, not
 
 ## Contributing
 
-This is a personal fork, maintained by Juno. Issues and pull requests are welcome on [this repo](https://github.com/hazy-dreams/vellum-assistant/issues); see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+This is a personal fork, maintained by Juno. Issues and pull requests are welcome on [this repo](https://github.com/hazy-dreams/juno-vellum/issues); see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
